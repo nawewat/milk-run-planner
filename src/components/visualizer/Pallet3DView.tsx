@@ -2,117 +2,96 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
+  ArrowRightLeft,
   Box,
   Camera,
-  Image as ImageIcon,
   Layers,
+  Lock,
   RotateCcw,
-  Sparkles,
   Tag,
 } from 'lucide-react';
-import type { BoxAppearanceStore } from '../../types/appearance';
-import { resolveBoxAppearance } from '../../types/appearance';
-import {
-  BOX_CATEGORY_META,
+import type { Lang } from '../../i18n/translations';
+import { createT } from '../../i18n/translations';
+import type {
   LabelEdge,
-  PALLET_BASE_HEIGHT,
-  PALLET_LENGTH,
-  PALLET_MAX_TOTAL_HEIGHT,
-  PALLET_NET_HEIGHT,
-  PALLET_WIDTH,
   PalletPlan,
+  PalletSettings,
   PlacedBox,
 } from '../../types/milkrun';
+import { getNetStackableHeight } from '../../types/milkrun';
 import {
   BoxTextureFactory,
   disposeObjectGeometries,
+  getEffectiveBaseHeight,
   placedBoxToThreeCenter,
 } from './textureFactory';
 
 export interface Pallet3DViewProps {
   pallet: PalletPlan;
-  appearanceStore?: BoxAppearanceStore;
+  settings: PalletSettings;
   highlightedLayerIndex?: number | null;
   selectedBoxId?: string | null;
   onSelectBox?: (box: PlacedBox | null) => void;
   compact?: boolean;
+  lang: Lang;
 }
 
 type PalletCameraPreset = 'front-right' | 'front-left' | 'back-right' | 'top-iso';
 
 const EXPLODE_GAP = 0.22;
 
-const PALLET_CAMERAS: Record<
-  PalletCameraPreset,
-  { labelEn: string; labelTh: string; pos: [number, number, number] }
-> = {
-  'front-right': {
-    labelEn: 'Front-Right',
-    labelTh: 'หน้า-ขวา',
-    pos: [1.95, 1.48, 2.05],
-  },
-  'front-left': {
-    labelEn: 'Front-Left',
-    labelTh: 'หน้า-ซ้าย',
-    pos: [-1.95, 1.48, 2.05],
-  },
-  'back-right': {
-    labelEn: 'Back-Right',
-    labelTh: 'หลัง-ขวา',
-    pos: [1.95, 1.48, -2.05],
-  },
-  'top-iso': {
-    labelEn: 'Top-Iso',
-    labelTh: 'มุมบนเฉียง',
-    pos: [0.01, 2.85, 1.35],
-  },
+const PALLET_CAMERAS: Record<PalletCameraPreset, [number, number, number]> = {
+  'front-right': [1.95, 1.48, 2.05],
+  'front-left': [-1.95, 1.48, 2.05],
+  'back-right': [1.95, 1.48, -2.05],
+  'top-iso': [0.01, 2.85, 1.35],
 };
 
-const LABEL_EDGE_TEXT: Record<LabelEdge, { en: string; th: string }> = {
-  front: { en: 'FRONT (y=0)', th: 'ด้านหน้า' },
-  back: { en: 'BACK (y=1.20m)', th: 'ด้านหลัง' },
-  left: { en: 'LEFT (x=0)', th: 'ด้านซ้าย' },
-  right: { en: 'RIGHT (x=1.10m)', th: 'ด้านขวา' },
+const LABEL_EDGE_SHORT: Record<LabelEdge, string> = {
+  front: 'FRONT (y=0)',
+  back: 'BACK',
+  left: 'LEFT (x=0)',
+  right: 'RIGHT',
 };
 
-function createFloorDecalTexture(): THREE.CanvasTexture {
+function createFloorDecalTexture(
+  palletWidth: number,
+  palletLength: number,
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.clearRect(0, 0, 512, 512);
-
-    // Subtle footprint pad in center
     ctx.fillStyle = 'rgba(203, 213, 225, 0.45)';
     ctx.fillRect(102, 86, 308, 340);
     ctx.strokeStyle = '#64748b';
     ctx.lineWidth = 4;
     ctx.strokeRect(102, 86, 308, 340);
 
-    ctx.font = 'bold 24px "JetBrains Mono", monospace';
+    ctx.font = 'bold 22px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // +Z is FRONT (bottom of plane when plane rotated -PI/2 around X)
     ctx.fillStyle = '#0f172a';
-    ctx.fillText('▲ FRONT (y=0 • 1.10m)', 256, 462);
+    ctx.fillText(`▲ FRONT (${palletWidth.toFixed(2)}m)`, 256, 462);
 
     ctx.fillStyle = '#475569';
-    ctx.fillText('BACK (y=1.20m)', 256, 46);
+    ctx.fillText('BACK', 256, 46);
 
     ctx.save();
     ctx.translate(48, 256);
     ctx.rotate(-Math.PI * 0.5);
     ctx.fillStyle = '#334155';
-    ctx.fillText('LEFT (x=0 • 1.20m)', 0, 0);
+    ctx.fillText(`LEFT (${palletLength.toFixed(2)}m)`, 0, 0);
     ctx.restore();
 
     ctx.save();
     ctx.translate(464, 256);
     ctx.rotate(Math.PI * 0.5);
     ctx.fillStyle = '#475569';
-    ctx.fillText('RIGHT (x=1.10m)', 0, 0);
+    ctx.fillText('RIGHT', 0, 0);
     ctx.restore();
   }
 
@@ -141,7 +120,7 @@ function createTextSprite(
     ctx.strokeRect(4, 6, 248, 52);
 
     ctx.fillStyle = textColor;
-    ctx.font = 'bold 24px "JetBrains Mono", monospace';
+    ctx.font = 'bold 23px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 128, 33);
@@ -166,15 +145,12 @@ function createTextSprite(
   };
 }
 
-/**
- * Lightweight SVG fallback rendered only if WebGL initialization throws.
- */
 const Pallet3DSvgFallback: React.FC<{
   pallet: PalletPlan;
-  appearanceStore?: BoxAppearanceStore;
+  settings: PalletSettings;
   visibleLayers: number;
   exploded: boolean;
-}> = ({ pallet, appearanceStore, visibleLayers, exploded }) => {
+}> = ({ pallet, settings, visibleLayers, exploded }) => {
   const w = 520;
   const h = 380;
   const scale = 175;
@@ -184,10 +160,11 @@ const Pallet3DSvgFallback: React.FC<{
   const sinY = Math.sin((35 * Math.PI) / 180);
   const cosP = Math.cos((26 * Math.PI) / 180);
   const sinP = Math.sin((26 * Math.PI) / 180);
+  const baseH = getEffectiveBaseHeight(settings);
 
   const proj = (x: number, y: number, z: number) => {
-    const dx = x - PALLET_WIDTH * 0.5;
-    const dy = y - PALLET_LENGTH * 0.5;
+    const dx = x - settings.palletWidth * 0.5;
+    const dy = y - settings.palletLength * 0.5;
     const rx = dx * cosY - dy * sinY;
     const ry = dx * sinY + dy * cosY;
     return `${(ox + rx * scale).toFixed(1)},${(oy - z * cosP * scale - ry * sinP * scale).toFixed(1)}`;
@@ -195,20 +172,21 @@ const Pallet3DSvgFallback: React.FC<{
 
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="h-full w-full bg-slate-50">
-      <polygon
-        points={[
-          proj(0, 0, PALLET_BASE_HEIGHT),
-          proj(PALLET_WIDTH, 0, PALLET_BASE_HEIGHT),
-          proj(PALLET_WIDTH, PALLET_LENGTH, PALLET_BASE_HEIGHT),
-          proj(0, PALLET_LENGTH, PALLET_BASE_HEIGHT),
-        ].join(' ')}
-        fill="#c48f52"
-        stroke="#784f26"
-      />
+      {settings.usePalletBase && (
+        <polygon
+          points={[
+            proj(0, 0, baseH),
+            proj(settings.palletWidth, 0, baseH),
+            proj(settings.palletWidth, settings.palletLength, baseH),
+            proj(0, settings.palletLength, baseH),
+          ].join(' ')}
+          fill="#c48f52"
+          stroke="#784f26"
+        />
+      )}
       {pallet.layers.slice(0, visibleLayers).map((layer, idx) => {
-        const zOff = PALLET_BASE_HEIGHT + (exploded ? (idx + 1) * EXPLODE_GAP : 0);
+        const zOff = baseH + (exploded ? (idx + 1) * EXPLODE_GAP : 0);
         return layer.boxes.map((box) => {
-          const app = resolveBoxAppearance(box.category, box.sku, appearanceStore);
           const z1 = zOff + box.z;
           const z2 = z1 + box.height;
           return (
@@ -220,7 +198,7 @@ const Pallet3DSvgFallback: React.FC<{
                   proj(box.x + box.width, box.y, z2),
                   proj(box.x, box.y, z2),
                 ].join(' ')}
-                fill={app.primaryColor}
+                fill={box.color}
                 stroke="#0f172a"
                 strokeWidth={0.9}
               />
@@ -231,7 +209,7 @@ const Pallet3DSvgFallback: React.FC<{
                   proj(box.x + box.width, box.y + box.length, z2),
                   proj(box.x, box.y + box.length, z2),
                 ].join(' ')}
-                fill={app.primaryColor}
+                fill={box.color}
                 fillOpacity={0.85}
                 stroke="#0f172a"
                 strokeWidth={0.9}
@@ -246,12 +224,14 @@ const Pallet3DSvgFallback: React.FC<{
 
 export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
   pallet,
-  appearanceStore,
+  settings,
   highlightedLayerIndex = null,
   selectedBoxId = null,
   onSelectBox,
   compact = false,
+  lang,
 }) => {
+  const t = useMemo(() => createT(lang), [lang]);
   const [webglError, setWebglError] = useState<boolean>(false);
   const [exploded, setExploded] = useState<boolean>(false);
   const [visibleLayers, setVisibleLayers] = useState<number>(
@@ -264,7 +244,6 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     null,
   );
 
-  // Sync visibleLayers when pallet changes
   useEffect(() => {
     setVisibleLayers(Math.max(1, pallet.layers.length));
     setHoveredBox(null);
@@ -283,12 +262,6 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     return null;
   }, [hoveredBox, activeSelectedId, pallet]);
 
-  const activeBoxAppearance = useMemo(() => {
-    if (!activeBox) return null;
-    return resolveBoxAppearance(activeBox.category, activeBox.sku, appearanceStore);
-  }, [activeBox, appearanceStore]);
-
-  // Persistent Three.js refs
   const mountRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -306,23 +279,18 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
       const cam = cameraRef.current;
       const ctrl = controlsRef.current;
       if (!cam || !ctrl) return;
-      const cfg = PALLET_CAMERAS[preset];
+      const pos = PALLET_CAMERAS[preset];
       const targetY = exploded
         ? 0.65 + pallet.layers.length * EXPLODE_GAP * 0.35
-        : 0.62;
-      cam.position.set(
-        cfg.pos[0],
-        cfg.pos[1] + (exploded ? 0.35 : 0),
-        cfg.pos[2],
-      );
+        : settings.palletMaxTotalHeight * 0.5;
+      cam.position.set(pos[0], pos[1] + (exploded ? 0.35 : 0), pos[2]);
       ctrl.target.set(0, targetY, 0);
       ctrl.update();
       setActivePreset(preset);
     },
-    [exploded, pallet.layers.length],
+    [exploded, pallet.layers.length, settings.palletMaxTotalHeight],
   );
 
-  // Initialize Three.js WebGL scene once
   useEffect(() => {
     const container = mountRef.current;
     if (!container || webglError) return;
@@ -352,7 +320,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     scene.background = new THREE.Color('#f1f5f9');
 
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.05, 50);
-    const startPos = PALLET_CAMERAS['front-right'].pos;
+    const startPos = PALLET_CAMERAS['front-right'];
     camera.position.set(startPos[0], startPos[1], startPos[2]);
     cameraRef.current = camera;
 
@@ -366,7 +334,6 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     controls.update();
     controlsRef.current = controls;
 
-    // Clean studio warehouse lighting
     const hemi = new THREE.HemisphereLight('#ffffff', '#94a3b8', 0.95);
     scene.add(hemi);
 
@@ -388,7 +355,6 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     rimLight.position.set(-3.0, 2.8, -2.5);
     scene.add(rimLight);
 
-    // Subtle floor + directional edge decal
     const floorGeo = new THREE.PlaneGeometry(8, 8);
     const floorMat = new THREE.MeshStandardMaterial({
       color: '#e2e8f0',
@@ -399,23 +365,10 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     floor.receiveShadow = true;
     scene.add(floor);
 
-    const decalTex = createFloorDecalTexture();
-    const decalGeo = new THREE.PlaneGeometry(1.85, 1.85);
-    const decalMat = new THREE.MeshBasicMaterial({
-      map: decalTex,
-      transparent: true,
-      depthWrite: false,
-    });
-    const decalMesh = new THREE.Mesh(decalGeo, decalMat);
-    decalMesh.rotation.x = -Math.PI * 0.5;
-    decalMesh.position.y = 0.003;
-    scene.add(decalMesh);
-
     const contentRoot = new THREE.Group();
     scene.add(contentRoot);
     contentRootRef.current = contentRoot;
 
-    // Raycaster for hover + click inspection
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let downX = 0;
@@ -457,15 +410,10 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     const handlePointerMove = (e: PointerEvent) => {
       const box = pickBoxFromEvent(e);
       renderer.domElement.style.cursor = box ? 'pointer' : 'grab';
-      setHoveredBox((cur) => {
-        if (cur?.id === box?.id) return cur;
-        return box;
-      });
+      setHoveredBox((cur) => (cur?.id === box?.id ? cur : box));
     };
 
-    const handlePointerLeave = () => {
-      setHoveredBox(null);
-    };
+    const handlePointerLeave = () => setHoveredBox(null);
 
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
@@ -509,9 +457,6 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
       textureFactoryRef.current = null;
       floorGeo.dispose();
       floorMat.dispose();
-      decalGeo.dispose();
-      decalMat.dispose();
-      decalTex.dispose();
       renderer.dispose();
       if (renderer.domElement.parentElement === container) {
         container.removeChild(renderer.domElement);
@@ -519,7 +464,6 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     };
   }, [webglError]);
 
-  // Rebuild pallet base, boxes, max envelope & height ticks whenever state changes
   useEffect(() => {
     const root = contentRootRef.current;
     if (!root || webglError) return;
@@ -533,18 +477,45 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
 
     const factory = new BoxTextureFactory();
     textureFactoryRef.current = factory;
-
     const disposableMats: THREE.Material[] = [];
+    const disposableTextures: THREE.Texture[] = [];
 
-    // 1. 0.13m 4-way pallet base
-    root.add(factory.createPalletBaseMesh());
+    const baseH = getEffectiveBaseHeight(settings);
 
-    // 2. Translucent 1.10 x 1.20 x 1.23m max-envelope wireframe + height ticks
+    // Directional floor decal sized to palletWidth x palletLength
+    const decalTex = createFloorDecalTexture(
+      settings.palletWidth,
+      settings.palletLength,
+    );
+    disposableTextures.push(decalTex);
+    const decalMat = new THREE.MeshBasicMaterial({
+      map: decalTex,
+      transparent: true,
+      depthWrite: false,
+    });
+    disposableMats.push(decalMat);
+    const decalMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(
+        settings.palletWidth * 1.65,
+        settings.palletLength * 1.55,
+      ),
+      decalMat,
+    );
+    decalMesh.rotation.x = -Math.PI * 0.5;
+    decalMesh.position.y = 0.003;
+    root.add(decalMesh);
+
+    // 1. Pallet base ONLY if settings.usePalletBase === true
+    if (settings.usePalletBase) {
+      root.add(factory.createPalletBaseMesh(settings));
+    }
+
+    // 2. Max-envelope wireframe + height ticks
     if (!exploded) {
       const envGeo = new THREE.BoxGeometry(
-        PALLET_WIDTH,
-        PALLET_MAX_TOTAL_HEIGHT,
-        PALLET_LENGTH,
+        settings.palletWidth,
+        settings.palletMaxTotalHeight,
+        settings.palletLength,
       );
       const envEdges = new THREE.EdgesGeometry(envGeo);
       envGeo.dispose();
@@ -558,17 +529,15 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
       disposableMats.push(envMat);
       const envLines = new THREE.LineSegments(envEdges, envMat);
       envLines.computeLineDistances();
-      envLines.position.set(0, PALLET_MAX_TOTAL_HEIGHT * 0.5, 0);
+      envLines.position.set(0, settings.palletMaxTotalHeight * 0.5, 0);
       root.add(envLines);
 
-      // Vertical Height Ruler pole at Front-Left corner (-W/2 - 0.12, y, +L/2)
-      const poleX = -PALLET_WIDTH * 0.5 - 0.14;
-      const poleZ = PALLET_LENGTH * 0.5;
-      const polePts = [
+      const poleX = -settings.palletWidth * 0.5 - 0.14;
+      const poleZ = settings.palletLength * 0.5;
+      const poleGeo = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(poleX, 0, poleZ),
-        new THREE.Vector3(poleX, PALLET_MAX_TOTAL_HEIGHT, poleZ),
-      ];
-      const poleGeo = new THREE.BufferGeometry().setFromPoints(polePts);
+        new THREE.Vector3(poleX, settings.palletMaxTotalHeight, poleZ),
+      ]);
       const poleMat = new THREE.LineBasicMaterial({ color: '#475569' });
       disposableMats.push(poleMat);
       root.add(new THREE.Line(poleGeo, poleMat));
@@ -594,18 +563,29 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
         spriteDisposersRef.current.push(dispose);
       };
 
-      addTickSprite(PALLET_BASE_HEIGHT, '0.13m Base', '#fef3c7', '#92400e', '#d97706');
+      if (settings.usePalletBase && baseH > 0) {
+        addTickSprite(
+          baseH,
+          `${baseH.toFixed(2)}m Base`,
+          '#fef3c7',
+          '#92400e',
+          '#d97706',
+        );
+      }
       addTickSprite(
-        PALLET_MAX_TOTAL_HEIGHT,
-        '1.23m MAX',
+        settings.palletMaxTotalHeight,
+        `${settings.palletMaxTotalHeight.toFixed(2)}m MAX`,
         '#fef2f2',
         '#b91c1c',
         '#dc2626',
       );
-      if (Math.abs(pallet.totalHeightWithBase - PALLET_MAX_TOTAL_HEIGHT) > 0.11) {
+      if (
+        Math.abs(pallet.totalHeightWithBase - settings.palletMaxTotalHeight) >
+        0.11
+      ) {
         addTickSprite(
           pallet.totalHeightWithBase,
-          `${pallet.totalHeightWithBase.toFixed(2)}m Used`,
+          `${pallet.totalHeightWithBase.toFixed(2)}m`,
           '#eff6ff',
           '#1d4ed8',
           '#2563eb',
@@ -613,9 +593,9 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
       }
     }
 
-    // 3. Render layers up to visibleLayers
+    // 3. Render layers
     const shownLayers = pallet.layers.slice(0, visibleLayers);
-    const selectOutlineMat = new THREE.LineBasicMaterial({ color: '#38bdf8' });
+    const selectOutlineMat = new THREE.LineBasicMaterial({ color: '#1d4ed8' });
     disposableMats.push(selectOutlineMat);
 
     shownLayers.forEach((layer, idx) => {
@@ -625,30 +605,28 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
         layer.layerIndex !== highlightedLayerIndex;
 
       if (exploded) {
-        const tagY = PALLET_BASE_HEIGHT + extraZ + layer.zStart + layer.height * 0.5;
-        const isFragile = layer.categoryGroup === 'FRAGILE';
+        const tagY = baseH + extraZ + layer.zStart + layer.height * 0.5;
         const { sprite, dispose } = createTextSprite(
-          `L${layer.layerIndex + 1} ${isFragile ? 'TOP' : 'BLACK'}`,
-          isFragile ? '#fef3c7' : '#e2e8f0',
-          isFragile ? '#92400e' : '#0f172a',
-          isFragile ? '#d97706' : '#475569',
+          `L${layer.layerIndex + 1} ${layer.boxType.slice(0, 8)}`,
+          '#ffffff',
+          '#0f172a',
+          '#64748b',
         );
-        sprite.position.set(-PALLET_WIDTH * 0.5 - 0.34, tagY, 0);
+        sprite.position.set(-settings.palletWidth * 0.5 - 0.34, tagY, 0);
         root.add(sprite);
         spriteDisposersRef.current.push(dispose);
       }
 
       for (const box of layer.boxes) {
         boxLookupRef.current.set(box.id, box);
-
         const isSelected = activeSelectedId === box.id;
         const geo = new THREE.BoxGeometry(box.width, box.height, box.length);
-        const mats = factory.createMaterialsForPlacedBox(box, appearanceStore, {
+        const mats = factory.createMaterialsForPlacedBox(box, {
           dimmed: isDimmed,
           highlighted: isSelected,
         });
         const mesh = new THREE.Mesh(geo, mats);
-        const center = placedBoxToThreeCenter(box, extraZ);
+        const center = placedBoxToThreeCenter(box, settings, extraZ);
         mesh.position.set(center.x, center.y, center.z);
         mesh.castShadow = !isDimmed;
         mesh.receiveShadow = true;
@@ -672,10 +650,11 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
 
     return () => {
       disposableMats.forEach((m) => m.dispose());
+      disposableTextures.forEach((tx) => tx.dispose());
     };
   }, [
     pallet,
-    appearanceStore,
+    settings,
     exploded,
     visibleLayers,
     highlightedLayerIndex,
@@ -684,42 +663,46 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
   ]);
 
   const maxLayers = Math.max(1, pallet.layers.length);
+  const netMax = getNetStackableHeight(settings);
 
   return (
-    <div className="erp-panel flex flex-col overflow-hidden">
-      {/* ERP Control Toolbar */}
-      <div className="erp-panel-header flex flex-wrap items-center justify-between gap-2">
+    <div className="panel-card flex flex-col overflow-hidden">
+      <div className="panel-header flex-wrap">
         <div className="flex items-center gap-1.5">
-          <Box className="h-4 w-4 text-[#153e75]" />
-          <span>3D Pallet View (OrbitControls)</span>
+          <Box className="h-4 w-4 text-[#1d4ed8]" />
+          <span>3D Pallet</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
           {!webglError && (
-            <div className="inline-flex items-center gap-0.5 border border-[#9ab6d8] bg-white p-0.5 rounded-[2px]">
-              <Camera className="mx-1 h-3.5 w-3.5 text-[#153e75]" />
-              {(Object.keys(PALLET_CAMERAS) as PalletCameraPreset[]).map(
-                (key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => applyCameraPreset(key)}
-                    className={`px-2 py-0.5 text-[11px] font-semibold rounded-[2px] cursor-pointer ${
-                      activePreset === key
-                        ? 'bg-[#1a5eb8] text-white'
-                        : 'text-[#153e75] hover:bg-[#e8f1fb]'
-                    }`}
-                    title={PALLET_CAMERAS[key].labelEn}
-                  >
-                    {PALLET_CAMERAS[key].labelTh}
-                  </button>
-                ),
-              )}
+            <div className="inline-flex items-center gap-0.5 border border-slate-300 bg-white p-0.5 rounded-[3px]">
+              <Camera className="mx-1 h-3.5 w-3.5 text-slate-500" />
+              {(
+                [
+                  ['front-right', 'FR'],
+                  ['front-left', 'FL'],
+                  ['back-right', 'BR'],
+                  ['top-iso', t('camTop')],
+                ] as Array<[PalletCameraPreset, string]>
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => applyCameraPreset(key)}
+                  className={`px-1.5 py-0.5 text-[11px] font-semibold rounded-[2px] cursor-pointer ${
+                    activePreset === key
+                      ? 'bg-[#1d4ed8] text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
               <button
                 type="button"
                 onClick={() => applyCameraPreset('front-right')}
-                className="p-1 text-[#153e75] hover:bg-[#e8f1fb] rounded-[2px] cursor-pointer"
-                title="Reset Camera"
+                className="p-1 text-slate-600 hover:bg-slate-100 rounded-[2px] cursor-pointer"
+                title={t('resetView')}
               >
                 <RotateCcw className="h-3 w-3" />
               </button>
@@ -729,18 +712,18 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
           <button
             type="button"
             onClick={() => setExploded((v) => !v)}
-            className={exploded ? 'erp-btn-primary' : 'erp-btn'}
+            className={exploded ? 'btn-primary py-1' : 'btn-flat py-1'}
           >
             <Layers className="h-3.5 w-3.5" />
-            <span>{exploded ? 'Collapse' : 'Explode'}</span>
+            <span>{t('explodeLayers')}</span>
           </button>
         </div>
       </div>
 
-      {/* Layer Reveal Slider Strip */}
-      <div className="flex flex-wrap items-center gap-2.5 border-b border-[#b8cce4] bg-[#f4f8fc] px-3 py-1.5 text-xs">
-        <span className="text-[11px] font-semibold text-[#153e75] whitespace-nowrap">
-          Layer Reveal:
+      {/* Layer Reveal Slider */}
+      <div className="flex items-center gap-2.5 border-b border-[#e2e8f0] bg-[#f8fafc] px-3 py-1.5 text-xs">
+        <span className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
+          {t('layerLabel')}:
         </span>
         <input
           type="range"
@@ -749,24 +732,24 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
           value={Math.min(visibleLayers, maxLayers)}
           onChange={(e) => setVisibleLayers(Number(e.target.value))}
           disabled={pallet.layers.length <= 1}
-          aria-label="Pallet 3D Layer Reveal Slider"
-          className="h-1.5 flex-1 cursor-pointer accent-[#1a5eb8] disabled:opacity-40"
+          aria-label={t('layerLabel')}
+          className="h-1.5 flex-1 cursor-pointer accent-[#1d4ed8] disabled:opacity-40"
         />
-        <span className="font-mono text-[11px] font-bold text-[#153e75] whitespace-nowrap">
-          {Math.min(visibleLayers, maxLayers)}/{maxLayers} L
+        <span className="font-mono text-[11px] font-bold text-slate-800 whitespace-nowrap">
+          {Math.min(visibleLayers, maxLayers)}/{maxLayers}
         </span>
       </div>
 
-      {/* Main 3D Viewport */}
+      {/* 3D Canvas */}
       <div
-        className={`relative w-full bg-[#eef3f8] select-none ${
-          compact ? 'h-[390px]' : 'h-[475px]'
+        className={`relative w-full bg-[#f1f5f9] select-none ${
+          compact ? 'h-[390px]' : 'h-[470px]'
         }`}
       >
         {webglError ? (
           <Pallet3DSvgFallback
             pallet={pallet}
-            appearanceStore={appearanceStore}
+            settings={settings}
             visibleLayers={visibleLayers}
             exploded={exploded}
           />
@@ -774,76 +757,72 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
           <div ref={mountRef} className="h-full w-full" />
         )}
 
-        {/* Compact Box Tooltip */}
+        {/* Compact Hover/Click Box Tooltip */}
         {activeBox && (
-          <div className="absolute right-2.5 top-2.5 z-10 w-60 border border-[#1a5eb8] bg-white/95 p-2.5 shadow-sm rounded-[2px]">
-            <div className="flex items-start justify-between gap-2">
+          <div className="absolute right-2.5 top-2.5 z-10 w-60 border border-[#1d4ed8] bg-white/95 p-2.5 shadow-xs rounded-[3px]">
+            <div className="flex items-start justify-between gap-1.5">
               <div>
                 <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-xs font-bold text-slate-900">
-                    {activeBox.sku}
-                  </span>
                   <span
-                    className={`border px-1.5 py-0.5 text-[10px] font-bold rounded-[2px] ${BOX_CATEGORY_META[activeBox.category].badgeClass}`}
-                  >
-                    {BOX_CATEGORY_META[activeBox.category].shortLabel}
+                    className="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-900/20"
+                    style={{ backgroundColor: activeBox.color }}
+                  />
+                  <span className="font-mono text-xs font-bold text-slate-900">
+                    {activeBox.fgCode}
                   </span>
                 </div>
-                <p className="mt-0.5 text-[11px] font-medium text-slate-700 line-clamp-1">
-                  {activeBox.name}
+                <p className="mt-0.5 text-[11px] text-slate-600 line-clamp-1">
+                  {activeBox.partName}
                 </p>
               </div>
-              {activeBox.fromNextCycle && (
-                <span className="inline-flex items-center gap-0.5 border border-amber-400 bg-[#fffbe6] px-1.5 py-0.5 text-[10px] font-bold text-amber-800 rounded-[2px]">
-                  <Sparkles className="h-2.5 w-2.5" />
-                  Next
+              {activeBox.movedFromBinTime && (
+                <span className="inline-flex items-center gap-0.5 border border-amber-400 bg-amber-50 px-1 py-0.5 text-[10px] font-bold text-amber-800 rounded-[2px]">
+                  <ArrowRightLeft className="h-2.5 w-2.5" />
+                  {activeBox.movedFromBinTime}
                 </span>
               )}
             </div>
 
-            <div className="mt-1.5 grid grid-cols-2 gap-1 border-t border-[#d7e5f5] pt-1.5 text-[11px]">
+            <div className="mt-1.5 grid grid-cols-2 gap-1 border-t border-slate-200 pt-1.5 text-[11px]">
               <div>
-                <span className="text-slate-500">W×L×H:</span>
+                <span className="text-slate-400">Box:</span>
+                <div className="font-mono font-semibold text-slate-800">
+                  {activeBox.boxNo} ({activeBox.boxType})
+                </div>
+              </div>
+              <div>
+                <span className="text-slate-400">Size / Rot:</span>
                 <div className="font-mono font-semibold text-slate-800">
                   {activeBox.width.toFixed(2)}×{activeBox.length.toFixed(2)}×
-                  {activeBox.height.toFixed(2)}m
+                  {activeBox.height.toFixed(2)} ({activeBox.rotated ? '90°' : '0°'})
                 </div>
               </div>
-              <div>
-                <span className="text-slate-500">Rot:</span>
-                <div className="font-semibold text-slate-800">
-                  {activeBox.rotated ? '90°' : '0°'}
-                </div>
+              <div className="col-span-2 flex items-center justify-between bg-slate-50 px-1.5 py-0.5 border border-slate-200 rounded-[2px]">
+                <span className="inline-flex items-center gap-1 text-slate-700">
+                  <Tag className="h-3 w-3 text-[#1d4ed8]" />
+                  <strong>{LABEL_EDGE_SHORT[activeBox.labelEdge]}</strong>
+                </span>
+                {activeBox.noPalletStack && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700">
+                    <Lock className="h-2.5 w-2.5" />
+                    {t('noStackBadge')}
+                  </span>
+                )}
               </div>
-              <div className="col-span-2 flex items-center gap-1 bg-[#f4f8fc] px-1.5 py-0.5 text-slate-700 border border-[#d7e5f5]">
-                <Tag className="h-3 w-3 text-[#1a5eb8] shrink-0" />
-                <span>Label:</span>
-                <strong className="text-[#153e75]">
-                  {LABEL_EDGE_TEXT[activeBox.labelEdge].th} (
-                  {activeBox.labelEdge.toUpperCase()})
-                </strong>
-              </div>
-              {(activeBoxAppearance?.frontImageUrl ||
-                activeBoxAppearance?.sideImageUrl) && (
-                <div className="col-span-2 flex items-center gap-1 bg-[#edf4fc] px-1.5 py-0.5 text-[10px] font-semibold text-[#153e75]">
-                  <ImageIcon className="h-3 w-3 shrink-0" />
-                  Custom Texture
-                </div>
-              )}
             </div>
           </div>
         )}
       </div>
 
-      {/* Compact Footer Metrics */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#b8cce4] bg-[#f4f8fc] px-3 py-1.5 text-[11px] text-[#153e75]">
+      {/* Compact Footer */}
+      <div className="flex items-center justify-between border-t border-[#d0d7de] bg-[#f8fafc] px-3 py-1.5 font-mono text-[11px] text-slate-600">
         <span>
           Net <strong>{pallet.usedHeight.toFixed(2)}m</strong> /{' '}
-          {PALLET_NET_HEIGHT.toFixed(2)}m
+          {netMax.toFixed(2)}m
         </span>
-        <span className="font-mono">
+        <span>
           Total <strong>{pallet.totalHeightWithBase.toFixed(2)}m</strong> /{' '}
-          {PALLET_MAX_TOTAL_HEIGHT.toFixed(2)}m
+          {settings.palletMaxTotalHeight.toFixed(2)}m
         </span>
       </div>
     </div>

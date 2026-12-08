@@ -1,21 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Box, Pause, Play, RotateCcw } from 'lucide-react';
-import type { BoxAppearanceConfig } from '../../types/appearance';
-import { BOX_CATEGORY_META, BoxCategory } from '../../types/milkrun';
+import { Box, Lock, Pause, Play, RotateCcw } from 'lucide-react';
 import {
   BoxTextureFactory,
   disposeObjectGeometries,
 } from './textureFactory';
 
 export interface Box3DPreviewProps {
-  appearance: BoxAppearanceConfig;
-  category: BoxCategory;
-  sku?: string;
-  width?: number;
-  length?: number;
-  height?: number;
+  color: string;
+  boxNo: string;
+  boxType: string;
+  width: number;
+  length: number;
+  height: number;
+  noPalletStack?: boolean;
   heightClassName?: string;
 }
 
@@ -29,21 +28,21 @@ function createTurntableMatTexture(): THREE.CanvasTexture {
 
     ctx.beginPath();
     ctx.arc(256, 256, 224, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(220, 233, 249, 0.72)';
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
     ctx.fill();
     ctx.lineWidth = 4;
-    ctx.strokeStyle = '#9ab6d8';
+    ctx.strokeStyle = '#94a3b8';
     ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(256, 256, 178, 0, Math.PI * 2);
     ctx.setLineDash([12, 10]);
     ctx.lineWidth = 2.5;
-    ctx.strokeStyle = '#b8cce4';
+    ctx.strokeStyle = '#cbd5e1';
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = '#153e75';
+    ctx.fillStyle = '#0f172a';
     ctx.font = 'bold 26px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -62,12 +61,13 @@ function createTurntableMatTexture(): THREE.CanvasTexture {
 }
 
 export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
-  appearance,
-  category,
-  sku = 'PREVIEW',
-  width = 0.5,
-  length = 0.4,
-  height = 0.3,
+  color,
+  boxNo,
+  boxType,
+  width,
+  length,
+  height,
+  noPalletStack = false,
   heightClassName = 'h-72',
 }) => {
   const [webglError, setWebglError] = useState<boolean>(false);
@@ -82,9 +82,9 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
   const autoSpinRef = useRef<boolean>(autoSpin);
   autoSpinRef.current = autoSpin;
 
-  const safeW = Math.max(0.08, Math.min(1.1, Number.isFinite(width) ? width : 0.5));
-  const safeL = Math.max(0.08, Math.min(1.2, Number.isFinite(length) ? length : 0.4));
-  const safeH = Math.max(0.05, Math.min(1.1, Number.isFinite(height) ? height : 0.3));
+  const safeW = Math.max(0.08, Math.min(1.5, Number.isFinite(width) ? width : 0.5));
+  const safeL = Math.max(0.08, Math.min(1.5, Number.isFinite(length) ? length : 0.4));
+  const safeH = Math.max(0.05, Math.min(1.5, Number.isFinite(height) ? height : 0.3));
 
   const resetFrontCamera = useCallback(() => {
     const cam = cameraRef.current;
@@ -122,7 +122,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#f4f8fc');
+    scene.background = new THREE.Color('#f8fafc');
 
     const camera = new THREE.PerspectiveCamera(35, w / h, 0.03, 25);
     camera.position.set(0.65, 0.72, 1.2);
@@ -133,7 +133,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     controls.dampingFactor = 0.08;
     controls.enablePan = false;
     controls.minDistance = 0.35;
-    controls.maxDistance = 3.5;
+    controls.maxDistance = 3.8;
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.target.set(0, 0.16, 0);
     controls.update();
@@ -159,7 +159,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
 
     const floorGeo = new THREE.PlaneGeometry(5, 5);
     const floorMat = new THREE.MeshStandardMaterial({
-      color: '#edf3fa',
+      color: '#f1f5f9',
       roughness: 0.95,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
@@ -226,7 +226,6 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     };
   }, [webglError]);
 
-  // Dynamically rebuild proportional 3D box mesh & adjust turntable scale whenever W×L×H or appearance changes
   useEffect(() => {
     const group = boxGroupRef.current;
     if (!group || webglError) return;
@@ -241,10 +240,12 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
 
     const geo = new THREE.BoxGeometry(safeW, safeH, safeL);
     const materials = factory.createBoxMaterials({
-      category,
-      sku: sku || BOX_CATEGORY_META[category].shortLabel,
+      color: color || '#3f434a',
+      boxNo: boxNo || 'BOX',
+      boxType: boxType || 'Custom',
+      fgCode: boxType || 'PREVIEW',
+      noPalletStack,
       labelEdge: 'front',
-      appearance,
       width: safeW,
       length: safeL,
       height: safeH,
@@ -262,30 +263,48 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     }
 
     resetFrontCamera();
-  }, [appearance, category, sku, safeW, safeL, safeH, webglError, resetFrontCamera]);
+  }, [
+    color,
+    boxNo,
+    boxType,
+    noPalletStack,
+    safeW,
+    safeL,
+    safeH,
+    webglError,
+    resetFrontCamera,
+  ]);
 
   return (
-    <div className="erp-panel overflow-hidden">
-      <div className="erp-panel-header flex items-center justify-between gap-2">
+    <div className="panel-card overflow-hidden">
+      <div className="panel-header">
         <div className="flex items-center gap-1.5">
-          <Box className="h-3.5 w-3.5 text-[#153e75]" />
-          <span>
-            3D Preview — {BOX_CATEGORY_META[category].shortLabel}
+          <Box className="h-3.5 w-3.5 text-[#1d4ed8]" />
+          <span className="font-mono">{boxNo || 'BOX'}</span>
+          <span className="text-[11px] font-normal text-slate-500">
+            ({boxType})
           </span>
+          {noPalletStack && (
+            <Lock className="h-3 w-3 text-amber-600" />
+          )}
         </div>
 
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => setAutoSpin((v) => !v)}
-            className={autoSpin ? 'erp-btn-primary py-0.5 px-2 text-[11px]' : 'erp-btn py-0.5 px-2 text-[11px]'}
+            className={
+              autoSpin
+                ? 'btn-primary py-0.5 px-2 text-[11px]'
+                : 'btn-flat py-0.5 px-2 text-[11px]'
+            }
           >
             {autoSpin ? (
               <Pause className="h-3 w-3" />
             ) : (
               <Play className="h-3 w-3" />
             )}
-            <span>{autoSpin ? 'Stop' : '360°'}</span>
+            <span>360°</span>
           </button>
 
           <button
@@ -297,26 +316,23 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
               }
               resetFrontCamera();
             }}
-            className="erp-btn p-1"
-            title="Reset Front View"
+            className="btn-flat p-1"
+            title="Reset"
           >
             <RotateCcw className="h-3 w-3" />
           </button>
         </div>
       </div>
 
-      <div className={`relative w-full bg-[#f4f8fc] ${heightClassName}`}>
+      <div className={`relative w-full bg-[#f8fafc] ${heightClassName}`}>
         {webglError ? (
-          <div className="flex h-full flex-col items-center justify-center gap-1.5 p-4 text-center">
+          <div className="flex h-full items-center justify-center p-4">
             <div
-              className="flex h-20 w-28 flex-col items-center justify-center border-2 text-white font-bold text-xs rounded-[2px]"
-              style={{
-                backgroundColor: appearance.primaryColor,
-                borderColor: appearance.rimColor || appearance.accentColor,
-              }}
+              className="flex h-20 w-28 flex-col items-center justify-center border-2 text-white font-bold text-xs rounded-[3px]"
+              style={{ backgroundColor: color, borderColor: '#0f172a' }}
             >
-              <span>{BOX_CATEGORY_META[category].shortLabel}</span>
-              <span className="text-[10px] font-mono opacity-90">{sku}</span>
+              <span>{boxNo}</span>
+              <span className="text-[10px] opacity-90">{boxType}</span>
             </div>
           </div>
         ) : (
@@ -326,7 +342,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
           />
         )}
 
-        <div className="pointer-events-none absolute bottom-2 left-2 border border-[#b8cce4] bg-white/95 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#153e75] rounded-[2px]">
+        <div className="pointer-events-none absolute bottom-2 left-2 border border-[#d0d7de] bg-white/95 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-700 rounded-[3px]">
           {safeW.toFixed(2)} × {safeL.toFixed(2)} × {safeH.toFixed(2)} m
         </div>
       </div>

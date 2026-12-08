@@ -1,22 +1,15 @@
 import {
-  BoxItem,
-  LabelEdge,
-  LayerCategoryGroup,
-  PALLET_LENGTH,
-  PALLET_NET_HEIGHT,
-  PALLET_WIDTH,
-  PlacedBox,
-  UnplacedItem,
+  DEFAULT_TRUCK_SETTINGS,
+  getNetStackableHeight,
+  type LabelEdge,
+  type PalletSettings,
+  type PlacedBox,
+  type ResolvedOrderItem,
+  type UnplacedOrder,
 } from '../types/milkrun';
 
 export const EPS = 1e-6;
 export const EDGE_EPS = 1e-4;
-export const PALLET_AREA = PALLET_WIDTH * PALLET_LENGTH;
-
-export interface TaggedBoxItem {
-  item: BoxItem;
-  fromNextCycle: boolean;
-}
 
 export interface FitCheckResult {
   fits: boolean;
@@ -24,8 +17,7 @@ export interface FitCheckResult {
 }
 
 export interface LayerBoxPlacement {
-  item: BoxItem;
-  fromNextCycle: boolean;
+  order: ResolvedOrderItem;
   x: number;
   y: number;
   width: number;
@@ -36,11 +28,22 @@ export interface LayerBoxPlacement {
 }
 
 export interface BuiltLayer {
-  categoryGroup: LayerCategoryGroup;
+  boxType: string;
+  boxStackable: boolean;
+  noPalletStack: boolean;
   height: number;
   boxes: LayerBoxPlacement[];
   areaUsed: number;
   areaUtilizationPct: number;
+}
+
+export interface PalletDraft {
+  primaryBoxType: string;
+  isMixedRemainder: boolean;
+  noPalletStack: boolean;
+  layers: BuiltLayer[];
+  usedHeight: number;
+  hasMovedItems: boolean;
 }
 
 export function roundCoord(val: number): number {
@@ -56,40 +59,56 @@ export function round1(val: number): number {
 }
 
 /**
- * Validate whether a single box can physically fit on a 1.10 x 1.20 x 1.10 m pallet
+ * Validate whether a single resolved order box fits within the configured pallet envelope
  * using 2D X-Y rotation only (height H is NEVER rotated).
  */
-export function validateBoxItemFit(item: BoxItem): FitCheckResult {
-  if (
-    !Number.isFinite(item.width) ||
-    !Number.isFinite(item.length) ||
-    !Number.isFinite(item.height) ||
-    item.width <= 0 ||
-    item.length <= 0 ||
-    item.height <= 0
-  ) {
+export function validateOrderItemFit(
+  order: ResolvedOrderItem,
+  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
+): FitCheckResult {
+  if (order.lookupStatus !== 'ok') {
     return {
       fits: false,
-      reason: `ขนาดกล่องไม่ถูกต้อง (W=${item.width}, L=${item.length}, H=${item.height}) — Invalid non-positive dimensions`,
+      reason:
+        order.lookupError ??
+        `Missing FG/Box Master mapping for "${order.fgCode}"`,
     };
   }
 
-  if (item.height > PALLET_NET_HEIGHT + EPS) {
+  const netH = getNetStackableHeight(settings);
+  const palletW = settings.palletWidth;
+  const palletL = settings.palletLength;
+
+  if (
+    !Number.isFinite(order.width) ||
+    !Number.isFinite(order.length) ||
+    !Number.isFinite(order.height) ||
+    order.width <= 0 ||
+    order.length <= 0 ||
+    order.height <= 0
+  ) {
     return {
       fits: false,
-      reason: `ความสูงกล่อง ${item.height.toFixed(2)} ม. เกินความสูงสุทธิของ Pallet (${PALLET_NET_HEIGHT.toFixed(2)} ม.) — Height exceeds 1.10 m net limit (H rotation prohibited)`,
+      reason: `Invalid box dimensions (W=${order.width}, L=${order.length}, H=${order.height})`,
+    };
+  }
+
+  if (order.height > netH + EPS) {
+    return {
+      fits: false,
+      reason: `Box height ${order.height.toFixed(2)}m exceeds net height ${netH.toFixed(2)}m (H rotation prohibited)`,
     };
   }
 
   const fitsUnrotated =
-    item.width <= PALLET_WIDTH + EPS && item.length <= PALLET_LENGTH + EPS;
+    order.width <= palletW + EPS && order.length <= palletL + EPS;
   const fitsRotated =
-    item.length <= PALLET_WIDTH + EPS && item.width <= PALLET_LENGTH + EPS;
+    order.length <= palletW + EPS && order.width <= palletL + EPS;
 
   if (!fitsUnrotated && !fitsRotated) {
     return {
       fits: false,
-      reason: `ฐานกล่อง ${item.width.toFixed(2)}×${item.length.toFixed(2)} ม. เกินพื้นที่ Pallet (${PALLET_WIDTH.toFixed(2)}×${PALLET_LENGTH.toFixed(2)} ม.) แม้หมุน 90° — Footprint exceeds 1.10×1.20 m pallet deck`,
+      reason: `Footprint ${order.width.toFixed(2)}×${order.length.toFixed(2)}m exceeds ${palletW.toFixed(2)}×${palletL.toFixed(2)}m pallet`,
     };
   }
 
@@ -97,32 +116,43 @@ export function validateBoxItemFit(item: BoxItem): FitCheckResult {
 }
 
 /**
- * Filter items into valid placeable items and unplaced items with clear reasons.
+ * Partition resolved orders into placeable items and unplaced items with concise reasons.
  */
-export function partitionPlaceableItems(taggedItems: TaggedBoxItem[]): {
-  valid: TaggedBoxItem[];
-  unplaced: UnplacedItem[];
+export function partitionPlaceableOrders(
+  orders: ResolvedOrderItem[],
+  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
+): {
+  valid: ResolvedOrderItem[];
+  unplaced: UnplacedOrder[];
 } {
-  const valid: TaggedBoxItem[] = [];
-  const unplaced: UnplacedItem[] = [];
+  const valid: ResolvedOrderItem[] = [];
+  const unplaced: UnplacedOrder[] = [];
 
-  for (const entry of taggedItems) {
-    const qty = Math.floor(entry.item.quantity);
+  for (const order of orders) {
+    const qty = Math.floor(order.qtyBox);
     if (!Number.isFinite(qty) || qty <= 0) {
+      if (order.lookupStatus !== 'ok') {
+        unplaced.push({
+          order,
+          unplacedQty: 0,
+          reason: order.lookupError ?? 'Missing master lookup',
+        });
+      }
       continue;
     }
-    const normalizedItem: BoxItem =
-      qty === entry.item.quantity ? entry.item : { ...entry.item, quantity: qty };
 
-    const check = validateBoxItemFit(normalizedItem);
+    const normalized: ResolvedOrderItem =
+      qty === order.qtyBox ? order : { ...order, qtyBox: qty };
+
+    const check = validateOrderItemFit(normalized, settings);
     if (!check.fits) {
       unplaced.push({
-        item: normalizedItem,
+        order: normalized,
         unplacedQty: qty,
-        reason: check.reason ?? 'ไม่สามารถจัดวางบน Pallet ได้ (Cannot fit on pallet)',
+        reason: check.reason ?? 'Cannot fit on pallet',
       });
     } else {
-      valid.push({ item: normalizedItem, fromNextCycle: entry.fromNextCycle });
+      valid.push(normalized);
     }
   }
 
@@ -135,18 +165,22 @@ interface OrientationOption {
   rotated: boolean;
 }
 
-function getValidOrientations(item: BoxItem): OrientationOption[] {
+function getValidOrientations(
+  order: ResolvedOrderItem,
+  palletW: number,
+  palletL: number
+): OrientationOption[] {
   const options: OrientationOption[] = [];
-  const w = roundCoord(item.width);
-  const l = roundCoord(item.length);
+  const w = roundCoord(order.width);
+  const l = roundCoord(order.length);
 
-  if (w <= PALLET_WIDTH + EPS && l <= PALLET_LENGTH + EPS) {
+  if (w <= palletW + EPS && l <= palletL + EPS) {
     options.push({ w, l, rotated: false });
   }
   if (
     Math.abs(w - l) > EPS &&
-    l <= PALLET_WIDTH + EPS &&
-    w <= PALLET_LENGTH + EPS
+    l <= palletW + EPS &&
+    w <= palletL + EPS
   ) {
     options.push({ w: l, l: w, rotated: true });
   }
@@ -157,13 +191,14 @@ export function isBoxWithinPalletBounds(
   x: number,
   y: number,
   w: number,
-  l: number
+  l: number,
+  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
 ): boolean {
   return (
     x >= -EPS &&
     y >= -EPS &&
-    x + w <= PALLET_WIDTH + EPS &&
-    y + l <= PALLET_LENGTH + EPS
+    x + w <= settings.palletWidth + EPS &&
+    y + l <= settings.palletLength + EPS
   );
 }
 
@@ -172,12 +207,13 @@ export function isTouchingOuterEdge(
   y: number,
   w: number,
   l: number,
+  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS,
   edge?: LabelEdge
 ): boolean {
   const touchesLeft = x <= EDGE_EPS;
-  const touchesRight = x + w >= PALLET_WIDTH - EDGE_EPS;
+  const touchesRight = x + w >= settings.palletWidth - EDGE_EPS;
   const touchesFront = y <= EDGE_EPS;
-  const touchesBack = y + l >= PALLET_LENGTH - EDGE_EPS;
+  const touchesBack = y + l >= settings.palletLength - EDGE_EPS;
 
   if (edge === 'left') return touchesLeft;
   if (edge === 'right') return touchesRight;
@@ -207,10 +243,11 @@ function canPlaceAt(
   y: number,
   w: number,
   l: number,
-  edge: LabelEdge
+  edge: LabelEdge,
+  settings: PalletSettings
 ): boolean {
-  if (!isBoxWithinPalletBounds(x, y, w, l)) return false;
-  if (!isTouchingOuterEdge(x, y, w, l, edge)) return false;
+  if (!isBoxWithinPalletBounds(x, y, w, l, settings)) return false;
+  if (!isTouchingOuterEdge(x, y, w, l, settings, edge)) return false;
   for (let i = 0; i < placed.length; i++) {
     const b = placed[i];
     if (boxesOverlap2D(x, y, w, l, b.x, b.y, b.width, b.length)) {
@@ -230,18 +267,16 @@ interface CandidatePlacement {
   score: number;
 }
 
-/**
- * Generate perimeter-only candidate positions along the 4 outer edges of the pallet.
- * Every candidate is strictly flush with at least one exterior edge (left/right/front/back),
- * guaranteeing the outward-facing label / 2-row perimeter rule by construction.
- */
 function findBestPerimeterPlacement(
   placed: LayerBoxPlacement[],
-  item: BoxItem,
+  order: ResolvedOrderItem,
   edgePriority: readonly LabelEdge[],
+  settings: PalletSettings,
   preferredRotation?: boolean
 ): CandidatePlacement | null {
-  const orientations = getValidOrientations(item);
+  const palletW = settings.palletWidth;
+  const palletL = settings.palletLength;
+  const orientations = getValidOrientations(order, palletW, palletL);
   if (orientations.length === 0) return null;
 
   let best: CandidatePlacement | null = null;
@@ -249,9 +284,8 @@ function findBestPerimeterPlacement(
   for (const orient of orientations) {
     const { w, l, rotated } = orient;
 
-    // Collect anchor coordinates along X and Y from pallet boundaries and existing boxes
-    const xAnchors = new Set<number>([0, roundCoord(PALLET_WIDTH - w)]);
-    const yAnchors = new Set<number>([0, roundCoord(PALLET_LENGTH - l)]);
+    const xAnchors = new Set<number>([0, roundCoord(palletW - w)]);
+    const yAnchors = new Set<number>([0, roundCoord(palletL - l)]);
 
     for (let i = 0; i < placed.length; i++) {
       const b = placed[i];
@@ -269,40 +303,33 @@ function findBestPerimeterPlacement(
       const edgeBonus = (edgePriority.length - ep) * 10;
 
       if (edge === 'left' || edge === 'right') {
-        const x = edge === 'left' ? 0 : roundCoord(PALLET_WIDTH - w);
+        const x = edge === 'left' ? 0 : roundCoord(palletW - w);
         for (const y of sortedY) {
-          if (!canPlaceAt(placed, x, y, w, l, edge)) continue;
+          if (!canPlaceAt(placed, x, y, w, l, edge, settings)) continue;
           const cornerTouch =
-            y <= EDGE_EPS || y + l >= PALLET_LENGTH - EDGE_EPS ? 4 : 0;
+            y <= EDGE_EPS || y + l >= palletL - EDGE_EPS ? 4 : 0;
           const rotBonus =
             preferredRotation !== undefined && rotated === preferredRotation
               ? 2
               : 0;
-          // Prefer snug packing toward y=0 / edges with minimal wasted overhang
-          const depthPenalty = w * 2;
-          const posPenalty = y * 0.5;
           const score =
-            edgeBonus + cornerTouch + rotBonus - depthPenalty - posPenalty;
-
+            edgeBonus + cornerTouch + rotBonus - w * 2 - y * 0.5;
           if (!best || score > best.score) {
             best = { x, y, w, l, rotated, edge, score };
           }
         }
       } else {
-        const y = edge === 'front' ? 0 : roundCoord(PALLET_LENGTH - l);
+        const y = edge === 'front' ? 0 : roundCoord(palletL - l);
         for (const x of sortedX) {
-          if (!canPlaceAt(placed, x, y, w, l, edge)) continue;
+          if (!canPlaceAt(placed, x, y, w, l, edge, settings)) continue;
           const cornerTouch =
-            x <= EDGE_EPS || x + w >= PALLET_WIDTH - EDGE_EPS ? 4 : 0;
+            x <= EDGE_EPS || x + w >= palletW - EDGE_EPS ? 4 : 0;
           const rotBonus =
             preferredRotation !== undefined && rotated === preferredRotation
               ? 2
               : 0;
-          const depthPenalty = l * 2;
-          const posPenalty = x * 0.5;
           const score =
-            edgeBonus + cornerTouch + rotBonus - depthPenalty - posPenalty;
-
+            edgeBonus + cornerTouch + rotBonus - l * 2 - x * 0.5;
           if (!best || score > best.score) {
             best = { x, y, w, l, rotated, edge, score };
           }
@@ -314,29 +341,27 @@ function findBestPerimeterPlacement(
   return best;
 }
 
-/**
- * Build a clean 2-column (X-axis) outward-facing layout for a single SKU and orientation,
- * then backfill any remaining perimeter ring edges (front/back) if boxes fit.
- */
 function buildHomogeneousXTwoCol(
-  item: BoxItem,
-  fromNextCycle: boolean,
+  order: ResolvedOrderItem,
   maxQty: number,
-  orient: OrientationOption
+  orient: OrientationOption,
+  settings: PalletSettings
 ): LayerBoxPlacement[] {
+  const palletW = settings.palletWidth;
+  const palletL = settings.palletLength;
   const { w, l, rotated } = orient;
-  const cols = Math.min(2, Math.floor((PALLET_WIDTH + EPS) / w));
-  const rows = Math.floor((PALLET_LENGTH + EPS) / l);
+
+  const cols = Math.min(2, Math.floor((palletW + EPS) / w));
+  const rows = Math.floor((palletL + EPS) / l);
   if (cols === 0 || rows === 0) return [];
 
   const placed: LayerBoxPlacement[] = [];
-  const xCoords = cols === 1 ? [0] : [0, roundCoord(PALLET_WIDTH - w)];
+  const xCoords = cols === 1 ? [0] : [0, roundCoord(palletW - w)];
   const colEdges: LabelEdge[] = cols === 1 ? ['left'] : ['left', 'right'];
 
-  // If exactly 2 rows, snap second row flush to back edge for clean symmetry
   const yCoords: number[] = [];
   if (rows === 2) {
-    yCoords.push(0, roundCoord(PALLET_LENGTH - l));
+    yCoords.push(0, roundCoord(palletL - l));
   } else {
     for (let r = 0; r < rows; r++) {
       yCoords.push(roundCoord(r * l));
@@ -348,15 +373,14 @@ function buildHomogeneousXTwoCol(
       const x = xCoords[c];
       const y = yCoords[r];
       const edge = colEdges[c];
-      if (canPlaceAt(placed, x, y, w, l, edge)) {
+      if (canPlaceAt(placed, x, y, w, l, edge, settings)) {
         placed.push({
-          item,
-          fromNextCycle,
+          order,
           x,
           y,
           width: w,
           length: l,
-          height: roundCoord(item.height),
+          height: roundCoord(order.height),
           rotated,
           labelEdge: edge,
         });
@@ -364,19 +388,23 @@ function buildHomogeneousXTwoCol(
     }
   }
 
-  // Backfill remaining perimeter edges (front/back/right/left) with same SKU
   const ringOrder: LabelEdge[] = ['front', 'back', 'left', 'right'];
   while (placed.length < maxQty) {
-    const cand = findBestPerimeterPlacement(placed, item, ringOrder, rotated);
+    const cand = findBestPerimeterPlacement(
+      placed,
+      order,
+      ringOrder,
+      settings,
+      rotated
+    );
     if (!cand) break;
     placed.push({
-      item,
-      fromNextCycle,
+      order,
       x: cand.x,
       y: cand.y,
       width: cand.w,
       length: cand.l,
-      height: roundCoord(item.height),
+      height: roundCoord(order.height),
       rotated: cand.rotated,
       labelEdge: cand.edge,
     });
@@ -385,28 +413,27 @@ function buildHomogeneousXTwoCol(
   return placed;
 }
 
-/**
- * Build a clean 2-row (Y-axis) outward-facing layout for a single SKU and orientation,
- * then backfill any remaining perimeter ring edges (left/right) if boxes fit.
- */
 function buildHomogeneousYTwoRow(
-  item: BoxItem,
-  fromNextCycle: boolean,
+  order: ResolvedOrderItem,
   maxQty: number,
-  orient: OrientationOption
+  orient: OrientationOption,
+  settings: PalletSettings
 ): LayerBoxPlacement[] {
+  const palletW = settings.palletWidth;
+  const palletL = settings.palletLength;
   const { w, l, rotated } = orient;
-  const rows = Math.min(2, Math.floor((PALLET_LENGTH + EPS) / l));
-  const cols = Math.floor((PALLET_WIDTH + EPS) / w);
+
+  const rows = Math.min(2, Math.floor((palletL + EPS) / l));
+  const cols = Math.floor((palletW + EPS) / w);
   if (rows === 0 || cols === 0) return [];
 
   const placed: LayerBoxPlacement[] = [];
-  const yCoords = rows === 1 ? [0] : [0, roundCoord(PALLET_LENGTH - l)];
+  const yCoords = rows === 1 ? [0] : [0, roundCoord(palletL - l)];
   const rowEdges: LabelEdge[] = rows === 1 ? ['front'] : ['front', 'back'];
 
   const xCoords: number[] = [];
   if (cols === 2) {
-    xCoords.push(0, roundCoord(PALLET_WIDTH - w));
+    xCoords.push(0, roundCoord(palletW - w));
   } else {
     for (let c = 0; c < cols; c++) {
       xCoords.push(roundCoord(c * w));
@@ -418,15 +445,14 @@ function buildHomogeneousYTwoRow(
       const x = xCoords[c];
       const y = yCoords[r];
       const edge = rowEdges[r];
-      if (canPlaceAt(placed, x, y, w, l, edge)) {
+      if (canPlaceAt(placed, x, y, w, l, edge, settings)) {
         placed.push({
-          item,
-          fromNextCycle,
+          order,
           x,
           y,
           width: w,
           length: l,
-          height: roundCoord(item.height),
+          height: roundCoord(order.height),
           rotated,
           labelEdge: edge,
         });
@@ -434,19 +460,23 @@ function buildHomogeneousYTwoRow(
     }
   }
 
-  // Backfill remaining perimeter edges
   const ringOrder: LabelEdge[] = ['left', 'right', 'front', 'back'];
   while (placed.length < maxQty) {
-    const cand = findBestPerimeterPlacement(placed, item, ringOrder, rotated);
+    const cand = findBestPerimeterPlacement(
+      placed,
+      order,
+      ringOrder,
+      settings,
+      rotated
+    );
     if (!cand) break;
     placed.push({
-      item,
-      fromNextCycle,
+      order,
       x: cand.x,
       y: cand.y,
       width: cand.w,
       length: cand.l,
-      height: roundCoord(item.height),
+      height: roundCoord(order.height),
       rotated: cand.rotated,
       labelEdge: cand.edge,
     });
@@ -455,16 +485,16 @@ function buildHomogeneousYTwoRow(
   return placed;
 }
 
-/**
- * Compute the best single-SKU perimeter layer layout for an item up to `maxQty`.
- * Evaluates both 0° and 90° 2D orientations across X-2-Col and Y-2-Row + Perimeter Ring strategies.
- */
 export function computeBestHomogeneousLayer(
-  item: BoxItem,
-  fromNextCycle: boolean,
-  maxQty: number = Number.POSITIVE_INFINITY
+  order: ResolvedOrderItem,
+  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS,
+  maxQty: number = 200
 ): LayerBoxPlacement[] {
-  const orientations = getValidOrientations(item);
+  const orientations = getValidOrientations(
+    order,
+    settings.palletWidth,
+    settings.palletLength
+  );
   if (orientations.length === 0 || maxQty <= 0) return [];
 
   let best: LayerBoxPlacement[] = [];
@@ -472,14 +502,13 @@ export function computeBestHomogeneousLayer(
 
   for (const orient of orientations) {
     const candidates = [
-      buildHomogeneousXTwoCol(item, fromNextCycle, maxQty, orient),
-      buildHomogeneousYTwoRow(item, fromNextCycle, maxQty, orient),
+      buildHomogeneousXTwoCol(order, maxQty, orient, settings),
+      buildHomogeneousYTwoRow(order, maxQty, orient, settings),
     ];
 
     for (const layout of candidates) {
       const count = layout.length;
       if (count === 0) continue;
-      // Tie-break: prefer unrotated when count is equal, and prefer uniform orientation
       const uniformRot = layout.every((b) => b.rotated === layout[0].rotated)
         ? 0.2
         : 0;
@@ -495,37 +524,54 @@ export function computeBestHomogeneousLayer(
   return best;
 }
 
-/**
- * Return the maximum number of boxes of a single SKU that fit in one outward-facing layer.
- */
-export function getSingleSkuLayerCapacity(item: BoxItem): number {
-  const fit = validateBoxItemFit(item);
+export function getSingleOrderLayerCapacity(
+  order: ResolvedOrderItem,
+  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
+): number {
+  const fit = validateOrderItemFit(order, settings);
   if (!fit.fits) return 0;
-  return computeBestHomogeneousLayer(item, false, 100).length;
+  return computeBestHomogeneousLayer(order, settings, 200).length;
 }
 
-interface SkuPool {
+export function getSingleOrderPalletCapacity(
+  order: ResolvedOrderItem,
+  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
+): number {
+  const layerCap = getSingleOrderLayerCapacity(order, settings);
+  if (layerCap <= 0) return 0;
+  if (!order.boxStackable) return layerCap;
+  const netH = getNetStackableHeight(settings);
+  const layers = Math.max(1, Math.floor((netH + EPS) / order.height));
+  return layerCap * layers;
+}
+
+interface OrderPool {
   poolId: number;
-  item: BoxItem;
-  fromNextCycle: boolean;
+  order: ResolvedOrderItem;
   remaining: number;
   layerCapacity: number;
   homogeneousAreaPct: number;
 }
 
 function finalizeLayer(
-  categoryGroup: LayerCategoryGroup,
-  boxes: LayerBoxPlacement[]
+  boxType: string,
+  boxStackable: boolean,
+  boxes: LayerBoxPlacement[],
+  palletArea: number
 ): BuiltLayer {
   let maxH = 0;
   let areaUsed = 0;
+  let noPalletStack = false;
   for (const b of boxes) {
     if (b.height > maxH) maxH = b.height;
     areaUsed += b.width * b.length;
+    if (b.order.noPalletStack) noPalletStack = true;
   }
-  const areaPct = Math.min(100, round1((areaUsed / PALLET_AREA) * 100));
+  const areaPct = Math.min(100, round1((areaUsed / palletArea) * 100));
   return {
-    categoryGroup,
+    boxType,
+    boxStackable,
+    noPalletStack,
     height: round3(maxH),
     boxes,
     areaUsed: roundCoord(areaUsed),
@@ -533,71 +579,62 @@ function finalizeLayer(
   };
 }
 
-/**
- * Pack a mixed-SKU perimeter layer starting from a seed pool and greedily filling
- * outward-facing edges from compatible remaining pools (height <= seed.height first).
- */
 function packMixedPerimeterLayer(
-  pools: SkuPool[],
-  seedPool: SkuPool,
-  edgePriority: readonly LabelEdge[]
+  pools: OrderPool[],
+  seedPool: OrderPool,
+  edgePriority: readonly LabelEdge[],
+  settings: PalletSettings
 ): { boxes: LayerBoxPlacement[]; consumed: Map<number, number> } {
   const placed: LayerBoxPlacement[] = [];
   const consumed = new Map<number, number>();
 
-  // Order pools: seed first, then pools with closest height <= seed.height, then remaining
-  const seedH = seedPool.item.height;
+  const seedH = seedPool.order.height;
   const orderedPools = [...pools]
     .filter((p) => p.remaining > 0)
     .sort((a, b) => {
       if (a.poolId === seedPool.poolId) return -1;
       if (b.poolId === seedPool.poolId) return 1;
 
-      const aFitsH = a.item.height <= seedH + EPS ? 0 : 1;
-      const bFitsH = b.item.height <= seedH + EPS ? 0 : 1;
+      const aFitsH = a.order.height <= seedH + EPS ? 0 : 1;
+      const bFitsH = b.order.height <= seedH + EPS ? 0 : 1;
       if (aFitsH !== bFitsH) return aFitsH - bFitsH;
 
-      const aDiff = Math.abs(seedH - a.item.height);
-      const bDiff = Math.abs(seedH - b.item.height);
+      const aDiff = Math.abs(seedH - a.order.height);
+      const bDiff = Math.abs(seedH - b.order.height);
       if (Math.abs(aDiff - bDiff) > 0.015) return aDiff - bDiff;
 
-      const aArea = a.item.width * a.item.length;
-      const bArea = b.item.width * b.item.length;
-      return bArea - aArea;
+      return b.order.width * b.order.length - a.order.width * a.order.length;
     });
 
-  // First try placing the seed pool cleanly using its best homogeneous layout (up to its remaining qty)
   const seedLayout = computeBestHomogeneousLayer(
-    seedPool.item,
-    seedPool.fromNextCycle,
+    seedPool.order,
+    settings,
     seedPool.remaining
   );
-
-  // Use either the clean seed layout or greedy perimeter from scratch depending on edgePriority
-  const useSeedFirst =
-    edgePriority[0] === 'left' && seedLayout.length > 0;
+  const useSeedFirst = edgePriority[0] === 'left' && seedLayout.length > 0;
 
   if (useSeedFirst) {
-    for (const b of seedLayout) {
-      placed.push(b);
-    }
+    for (const b of seedLayout) placed.push(b);
     consumed.set(seedPool.poolId, seedLayout.length);
   }
 
-  // Fill remaining perimeter slots across ordered pools
   for (const pool of orderedPools) {
     let used = consumed.get(pool.poolId) ?? 0;
     while (used < pool.remaining) {
-      const cand = findBestPerimeterPlacement(placed, pool.item, edgePriority);
+      const cand = findBestPerimeterPlacement(
+        placed,
+        pool.order,
+        edgePriority,
+        settings
+      );
       if (!cand) break;
       placed.push({
-        item: pool.item,
-        fromNextCycle: pool.fromNextCycle,
+        order: pool.order,
         x: cand.x,
         y: cand.y,
         width: cand.w,
         length: cand.l,
-        height: roundCoord(pool.item.height),
+        height: roundCoord(pool.order.height),
         rotated: cand.rotated,
         labelEdge: cand.edge,
       });
@@ -610,71 +647,72 @@ function packMixedPerimeterLayer(
 }
 
 /**
- * Build all layers for a single category group ('BLACK' or 'FRAGILE').
- * - Phase 1: Emit full, high-density homogeneous single-SKU layers (>= 80% area utilization).
- * - Phase 2: Pack leftover/partial/odd-shaped boxes together into dense outward-facing perimeter layers,
- *   grouping similar heights together so vertical space is never wasted.
+ * Build outward-facing perimeter layers for orders of a single (boxType, boxStackable) bucket.
  */
-export function buildLayersForGroup(
-  taggedItems: TaggedBoxItem[],
-  categoryGroup: LayerCategoryGroup
+function buildLayersForBucket(
+  orders: ResolvedOrderItem[],
+  boxType: string,
+  boxStackable: boolean,
+  settings: PalletSettings
 ): BuiltLayer[] {
-  const pools: SkuPool[] = taggedItems.map((entry, idx) => {
-    const sample = computeBestHomogeneousLayer(
-      entry.item,
-      entry.fromNextCycle,
-      entry.item.quantity
-    );
-    const fullCap = getSingleSkuLayerCapacity(entry.item);
-    const areaUsed =
-      fullCap * entry.item.width * entry.item.length;
-    const areaPct = Math.min(100, round1((areaUsed / PALLET_AREA) * 100));
+  if (orders.length === 0) return [];
+  const palletArea = settings.palletWidth * settings.palletLength;
+
+  const pools: OrderPool[] = orders.map((order, idx) => {
+    const fullCap = getSingleOrderLayerCapacity(order, settings);
+    const areaUsed = fullCap * order.width * order.length;
+    const areaPct = Math.min(100, round1((areaUsed / palletArea) * 100));
     return {
       poolId: idx,
-      item: entry.item,
-      fromNextCycle: entry.fromNextCycle,
-      remaining: entry.item.quantity,
-      layerCapacity: Math.max(fullCap, sample.length),
+      order,
+      remaining: order.qtyBox,
+      layerCapacity: fullCap,
       homogeneousAreaPct: areaPct,
     };
   });
 
-  // Sort pools: tallest first, then largest footprint, then current cycle before next cycle
+  // Sort: tallest first, largest footprint, original-round orders before moved orders
   pools.sort((a, b) => {
-    if (Math.abs(b.item.height - a.item.height) > EPS) {
-      return b.item.height - a.item.height;
+    if (Math.abs(b.order.height - a.order.height) > EPS) {
+      return b.order.height - a.order.height;
     }
     const areaDiff =
-      b.item.width * b.item.length - a.item.width * a.item.length;
+      b.order.width * b.order.length - a.order.width * a.order.length;
     if (Math.abs(areaDiff) > EPS) return areaDiff;
-    if (a.fromNextCycle !== b.fromNextCycle) {
-      return a.fromNextCycle ? 1 : -1;
-    }
+    const aMoved = a.order.movedFromBinTime ? 1 : 0;
+    const bMoved = b.order.movedFromBinTime ? 1 : 0;
+    if (aMoved !== bMoved) return aMoved - bMoved;
     return b.remaining - a.remaining;
   });
 
   const layers: BuiltLayer[] = [];
 
-  // Phase 1: Full homogeneous single-SKU layers when density >= 80%
+  // Phase 1: Clean homogeneous single-order full layers (>= 80% area utilization)
   for (const pool of pools) {
     if (pool.layerCapacity <= 0 || pool.homogeneousAreaPct < 80) continue;
     if (pool.remaining < pool.layerCapacity) continue;
 
     const template = computeBestHomogeneousLayer(
-      pool.item,
-      pool.fromNextCycle,
+      pool.order,
+      settings,
       pool.layerCapacity
     );
     if (template.length === 0) continue;
 
     while (pool.remaining >= template.length) {
-      const cloned = template.map((b) => ({ ...b }));
-      layers.push(finalizeLayer(categoryGroup, cloned));
+      layers.push(
+        finalizeLayer(
+          boxType,
+          boxStackable,
+          template.map((b) => ({ ...b })),
+          palletArea
+        )
+      );
       pool.remaining -= template.length;
     }
   }
 
-  // Phase 2: Mixed-SKU & residual outward-facing perimeter packing
+  // Phase 2: Mixed-order & residual outward-facing perimeter packing
   const strategies: readonly (readonly LabelEdge[])[] = [
     ['left', 'right', 'front', 'back'],
     ['front', 'back', 'left', 'right'],
@@ -685,9 +723,7 @@ export function buildLayersForGroup(
     const activePools = pools.filter((p) => p.remaining > 0);
     if (activePools.length === 0) break;
 
-    // Seed with tallest active pool (tie-break: largest footprint, then largest remaining)
     const seed = activePools[0];
-
     let bestAttempt: {
       boxes: LayerBoxPlacement[];
       consumed: Map<number, number>;
@@ -695,7 +731,12 @@ export function buildLayersForGroup(
     } | null = null;
 
     for (const edgeOrder of strategies) {
-      const attempt = packMixedPerimeterLayer(activePools, seed, edgeOrder);
+      const attempt = packMixedPerimeterLayer(
+        activePools,
+        seed,
+        edgeOrder,
+        settings
+      );
       if (attempt.boxes.length === 0) continue;
       const area = attempt.boxes.reduce(
         (sum, b) => sum + b.width * b.length,
@@ -707,11 +748,11 @@ export function buildLayersForGroup(
       }
     }
 
-    if (!bestAttempt || bestAttempt.boxes.length === 0) {
-      break;
-    }
+    if (!bestAttempt || bestAttempt.boxes.length === 0) break;
 
-    layers.push(finalizeLayer(categoryGroup, bestAttempt.boxes));
+    layers.push(
+      finalizeLayer(boxType, boxStackable, bestAttempt.boxes, palletArea)
+    );
     for (const [poolId, qty] of bestAttempt.consumed.entries()) {
       const pool = pools.find((p) => p.poolId === poolId);
       if (pool) {
@@ -723,22 +764,338 @@ export function buildLayersForGroup(
   return layers;
 }
 
+interface HeightGroup {
+  hMm: number;
+  layers: BuiltLayer[];
+}
+
+function layerHasMoved(layer: BuiltLayer): boolean {
+  return layer.boxes.some((b) => Boolean(b.order.movedFromBinTime));
+}
+
 /**
- * Convert a BuiltLayer's boxes into PlacedBox objects at a specific pallet/layer Z-start.
+ * Exact integer-millimeter bounded knapsack DP to select a subset of layers
+ * whose total height <= maxHeight while maximizing combined height.
+ */
+export function selectBestLayerSubset(
+  available: BuiltLayer[],
+  maxHeight: number
+): { chosen: BuiltLayer[]; remaining: BuiltLayer[] } {
+  const maxMm = Math.floor(maxHeight * 1000 + 1e-6);
+  if (available.length === 0 || maxMm <= 0) {
+    return { chosen: [], remaining: [...available] };
+  }
+
+  const groupMap = new Map<number, BuiltLayer[]>();
+  for (const layer of available) {
+    const hMm = Math.ceil(layer.height * 1000 - 1e-6);
+    if (hMm <= 0 || hMm > maxMm) continue;
+    const list = groupMap.get(hMm);
+    if (list) list.push(layer);
+    else groupMap.set(hMm, [layer]);
+  }
+
+  if (groupMap.size === 0) {
+    return { chosen: [], remaining: [...available] };
+  }
+
+  const groups: HeightGroup[] = Array.from(groupMap.entries())
+    .sort((a, b) => b[0] - a[0])
+    .map(([hMm, layers]) => {
+      layers.sort((a, b) => {
+        if (Math.abs(b.areaUtilizationPct - a.areaUtilizationPct) > EPS) {
+          return b.areaUtilizationPct - a.areaUtilizationPct;
+        }
+        return (layerHasMoved(a) ? 1 : 0) - (layerHasMoved(b) ? 1 : 0);
+      });
+      return { hMm, layers };
+    });
+
+  const G = groups.length;
+  const NEG_INF = -1e9;
+  let prevScore = new Float64Array(maxMm + 1);
+  prevScore.fill(NEG_INF);
+  prevScore[0] = 0;
+
+  const takeTable: Int16Array[] = [];
+
+  for (let g = 0; g < G; g++) {
+    const { hMm, layers } = groups[g];
+    const maxTake = Math.min(layers.length, Math.floor(maxMm / hMm));
+    const currScore = new Float64Array(maxMm + 1);
+    const takeRow = new Int16Array(maxMm + 1);
+
+    for (let h = 0; h <= maxMm; h++) {
+      currScore[h] = prevScore[h];
+      takeRow[h] = 0;
+    }
+
+    for (let h = 0; h <= maxMm; h++) {
+      if (prevScore[h] === NEG_INF) continue;
+      for (let k = 1; k <= maxTake; k++) {
+        const nh = h + k * hMm;
+        if (nh > maxMm) break;
+        const candScore = prevScore[h] - 10 - k;
+        if (candScore > currScore[nh]) {
+          currScore[nh] = candScore;
+          takeRow[nh] = k;
+        }
+      }
+    }
+
+    takeTable.push(takeRow);
+    prevScore = currScore;
+  }
+
+  let bestH = 0;
+  for (let h = maxMm; h >= 1; h--) {
+    if (prevScore[h] > NEG_INF) {
+      bestH = h;
+      break;
+    }
+  }
+
+  if (bestH === 0) {
+    return { chosen: [], remaining: [...available] };
+  }
+
+  const chosenSet = new Set<BuiltLayer>();
+  const chosen: BuiltLayer[] = [];
+  let remH = bestH;
+
+  for (let g = G - 1; g >= 0; g--) {
+    const k = takeTable[g][remH];
+    if (k > 0) {
+      const grp = groups[g];
+      for (let i = 0; i < k; i++) {
+        const lyr = grp.layers[i];
+        chosen.push(lyr);
+        chosenSet.add(lyr);
+      }
+      remH -= k * grp.hMm;
+    }
+  }
+
+  const remaining = available.filter((l) => !chosenSet.has(l));
+  return { chosen, remaining };
+}
+
+function makeDraftFromLayers(
+  layers: BuiltLayer[],
+  fallbackBoxType?: string
+): PalletDraft {
+  // Order layers bottom-to-top:
+  // 1) boxStackable && !noPalletStack (sturdy base)
+  // 2) boxStackable && noPalletStack
+  // 3) !boxStackable (max 1 non-stackable cap layer strictly on top)
+  const ordered = [...layers].sort((a, b) => {
+    const aTier = !a.boxStackable ? 2 : a.noPalletStack ? 1 : 0;
+    const bTier = !b.boxStackable ? 2 : b.noPalletStack ? 1 : 0;
+    if (aTier !== bTier) return aTier - bTier;
+    if (Math.abs(b.areaUtilizationPct - a.areaUtilizationPct) > EPS) {
+      return b.areaUtilizationPct - a.areaUtilizationPct;
+    }
+    return b.height - a.height;
+  });
+
+  const distinctTypes = new Set<string>();
+  const countByType = new Map<string, number>();
+  let noPalletStack = false;
+  let hasMovedItems = false;
+  let usedHeight = 0;
+
+  for (const l of ordered) {
+    usedHeight = round3(usedHeight + l.height);
+    distinctTypes.add(l.boxType);
+    countByType.set(l.boxType, (countByType.get(l.boxType) ?? 0) + l.boxes.length);
+    if (l.noPalletStack || l.boxes.some((b) => b.order.noPalletStack)) {
+      noPalletStack = true;
+    }
+    if (layerHasMoved(l)) {
+      hasMovedItems = true;
+    }
+  }
+
+  let primaryBoxType = fallbackBoxType ?? (ordered[0]?.boxType ?? 'Mixed');
+  if (distinctTypes.size > 1) {
+    let bestCount = -1;
+    for (const [bt, cnt] of countByType.entries()) {
+      if (cnt > bestCount) {
+        bestCount = cnt;
+        primaryBoxType = bt;
+      }
+    }
+  } else if (ordered.length > 0) {
+    primaryBoxType = ordered[0].boxType;
+  }
+
+  return {
+    primaryBoxType,
+    isMixedRemainder: distinctTypes.size > 1,
+    noPalletStack,
+    layers: ordered,
+    usedHeight,
+    hasMovedItems,
+  };
+}
+
+function packLayersIntoDrafts(
+  stackableLayers: BuiltLayer[],
+  capLayers: BuiltLayer[],
+  netH: number,
+  fallbackBoxType?: string
+): PalletDraft[] {
+  const drafts: PalletDraft[] = [];
+  let remainingStackable = [...stackableLayers];
+
+  // Each non-box-stackable cap layer gets its own pallet (max 1 cap per pallet),
+  // with stackable layers packed underneath up to netH.
+  const sortedCaps = [...capLayers].sort((a, b) => b.height - a.height);
+  for (const cap of sortedCaps) {
+    const headroom = round3(netH - cap.height);
+    const base: BuiltLayer[] = [];
+    if (headroom > EPS && remainingStackable.length > 0) {
+      const { chosen, remaining } = selectBestLayerSubset(
+        remainingStackable,
+        headroom
+      );
+      base.push(...chosen);
+      remainingStackable = remaining;
+    }
+    drafts.push(makeDraftFromLayers([...base, cap], fallbackBoxType));
+  }
+
+  // Pack remaining stackable layers up to netH
+  while (remainingStackable.length > 0) {
+    const { chosen, remaining } = selectBestLayerSubset(
+      remainingStackable,
+      netH
+    );
+    if (chosen.length === 0) {
+      const single = remainingStackable.shift()!;
+      drafts.push(makeDraftFromLayers([single], fallbackBoxType));
+    } else {
+      drafts.push(makeDraftFromLayers(chosen, fallbackBoxType));
+      remainingStackable = remaining;
+    }
+  }
+
+  return drafts;
+}
+
+/**
+ * Pack all valid orders of a single Bin Time round into PalletDrafts:
+ * 1. Enforce 1 Box Type per pallet first (grouping unlimited custom boxTypes).
+ *    - Within each boxType, boxStackable=true boxes stack multi-layer up to netHeight;
+ *      boxStackable=false boxes are strictly capped at 1 layer.
+ * 2. Consolidate partial/remainder pallets (< 55% height fill) across different boxTypes
+ *    into shared Final Remainder Pallet(s) (isMixedRemainder: true) whenever it saves pallets,
+ *    strictly inheriting noPalletStack = true if ANY box on the pallet has noPalletStack === true.
+ */
+export function buildPalletDraftsForRound(
+  validOrders: ResolvedOrderItem[],
+  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
+): PalletDraft[] {
+  if (validOrders.length === 0) return [];
+  const netH = getNetStackableHeight(settings);
+  if (netH <= EPS) return [];
+
+  // Group by exact boxType (case-insensitive merge keeping first display casing)
+  const typeGroups = new Map<
+    string,
+    { displayType: string; orders: ResolvedOrderItem[] }
+  >();
+  for (const order of validOrders) {
+    const key = order.boxType.trim().toUpperCase();
+    const existing = typeGroups.get(key);
+    if (existing) {
+      existing.orders.push(order);
+    } else {
+      typeGroups.set(key, {
+        displayType: order.boxType.trim() || 'Custom',
+        orders: [order],
+      });
+    }
+  }
+
+  const fullDrafts: PalletDraft[] = [];
+  const remainderCandidates: PalletDraft[] = [];
+
+  for (const { displayType, orders } of typeGroups.values()) {
+    const stackableOrders = orders.filter((o) => o.boxStackable);
+    const nonStackableOrders = orders.filter((o) => !o.boxStackable);
+
+    const stackableLayers = buildLayersForBucket(
+      stackableOrders,
+      displayType,
+      true,
+      settings
+    );
+    const capLayers = buildLayersForBucket(
+      nonStackableOrders,
+      displayType,
+      false,
+      settings
+    );
+
+    const typeDrafts = packLayersIntoDrafts(
+      stackableLayers,
+      capLayers,
+      netH,
+      displayType
+    );
+
+    for (const draft of typeDrafts) {
+      const heightFillRatio = draft.usedHeight / netH;
+      if (heightFillRatio < 0.55 - EPS) {
+        remainderCandidates.push(draft);
+      } else {
+        fullDrafts.push(draft);
+      }
+    }
+  }
+
+  // Consolidate partial remainders across boxTypes ONLY if it saves at least 1 pallet
+  if (remainderCandidates.length >= 2) {
+    const remStackable: BuiltLayer[] = [];
+    const remCaps: BuiltLayer[] = [];
+    for (const d of remainderCandidates) {
+      for (const l of d.layers) {
+        if (l.boxStackable) remStackable.push(l);
+        else remCaps.push(l);
+      }
+    }
+
+    const consolidated = packLayersIntoDrafts(remStackable, remCaps, netH);
+    if (consolidated.length < remainderCandidates.length) {
+      return [...fullDrafts, ...consolidated];
+    }
+  }
+
+  return [...fullDrafts, ...remainderCandidates];
+}
+
+/**
+ * Materialize a BuiltLayer's boxes into PlacedBox instances at a given pallet/layer Z coordinate.
  */
 export function materializeLayerBoxes(
   layer: BuiltLayer,
+  binTime: string,
   palletNumber: number,
   layerIndex: number,
   zStart: number
 ): PlacedBox[] {
   const z = round3(zStart);
+  const safeBin = binTime.replace(/[^a-zA-Z0-9]/g, '');
   return layer.boxes.map((b, boxIdx) => ({
-    id: `p${palletNumber}-l${layerIndex}-b${boxIdx}-${b.item.id}`,
-    itemId: b.item.id,
-    sku: b.item.sku,
-    name: b.item.name,
-    category: b.item.category,
+    id: `bt${safeBin}-p${palletNumber}-l${layerIndex}-b${boxIdx}-${b.order.id}`,
+    orderId: b.order.id,
+    fgCode: b.order.fgCode,
+    partName: b.order.partName,
+    boxNo: b.order.boxNo,
+    boxType: b.order.boxType,
+    color: b.order.color,
+    noPalletStack: b.order.noPalletStack,
     x: roundCoord(b.x),
     y: roundCoord(b.y),
     z,
@@ -747,6 +1104,8 @@ export function materializeLayerBoxes(
     height: roundCoord(b.height),
     rotated: b.rotated,
     labelEdge: b.labelEdge,
-    ...(b.fromNextCycle ? { fromNextCycle: true } : {}),
+    ...(b.order.movedFromBinTime
+      ? { movedFromBinTime: b.order.movedFromBinTime }
+      : {}),
   }));
 }

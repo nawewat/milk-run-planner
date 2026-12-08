@@ -1,69 +1,46 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
+  ArrowRightLeft,
   Box,
   ChevronLeft,
   ChevronRight,
   Columns2,
   Layers,
   LayoutGrid,
+  Lock,
   Package,
   Ruler,
-  ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
-import type { BoxAppearanceStore } from '../../types/appearance';
-import {
-  BOX_CATEGORY_META,
-  BoxCategory,
-  PALLET_BASE_HEIGHT,
-  PALLET_LENGTH,
-  PALLET_MAX_TOTAL_HEIGHT,
-  PALLET_NET_HEIGHT,
-  PALLET_WIDTH,
+import type { Lang } from '../../i18n/translations';
+import { createT } from '../../i18n/translations';
+import type {
   PalletPlan,
-  PalletType,
+  PalletSettings,
   PlacedBox,
 } from '../../types/milkrun';
+import { getNetStackableHeight } from '../../types/milkrun';
 import { Pallet2DLayerView } from './Pallet2DLayerView';
 import { Pallet3DView } from './Pallet3DView';
+import { getEffectiveBaseHeight } from './textureFactory';
 
 export interface PalletInspectorProps {
   pallet: PalletPlan | null;
   allPallets: PalletPlan[];
+  settings: PalletSettings;
   onSelectPallet: (palletNumber: number) => void;
-  appearanceStore?: BoxAppearanceStore;
+  lang: Lang;
 }
 
 type InspectorViewMode = 'split' | '3d' | '2d';
 
-const PALLET_TYPE_LABEL: Record<
-  PalletType,
-  { th: string; en: string; badgeClass: string }
-> = {
-  MIXED: {
-    th: 'MIXED (TP-Box + Top)',
-    en: 'MIXED',
-    badgeClass: 'bg-[#edf4fc] text-[#153e75] border-[#5a8fd0]',
-  },
-  BLACK_ONLY: {
-    th: 'TP-Box Only',
-    en: 'BLACK_ONLY',
-    badgeClass: 'bg-[#363b42] text-white border-[#1f2227]',
-  },
-  TOP_ONLY: {
-    th: 'TOP Only',
-    en: 'TOP_ONLY',
-    badgeClass: 'bg-[#fffbe6] text-amber-900 border-amber-400',
-  },
-};
-
 export const PalletInspector: React.FC<PalletInspectorProps> = ({
   pallet,
   allPallets,
+  settings,
   onSelectPallet,
-  appearanceStore,
+  lang,
 }) => {
+  const t = useMemo(() => createT(lang), [lang]);
   const [viewMode, setViewMode] = useState<InspectorViewMode>('split');
   const [activeLayerTab, setActiveLayerTab] = useState<number | 'all'>(0);
   const [syncLayerHighlight, setSyncLayerHighlight] = useState<boolean>(false);
@@ -88,16 +65,15 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
 
   if (!pallet) {
     return (
-      <section className="erp-panel p-8 text-center text-slate-500">
-        <Package className="mx-auto mb-1.5 h-7 w-7 text-[#9ab6d8]" />
-        <p className="text-xs font-semibold text-[#153e75]">
-          เลือกพาเลทจากผังรถเพื่อตรวจสอบชั้นวาง 3D / 2D
+      <section className="panel-card p-6 text-center text-slate-500">
+        <Package className="mx-auto mb-1.5 h-6 w-6 text-slate-300" />
+        <p className="text-xs font-semibold text-slate-600">
+          {t('selectPalletHint')}
         </p>
       </section>
     );
   }
 
-  const typeInfo = PALLET_TYPE_LABEL[pallet.palletType];
   const hasPrev = currentIdx > 0;
   const hasNext = currentIdx >= 0 && currentIdx < allPallets.length - 1;
   const highlightedLayerFor3D =
@@ -106,35 +82,36 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
       : null;
 
   const layersTopToBottom = [...pallet.layers].reverse();
+  const baseH = getEffectiveBaseHeight(settings);
+  const netMax = getNetStackableHeight(settings);
 
   return (
-    <section className="erp-panel overflow-hidden">
-      {/* ERP Header: Pallet Selector + Bay/Tier Badge + View Switcher */}
-      <div className="erp-panel-header flex flex-wrap items-center justify-between gap-2">
+    <section className="panel-card overflow-hidden">
+      {/* Header Bar */}
+      <div className="panel-header flex-wrap">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-0.5 border border-[#9ab6d8] bg-white p-0.5 rounded-[2px]">
+          <div className="inline-flex items-center gap-0.5 border border-slate-300 bg-white p-0.5 rounded-[3px]">
             <button
               type="button"
               disabled={!hasPrev}
               onClick={() =>
                 hasPrev && onSelectPallet(allPallets[currentIdx - 1].palletNumber)
               }
-              className="p-1 text-[#153e75] hover:bg-[#e8f1fb] disabled:opacity-35 cursor-pointer rounded-[2px]"
-              title="Prev Pallet"
+              className="p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer rounded-[2px]"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
 
             <select
-              aria-label="Select Pallet"
+              aria-label={t('palletInspector')}
               value={pallet.palletNumber}
               onChange={(e) => onSelectPallet(Number(e.target.value))}
-              className="bg-white px-2 py-0.5 font-mono text-xs font-bold text-[#153e75] focus:outline-none cursor-pointer"
+              className="bg-white px-2 py-0.5 font-mono text-xs font-bold text-slate-900 focus:outline-none cursor-pointer"
             >
               {allPallets.map((p) => (
                 <option key={p.palletNumber} value={p.palletNumber}>
-                  P#{p.palletNumber} (T{p.truckNumber} • Bay #{p.bayNumber} •
-                  Tier {p.tier})
+                  P#{p.palletNumber} (T{p.truckNumber} • B#{p.bayNumber} • Tier{' '}
+                  {p.tier})
                 </option>
               ))}
             </select>
@@ -145,41 +122,50 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
               onClick={() =>
                 hasNext && onSelectPallet(allPallets[currentIdx + 1].palletNumber)
               }
-              className="p-1 text-[#153e75] hover:bg-[#e8f1fb] disabled:opacity-35 cursor-pointer rounded-[2px]"
-              title="Next Pallet"
+              className="p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer rounded-[2px]"
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          <span className="border border-[#154e9a] bg-[#1a5eb8] px-2 py-0.5 font-mono text-[11px] font-bold text-white rounded-[2px]">
-            Bay #{pallet.bayNumber} • Tier {pallet.tier} (
-            {pallet.tier === 1 ? 'ล่าง' : 'บน'})
+          <span className="bg-[#1d4ed8] px-2 py-0.5 font-mono text-[11px] font-bold text-white rounded-[3px]">
+            {t('bayLabel')} #{pallet.bayNumber} • {t('tierLabel')} {pallet.tier}
           </span>
 
-          <span
-            className={`border px-2 py-0.5 text-[11px] font-bold rounded-[2px] ${typeInfo.badgeClass}`}
-          >
-            {typeInfo.th}
+          <span className="border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-800 rounded-[3px]">
+            {pallet.primaryBoxType}
           </span>
 
-          {pallet.hasNextCycleItems && (
-            <span className="inline-flex items-center gap-1 border border-amber-400 bg-[#fffbe6] px-2 py-0.5 text-[11px] font-bold text-amber-900 rounded-[2px]">
-              <Sparkles className="h-3 w-3 text-amber-600" />
-              Next Cycle
+          {pallet.isMixedRemainder && (
+            <span className="border border-blue-300 bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-800 rounded-[3px]">
+              {t('mixedRemainder')}
+            </span>
+          )}
+
+          {pallet.noPalletStack && (
+            <span className="inline-flex items-center gap-1 border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 rounded-[3px]">
+              <Lock className="h-3 w-3" />
+              {t('noStackBadge')}
+            </span>
+          )}
+
+          {pallet.hasMovedItems && (
+            <span className="inline-flex items-center gap-1 border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 rounded-[3px]">
+              <ArrowRightLeft className="h-3 w-3" />
+              {t('movedBadge')}
             </span>
           )}
         </div>
 
         {/* View Mode Toggles */}
-        <div className="inline-flex items-center gap-0.5 border border-[#9ab6d8] bg-white p-0.5 rounded-[2px]">
+        <div className="inline-flex items-center gap-0.5 border border-slate-300 bg-white p-0.5 rounded-[3px]">
           <button
             type="button"
             onClick={() => setViewMode('split')}
             className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-[2px] cursor-pointer ${
               viewMode === 'split'
-                ? 'bg-[#1a5eb8] text-white'
-                : 'text-[#153e75] hover:bg-[#e8f1fb]'
+                ? 'bg-[#1d4ed8] text-white'
+                : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Columns2 className="h-3.5 w-3.5" />
@@ -190,105 +176,105 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
             onClick={() => setViewMode('3d')}
             className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-[2px] cursor-pointer ${
               viewMode === '3d'
-                ? 'bg-[#1a5eb8] text-white'
-                : 'text-[#153e75] hover:bg-[#e8f1fb]'
+                ? 'bg-[#1d4ed8] text-white'
+                : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <Box className="h-3.5 w-3.5" />
-            <span>3D Full</span>
+            <span>3D</span>
           </button>
           <button
             type="button"
             onClick={() => setViewMode('2d')}
             className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-[2px] cursor-pointer ${
               viewMode === '2d'
-                ? 'bg-[#1a5eb8] text-white'
-                : 'text-[#153e75] hover:bg-[#e8f1fb]'
+                ? 'bg-[#1d4ed8] text-white'
+                : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
             <LayoutGrid className="h-3.5 w-3.5" />
-            <span>2D Map</span>
+            <span>2D</span>
           </button>
         </div>
       </div>
 
-      {/* Dense ERP Metadata Strip */}
-      <div className="grid grid-cols-2 gap-2 border-b border-[#b8cce4] bg-[#f4f8fc] p-2.5 sm:grid-cols-3 lg:grid-cols-6">
-        <div className="border border-[#b8cce4] bg-white px-2.5 py-1.5 rounded-[2px]">
+      {/* Compact Metadata Strip */}
+      <div className="grid grid-cols-2 gap-2 border-b border-[#e2e8f0] bg-[#f8fafc] p-2.5 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="border border-[#d0d7de] bg-white px-2.5 py-1.5 rounded-[3px]">
           <div className="text-[10px] font-semibold text-slate-500">
-            Position
+            Bin Time
           </div>
-          <div className="font-mono text-xs font-bold text-[#153e75]">
-            T{pallet.truckNumber} • B#{pallet.bayNumber} • Tier {pallet.tier}
+          <div className="font-mono text-xs font-bold text-slate-900">
+            {pallet.binTime} • T{pallet.truckNumber}
           </div>
         </div>
 
-        <div className="border border-[#b8cce4] bg-white px-2.5 py-1.5 rounded-[2px]">
+        <div className="border border-[#d0d7de] bg-white px-2.5 py-1.5 rounded-[3px]">
           <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500">
-            <span>Net Height</span>
-            <span className="font-mono text-[#1a5eb8]">
+            <span>Net H</span>
+            <span className="font-mono text-[#1d4ed8]">
               {pallet.heightUtilizationPct.toFixed(0)}%
             </span>
           </div>
           <div className="font-mono text-xs font-bold text-slate-900">
-            {pallet.usedHeight.toFixed(2)} / {PALLET_NET_HEIGHT.toFixed(2)}m
+            {pallet.usedHeight.toFixed(2)} / {netMax.toFixed(2)}m
           </div>
         </div>
 
-        <div className="border border-[#b8cce4] bg-white px-2.5 py-1.5 rounded-[2px]">
+        <div className="border border-[#d0d7de] bg-white px-2.5 py-1.5 rounded-[3px]">
           <div className="text-[10px] font-semibold text-slate-500">
-            Total (+0.13m Base)
+            {settings.usePalletBase ? `Total (+${baseH.toFixed(2)}m)` : 'Total (Floor)'}
           </div>
           <div className="font-mono text-xs font-bold text-slate-900">
             {pallet.totalHeightWithBase.toFixed(2)} /{' '}
-            {PALLET_MAX_TOTAL_HEIGHT.toFixed(2)}m
+            {settings.palletMaxTotalHeight.toFixed(2)}m
           </div>
         </div>
 
-        <div className="border border-[#b8cce4] bg-white px-2.5 py-1.5 rounded-[2px]">
+        <div className="border border-[#d0d7de] bg-white px-2.5 py-1.5 rounded-[3px]">
           <div className="text-[10px] font-semibold text-slate-500">
-            Volume Util.
+            Volume %
           </div>
-          <div className="font-mono text-xs font-bold text-[#153e75]">
+          <div className="font-mono text-xs font-bold text-slate-900">
             {pallet.volumeUtilizationPct.toFixed(1)}%
           </div>
         </div>
 
-        <div className="border border-[#b8cce4] bg-white px-2.5 py-1.5 rounded-[2px]">
+        <div className="border border-[#d0d7de] bg-white px-2.5 py-1.5 rounded-[3px]">
           <div className="text-[10px] font-semibold text-slate-500">
-            Avg Layer Area
+            Area %
           </div>
-          <div className="font-mono text-xs font-bold text-[#153e75]">
+          <div className="font-mono text-xs font-bold text-slate-900">
             {avgAreaUtilizationPct.toFixed(1)}%
           </div>
         </div>
 
-        <div className="border border-[#b8cce4] bg-white px-2.5 py-1.5 rounded-[2px]">
+        <div className="border border-[#d0d7de] bg-white px-2.5 py-1.5 rounded-[3px]">
           <div className="text-[10px] font-semibold text-slate-500">
-            Boxes / Layers
+            {t('totalBoxes')}
           </div>
           <div className="font-mono text-xs font-bold text-slate-900">
-            {pallet.boxCount} boxes / {pallet.layers.length}L
+            {pallet.boxCount} / {pallet.layers.length}L
           </div>
         </div>
       </div>
 
-      {/* 3D & 2D Views */}
+      {/* Main 3D / 2D Views */}
       <div className="p-3">
         {viewMode === 'split' && typeof activeLayerTab === 'number' && (
-          <div className="mb-2.5 flex items-center justify-between border border-[#b8cce4] bg-[#f4f8fc] px-2.5 py-1 text-[11px] text-[#153e75] rounded-[2px]">
+          <div className="mb-2.5 flex items-center justify-between border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-1 text-[11px] text-slate-700 rounded-[3px]">
             <span className="inline-flex items-center gap-1.5">
-              <Ruler className="h-3.5 w-3.5" />
-              Active 2D: <strong>Layer {activeLayerTab + 1}</strong>
+              <Ruler className="h-3.5 w-3.5 text-slate-500" />
+              {t('layerLabel')} <strong>L{activeLayerTab + 1}</strong>
             </span>
             <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold">
               <input
                 type="checkbox"
                 checked={syncLayerHighlight}
                 onChange={(e) => setSyncLayerHighlight(e.target.checked)}
-                className="h-3.5 w-3.5 accent-[#1a5eb8]"
+                className="h-3.5 w-3.5 accent-[#1d4ed8]"
               />
-              Highlight Layer in 3D
+              3D Highlight
             </label>
           </div>
         )}
@@ -303,58 +289,66 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
           {(viewMode === 'split' || viewMode === '3d') && (
             <Pallet3DView
               pallet={pallet}
-              appearanceStore={appearanceStore}
+              settings={settings}
               highlightedLayerIndex={highlightedLayerFor3D}
               selectedBoxId={selectedBox?.id ?? null}
               onSelectBox={setSelectedBox}
               compact={viewMode === 'split'}
+              lang={lang}
             />
           )}
 
           {(viewMode === 'split' || viewMode === '2d') && (
             <Pallet2DLayerView
               pallet={pallet}
-              appearanceStore={appearanceStore}
+              settings={settings}
               activeLayerIndex={activeLayerTab}
               onLayerChange={(next) => setActiveLayerTab(next)}
               selectedBoxId={selectedBox?.id ?? null}
               onSelectBox={setSelectedBox}
+              lang={lang}
             />
           )}
         </div>
 
-        {/* Dense ERP Layer Stack Breakdown Table */}
-        <div className="erp-panel mt-3 overflow-hidden">
-          <div className="erp-panel-header flex items-center gap-1.5">
-            <Layers className="h-3.5 w-3.5 text-[#153e75]" />
-            <span>Layer Stack Breakdown (Top → Base)</span>
+        {/* Dense Layer Stack Breakdown Table */}
+        <div className="panel-card mt-3 overflow-hidden">
+          <div className="panel-header">
+            <div className="flex items-center gap-1.5">
+              <Layers className="h-3.5 w-3.5 text-[#1d4ed8]" />
+              <span>Layer Stack (Top → Base)</span>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="erp-table">
+            <table className="data-table">
               <thead>
                 <tr>
-                  <th>Layer</th>
-                  <th>Stack Role</th>
-                  <th>Z Range (Net / Floor)</th>
-                  <th className="text-right">Height</th>
-                  <th>Containers</th>
+                  <th>{t('layerLabel')}</th>
+                  <th>{t('colBoxType')}</th>
+                  <th>Z (Net / Floor)</th>
+                  <th className="text-right">H (m)</th>
+                  <th>Boxes</th>
                   <th className="text-right">Area %</th>
                 </tr>
               </thead>
               <tbody>
                 {layersTopToBottom.map((layer) => {
-                  const isFragile = layer.categoryGroup === 'FRAGILE';
                   const isActive = activeLayerTab === layer.layerIndex;
-                  const categoryCounts = layer.boxes.reduce<
-                    Partial<Record<BoxCategory, number>>
-                  >((acc, b) => {
-                    acc[b.category] = (acc[b.category] ?? 0) + 1;
-                    return acc;
-                  }, {});
-                  const nextCycleCount = layer.boxes.filter(
-                    (b) => b.fromNextCycle,
-                  ).length;
+                  const boxNoCounts = new Map<
+                    string,
+                    { count: number; color: string }
+                  >();
+                  let movedCount = 0;
+                  for (const b of layer.boxes) {
+                    const prev = boxNoCounts.get(b.boxNo);
+                    if (prev) {
+                      prev.count++;
+                    } else {
+                      boxNoCounts.set(b.boxNo, { count: 1, color: b.color });
+                    }
+                    if (b.movedFromBinTime) movedCount++;
+                  }
 
                   return (
                     <tr
@@ -366,103 +360,76 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
                         }
                       }}
                       className={`cursor-pointer ${
-                        isActive ? '!bg-[#dceafb]' : ''
+                        isActive ? '!bg-blue-50' : ''
                       }`}
                     >
-                      <td className="font-mono font-bold text-[#153e75] whitespace-nowrap">
+                      <td className="font-mono font-bold text-slate-900 whitespace-nowrap">
                         L{layer.layerIndex + 1}
-                        {layer.layerIndex === pallet.layers.length - 1 && (
-                          <span className="ml-1 border border-[#9ab6d8] bg-[#e8f1fb] px-1 text-[9px] font-bold">
-                            TOP
-                          </span>
-                        )}
                       </td>
-
-                      <td className="whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1 border px-1.5 py-0.5 text-[11px] font-semibold rounded-[2px] ${
-                            isFragile
-                              ? 'border-[#e6cb7a] bg-[#fffbe6] text-[#5c4500]'
-                              : 'border-[#b8cce4] bg-[#eef4fb] text-[#153e75]'
-                          }`}
-                        >
-                          {isFragile ? (
-                            <AlertTriangle className="h-3 w-3 text-amber-600" />
-                          ) : (
-                            <ShieldCheck className="h-3 w-3 text-[#153e75]" />
-                          )}
-                          {isFragile ? 'Top-Only (ห้ามซ้อน)' : 'TP-Box Base'}
-                        </span>
+                      <td className="font-semibold text-slate-700 whitespace-nowrap">
+                        {layer.boxType}
                       </td>
-
                       <td className="font-mono whitespace-nowrap">
                         {layer.zStart.toFixed(2)}–
                         {(layer.zStart + layer.height).toFixed(2)}m
-                        <span className="ml-1 text-slate-500">
-                          (
-                          {(PALLET_BASE_HEIGHT + layer.zStart).toFixed(2)}–
-                          {(
-                            PALLET_BASE_HEIGHT +
-                            layer.zStart +
-                            layer.height
-                          ).toFixed(2)}
-                          m)
+                        <span className="ml-1 text-slate-400">
+                          ({(baseH + layer.zStart).toFixed(2)}–
+                          {(baseH + layer.zStart + layer.height).toFixed(2)}m)
                         </span>
                       </td>
-
                       <td className="text-right font-mono font-semibold whitespace-nowrap">
-                        {layer.height.toFixed(2)}m
+                        {layer.height.toFixed(2)}
                       </td>
-
                       <td>
                         <div className="flex flex-wrap items-center gap-1">
-                          <span className="font-semibold">
-                            {layer.boxes.length}:
-                          </span>
-                          {(
-                            Object.entries(categoryCounts) as [
-                              BoxCategory,
-                              number,
-                            ][]
-                          ).map(([cat, count]) => (
-                            <span
-                              key={cat}
-                              className={`border px-1.5 py-0.5 text-[10px] font-bold rounded-[2px] ${BOX_CATEGORY_META[cat].badgeClass}`}
-                            >
-                              {BOX_CATEGORY_META[cat].shortLabel} ×{count}
-                            </span>
-                          ))}
-                          {nextCycleCount > 0 && (
-                            <span className="inline-flex items-center gap-0.5 border border-amber-400 bg-[#fffbe6] px-1.5 py-0.5 text-[10px] font-bold text-amber-900 rounded-[2px]">
-                              <Sparkles className="h-2.5 w-2.5" />
-                              Next ×{nextCycleCount}
+                          {Array.from(boxNoCounts.entries()).map(
+                            ([bNo, info]) => (
+                              <span
+                                key={bNo}
+                                className="inline-flex items-center gap-1 border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-800 rounded-[2px]"
+                              >
+                                <span
+                                  className="h-2 w-2 rounded-full"
+                                  style={{ backgroundColor: info.color }}
+                                />
+                                {bNo} ×{info.count}
+                              </span>
+                            ),
+                          )}
+                          {movedCount > 0 && (
+                            <span className="inline-flex items-center gap-0.5 border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 rounded-[2px]">
+                              <ArrowRightLeft className="h-2.5 w-2.5" />×
+                              {movedCount}
                             </span>
                           )}
                         </div>
                       </td>
-
-                      <td className="text-right font-mono font-bold text-[#153e75] whitespace-nowrap">
+                      <td className="text-right font-mono font-bold text-slate-900 whitespace-nowrap">
                         {layer.areaUtilizationPct.toFixed(1)}%
                       </td>
                     </tr>
                   );
                 })}
 
-                <tr className="!bg-[#fdf6e7] text-amber-950">
-                  <td className="font-mono font-bold whitespace-nowrap">BASE</td>
-                  <td className="font-semibold whitespace-nowrap">
-                    Pallet Deck ({PALLET_WIDTH.toFixed(2)}×
-                    {PALLET_LENGTH.toFixed(2)}m)
-                  </td>
-                  <td className="font-mono whitespace-nowrap">
-                    0.00–{PALLET_BASE_HEIGHT.toFixed(2)}m
-                  </td>
-                  <td className="text-right font-mono font-semibold whitespace-nowrap">
-                    {PALLET_BASE_HEIGHT.toFixed(2)}m
-                  </td>
-                  <td>4-Way Industrial Pallet Base</td>
-                  <td className="text-right font-mono">100.0%</td>
-                </tr>
+                {settings.usePalletBase && (
+                  <tr className="!bg-amber-50/50 text-amber-950">
+                    <td className="font-mono font-bold whitespace-nowrap">
+                      BASE
+                    </td>
+                    <td className="font-semibold whitespace-nowrap">
+                      Pallet Deck ({settings.palletWidth.toFixed(2)}×
+                      {settings.palletLength.toFixed(2)}m)
+                    </td>
+                    <td className="font-mono whitespace-nowrap">
+                      0.00–{baseH.toFixed(2)}m
+                    </td>
+                    <td className="text-right font-mono font-semibold whitespace-nowrap">
+                      {baseH.toFixed(2)}
+                    </td>
+                    <td>4-Way Base</td>
+                    <td className="text-right font-mono">100.0%</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

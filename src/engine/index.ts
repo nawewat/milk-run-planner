@@ -1,51 +1,96 @@
-import { BoxItem, LoadPlanResult } from '../types/milkrun';
-import { buildCoreLoadPlan } from './loadBalancer';
-import { TaggedBoxItem } from './palletizer';
-import { applyRecommendations, buildRecommendation } from './recommender';
+import type { BoxMasterRecord } from '../types/boxMaster';
+import { resolveOrderRows, type FgMasterRecord } from '../types/fgMaster';
+import {
+  DEFAULT_TRUCK_SETTINGS,
+  type MilkRunPlanResult,
+  type OrderRow,
+  type PalletSettings,
+} from '../types/milkrun';
+import { balanceBinTimeRounds } from './binTimeBalancer';
+import { partitionPlaceableOrders, round1 } from './palletizer';
 
 /**
- * Main client-side entry point for the Milk Run 3D Palletization,
- * Mixed-Pallet Load Balancing, and <90% Smart Recommendation Engine.
+ * Main client-side entry point for the Phase 4 Milk Run Load Planning & 3D Palletization Engine.
  *
- * Enforces all physical and business constraints:
- * - Pallet deck: 1.10 m (W) x 1.20 m (L), Base: 0.13 m, Net Stackable H: 1.10 m (Total <= 1.23 m)
- * - Truck capacity: 20 Pallets/Truck arranged as 10 floor bays (2x5) x 2 vertical tiers (Tier 1 & Tier 2)
- * - 2D X-Y rotation only (height H is never rotated)
- * - Outward-facing perimeter/2-row label rule (every box touches at least one outer pallet edge)
- * - BLACK (TP-Box): multi-layer stackable & load-bearing base
- * - CB1, FB1, FC1, FV1, FZ1, SN1: strictly max 1 layer per pallet, always top-most, never double-stacked
- * - Utilization formula: overallUtilizationPct = round1(palletSlotUtilizationPct * 0.65 + avgPalletHeightUtilizationPct * 0.35)
- * - Recommendation triggers when overallUtilizationPct < 90% (or palletSlotUtilizationPct < 90% with next-cycle items available)
+ * Pipeline:
+ * 1. Resolves raw OrderRows against FG Master -> Box Master (with optional yellow-column overrides).
+ * 2. Routes missing master mappings or oversized/invalid dimensions into unplacedOrders.
+ * 3. Packs each Bin Time round: 1 Box Type per pallet (multi-layer if boxStackable=true,
+ *    strictly 1 layer if boxStackable=false), outward-facing perimeter 2D rotation, plus
+ *    cross-type partial remainder consolidation inheriting noPalletStack.
+ * 4. Places pallets on Floor Bays x Tiers trucks enforcing strict noPalletStack (zero pallets above).
+ * 5. Sequentially balances Bin Time rounds (pull backward when under-full, spill forward when > 1 truck,
+ *    flagging extraTruckRecommended on the final round if > 1 truck remains).
  */
 export function calculateMilkRunPlan(
-  items: BoxItem[],
-  fromNextCycleIds?: ReadonlySet<string>
-): LoadPlanResult {
-  const currentTagged: TaggedBoxItem[] = items
-    .filter((item) => item.cycle === 'current')
-    .map((item) => ({
-      item,
-      fromNextCycle: Boolean(fromNextCycleIds?.has(item.id)),
-    }));
+  orders: OrderRow[],
+  fgMasters: FgMasterRecord[],
+  boxMasters: BoxMasterRecord[],
+  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
+): MilkRunPlanResult {
+  const normalizedSettings: PalletSettings = {
+    floorBays: Math.max(1, Math.floor(settings.floorBays)),
+    palletTiers: Math.max(1, Math.floor(settings.palletTiers)),
+    palletWidth: settings.palletWidth,
+    palletLength: settings.palletLength,
+    palletMaxTotalHeight: settings.palletMaxTotalHeight,
+    usePalletBase: settings.usePalletBase,
+    palletBaseHeight: settings.palletBaseHeight,
+  };
 
-  const corePlan = buildCoreLoadPlan(currentTagged);
-  const recommendation = buildRecommendation(items, corePlan);
+  const resolved = resolveOrderRows(orders, fgMasters, boxMasters);
+  const { valid, unplaced } = partitionPlaceableOrders(
+    resolved,
+    normalizedSettings
+  );
+
+  const rounds = balanceBinTimeRounds(valid, normalizedSettings);
+
+  let totalTrucks = 0;
+  let totalPallets = 0;
+  let totalBoxes = 0;
+  let extraTrucksNeeded = 0;
+
+  for (const r of rounds) {
+    totalTrucks += r.trucksUsed;
+    totalPallets += r.totalPallets;
+    extraTrucksNeeded += Math.max(0, r.trucksUsed - 1);
+    for (const p of r.pallets) {
+      totalBoxes += p.boxCount;
+    }
+  }
+
+  const activeRounds = rounds.filter((r) => r.trucksUsed > 0);
+  const avgUtilizationPct =
+    activeRounds.length === 0
+      ? 0
+      : round1(
+          activeRounds.reduce((sum, r) => sum + r.overallUtilizationPct, 0) /
+            activeRounds.length
+        );
 
   return {
-    ...corePlan,
-    recommendation,
+    rounds,
+    totalTrucks,
+    totalPallets,
+    totalBoxes,
+    avgUtilizationPct,
+    extraTrucksNeeded,
+    unplacedOrders: unplaced,
+    settings: normalizedSettings,
   };
 }
 
-export { applyRecommendations };
-
 export {
-  validateBoxItemFit,
-  getSingleSkuLayerCapacity,
+  validateOrderItemFit,
+  partitionPlaceableOrders,
+  getSingleOrderLayerCapacity,
+  getSingleOrderPalletCapacity,
   isBoxWithinPalletBounds,
   isTouchingOuterEdge,
   boxesOverlap2D,
+  buildPalletDraftsForRound,
 } from './palletizer';
 
-export { buildCoreLoadPlan } from './loadBalancer';
-export { buildRecommendation } from './recommender';
+export { allocatePalletsToTrucks, packBinTimeRound } from './loadBalancer';
+export { balanceBinTimeRounds, compareBinTimes } from './binTimeBalancer';
