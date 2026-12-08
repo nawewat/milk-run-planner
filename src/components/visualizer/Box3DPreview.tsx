@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Box, Pause, Play, RotateCcw } from 'lucide-react';
 import type { BoxAppearanceConfig } from '../../types/appearance';
-import type { BoxCategory } from '../../types/milkrun';
+import { BOX_CATEGORY_META, BoxCategory } from '../../types/milkrun';
 import {
   BoxTextureFactory,
   disposeObjectGeometries,
@@ -27,26 +27,23 @@ function createTurntableMatTexture(): THREE.CanvasTexture {
   if (ctx) {
     ctx.clearRect(0, 0, 512, 512);
 
-    // Turntable circular pad
     ctx.beginPath();
     ctx.arc(256, 256, 224, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+    ctx.fillStyle = 'rgba(220, 233, 249, 0.72)';
     ctx.fill();
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#9ab6d8';
     ctx.stroke();
 
-    // Inner dashed ring
     ctx.beginPath();
     ctx.arc(256, 256, 178, 0, Math.PI * 2);
     ctx.setLineDash([12, 10]);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#b8cce4';
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Clear FRONT / LABEL directional indicator on +Z side (bottom of plane)
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#153e75';
     ctx.font = 'bold 26px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -67,10 +64,10 @@ function createTurntableMatTexture(): THREE.CanvasTexture {
 export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
   appearance,
   category,
-  sku = 'PREVIEW-SKU',
+  sku = 'PREVIEW',
   width = 0.5,
   length = 0.4,
-  height = 0.32,
+  height = 0.3,
   heightClassName = 'h-72',
 }) => {
   const [webglError, setWebglError] = useState<boolean>(false);
@@ -80,25 +77,25 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const boxGroupRef = useRef<THREE.Group | null>(null);
+  const matMeshRef = useRef<THREE.Mesh | null>(null);
   const factoryRef = useRef<BoxTextureFactory | null>(null);
   const autoSpinRef = useRef<boolean>(autoSpin);
   autoSpinRef.current = autoSpin;
 
-  const safeW = Math.max(0.15, Math.min(1.1, width));
-  const safeL = Math.max(0.15, Math.min(1.2, length));
-  const safeH = Math.max(0.12, Math.min(1.1, height));
+  const safeW = Math.max(0.08, Math.min(1.1, Number.isFinite(width) ? width : 0.5));
+  const safeL = Math.max(0.08, Math.min(1.2, Number.isFinite(length) ? length : 0.4));
+  const safeH = Math.max(0.05, Math.min(1.1, Number.isFinite(height) ? height : 0.3));
 
   const resetFrontCamera = useCallback(() => {
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
     if (!cam || !ctrl) return;
-    const radius = Math.max(safeW, safeL, safeH) * 2.15;
-    cam.position.set(radius * 0.58, radius * 0.65, radius * 1.15);
+    const radius = Math.max(0.32, Math.max(safeW, safeL, safeH)) * 2.05;
+    cam.position.set(radius * 0.62, radius * 0.72, radius * 1.15);
     ctrl.target.set(0, safeH * 0.5, 0);
     ctrl.update();
   }, [safeW, safeL, safeH]);
 
-  // Persistent WebGL setup
   useEffect(() => {
     const container = mountRef.current;
     if (!container || webglError) return;
@@ -125,30 +122,27 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#f8fafc');
+    scene.background = new THREE.Color('#f4f8fc');
 
-    const camera = new THREE.PerspectiveCamera(35, w / h, 0.05, 25);
-    camera.position.set(0.68, 0.72, 1.28);
+    const camera = new THREE.PerspectiveCamera(35, w / h, 0.03, 25);
+    camera.position.set(0.65, 0.72, 1.2);
     cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.enablePan = false;
-    controls.minDistance = 0.55;
-    controls.maxDistance = 3.2;
+    controls.minDistance = 0.35;
+    controls.maxDistance = 3.5;
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.target.set(0, 0.16, 0);
     controls.update();
     controlsRef.current = controls;
 
-    const handleControlStart = () => {
-      setAutoSpin(false);
-    };
+    const handleControlStart = () => setAutoSpin(false);
     controls.addEventListener('start', handleControlStart);
 
-    // Bright studio 3-point lighting
-    const hemi = new THREE.HemisphereLight('#ffffff', '#cbd5e1', 0.95);
+    const hemi = new THREE.HemisphereLight('#ffffff', '#cbd5e1', 0.98);
     scene.add(hemi);
 
     const key = new THREE.DirectionalLight('#ffffff', 1.2);
@@ -163,10 +157,9 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     rim.position.set(-2.0, 1.8, -1.8);
     scene.add(rim);
 
-    // Turntable floor & FRONT/LABEL mat
-    const floorGeo = new THREE.PlaneGeometry(4, 4);
+    const floorGeo = new THREE.PlaneGeometry(5, 5);
     const floorMat = new THREE.MeshStandardMaterial({
-      color: '#f1f5f9',
+      color: '#edf3fa',
       roughness: 0.95,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
@@ -175,7 +168,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     scene.add(floor);
 
     const matTex = createTurntableMatTexture();
-    const matGeo = new THREE.PlaneGeometry(1.05, 1.05);
+    const matGeo = new THREE.PlaneGeometry(1.0, 1.0);
     const matMaterial = new THREE.MeshBasicMaterial({
       map: matTex,
       transparent: true,
@@ -185,6 +178,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     matMesh.rotation.x = -Math.PI * 0.5;
     matMesh.position.y = 0.002;
     scene.add(matMesh);
+    matMeshRef.current = matMesh;
 
     const boxGroup = new THREE.Group();
     scene.add(boxGroup);
@@ -232,7 +226,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     };
   }, [webglError]);
 
-  // Rebuild box mesh whenever appearance / dimensions / category / sku change
+  // Dynamically rebuild proportional 3D box mesh & adjust turntable scale whenever W×L×H or appearance changes
   useEffect(() => {
     const group = boxGroupRef.current;
     if (!group || webglError) return;
@@ -248,9 +242,12 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     const geo = new THREE.BoxGeometry(safeW, safeH, safeL);
     const materials = factory.createBoxMaterials({
       category,
-      sku: sku || category,
-      labelEdge: 'front', // +Z face facing camera initially
+      sku: sku || BOX_CATEGORY_META[category].shortLabel,
+      labelEdge: 'front',
       appearance,
+      width: safeW,
+      length: safeL,
+      height: safeH,
     });
 
     const mesh = new THREE.Mesh(geo, materials);
@@ -259,20 +256,21 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     mesh.receiveShadow = true;
     group.add(mesh);
 
-    if (controlsRef.current) {
-      controlsRef.current.target.set(0, safeH * 0.5, 0);
-      controlsRef.current.update();
+    const footprintScale = Math.max(0.65, Math.max(safeW, safeL) * 1.95);
+    if (matMeshRef.current) {
+      matMeshRef.current.scale.set(footprintScale, footprintScale, 1);
     }
-  }, [appearance, category, sku, safeW, safeL, safeH, webglError]);
+
+    resetFrontCamera();
+  }, [appearance, category, sku, safeW, safeL, safeH, webglError, resetFrontCamera]);
 
   return (
-    <div className="flex flex-col rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
+    <div className="erp-panel overflow-hidden">
+      <div className="erp-panel-header flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <Box className="h-4 w-4 text-indigo-600" />
-          <span className="text-xs font-bold text-slate-800">
-            ตัวอย่างกล่อง 3D สด (Live 3D Preview)
+          <Box className="h-3.5 w-3.5 text-[#153e75]" />
+          <span>
+            3D Preview — {BOX_CATEGORY_META[category].shortLabel}
           </span>
         </div>
 
@@ -280,19 +278,14 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
           <button
             type="button"
             onClick={() => setAutoSpin((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
-              autoSpin
-                ? 'border-indigo-600 bg-indigo-600 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
-            }`}
-            title="หมุนรอบตัวอัตโนมัติ"
+            className={autoSpin ? 'erp-btn-primary py-0.5 px-2 text-[11px]' : 'erp-btn py-0.5 px-2 text-[11px]'}
           >
             {autoSpin ? (
               <Pause className="h-3 w-3" />
             ) : (
               <Play className="h-3 w-3" />
             )}
-            <span>{autoSpin ? 'หยุดหมุน' : 'หมุน 360°'}</span>
+            <span>{autoSpin ? 'Stop' : '360°'}</span>
           </button>
 
           <button
@@ -304,38 +297,37 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
               }
               resetFrontCamera();
             }}
-            className="rounded-md border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-100"
-            title="กลับสู่มุมด้านหน้า (Front/Label)"
+            className="erp-btn p-1"
+            title="Reset Front View"
           >
-            <RotateCcw className="h-3.5 w-3.5" />
+            <RotateCcw className="h-3 w-3" />
           </button>
         </div>
       </div>
 
-      {/* 3D Canvas / Fallback */}
-      <div className={`relative w-full bg-slate-50 ${heightClassName}`}>
+      <div className={`relative w-full bg-[#f4f8fc] ${heightClassName}`}>
         {webglError ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
+          <div className="flex h-full flex-col items-center justify-center gap-1.5 p-4 text-center">
             <div
-              className="flex h-24 w-32 flex-col items-center justify-center rounded-lg border-2 shadow-sm text-white font-bold text-xs"
+              className="flex h-20 w-28 flex-col items-center justify-center border-2 text-white font-bold text-xs rounded-[2px]"
               style={{
                 backgroundColor: appearance.primaryColor,
-                borderColor: appearance.accentColor,
+                borderColor: appearance.rimColor || appearance.accentColor,
               }}
             >
-              <span>{category}</span>
+              <span>{BOX_CATEGORY_META[category].shortLabel}</span>
               <span className="text-[10px] font-mono opacity-90">{sku}</span>
             </div>
-            <p className="text-[11px] text-slate-500">
-              WebGL ไม่พร้อมใช้งาน — แสดงสีและสไตล์ตัวอย่าง
-            </p>
           </div>
         ) : (
-          <div ref={mountRef} className="h-full w-full cursor-grab active:cursor-grabbing" />
+          <div
+            ref={mountRef}
+            className="h-full w-full cursor-grab active:cursor-grabbing"
+          />
         )}
 
-        <div className="pointer-events-none absolute bottom-2 left-2 rounded-md border border-slate-200/90 bg-white/90 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-600 backdrop-blur-xs">
-          {safeW.toFixed(2)}×{safeL.toFixed(2)}×{safeH.toFixed(2)}m • ลากเพื่อหมุนดูทุกด้าน
+        <div className="pointer-events-none absolute bottom-2 left-2 border border-[#b8cce4] bg-white/95 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#153e75] rounded-[2px]">
+          {safeW.toFixed(2)} × {safeL.toFixed(2)} × {safeH.toFixed(2)} m
         </div>
       </div>
     </div>

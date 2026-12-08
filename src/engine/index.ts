@@ -9,11 +9,11 @@ import { applyRecommendations, buildRecommendation } from './recommender';
  *
  * Enforces all physical and business constraints:
  * - Pallet deck: 1.10 m (W) x 1.20 m (L), Base: 0.13 m, Net Stackable H: 1.10 m (Total <= 1.23 m)
- * - Truck capacity: 20 Pallets/Truck (single level, no pallet stacking)
+ * - Truck capacity: 20 Pallets/Truck arranged as 10 floor bays (2x5) x 2 vertical tiers (Tier 1 & Tier 2)
  * - 2D X-Y rotation only (height H is never rotated)
  * - Outward-facing perimeter/2-row label rule (every box touches at least one outer pallet edge)
- * - BLACK: multi-layer stackable & load-bearing base
- * - CB1, FB1, SN1, FC1, FV1: strictly max 1 layer per pallet, always top-most, never double-stacked
+ * - BLACK (TP-Box): multi-layer stackable & load-bearing base
+ * - CB1, FB1, FC1, FV1, FZ1, SN1: strictly max 1 layer per pallet, always top-most, never double-stacked
  * - Utilization formula: overallUtilizationPct = round1(palletSlotUtilizationPct * 0.65 + avgPalletHeightUtilizationPct * 0.35)
  * - Recommendation triggers when overallUtilizationPct < 90% (or palletSlotUtilizationPct < 90% with next-cycle items available)
  */

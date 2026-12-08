@@ -3,13 +3,13 @@ import {
   AlertTriangle,
   Layers,
   LayoutGrid,
-  RotateCw,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import type { BoxAppearanceStore } from '../../types/appearance';
 import { resolveBoxAppearance } from '../../types/appearance';
 import {
+  BOX_CATEGORY_META,
   LabelEdge,
   PALLET_BASE_HEIGHT,
   PALLET_LENGTH,
@@ -134,37 +134,33 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
     const gridRows = Array.from({ length: 13 }, (_, i) => i * 0.1);
 
     return (
-      <div className="flex flex-col items-center p-3 sm:p-4">
-        {/* Layer Role Banner */}
+      <div className="flex flex-col items-center p-3">
+        {/* Compact Layer Role Bar */}
         <div
-          className={`mb-3 flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+          className={`mb-2.5 flex w-full flex-wrap items-center justify-between gap-2 border px-2.5 py-1.5 text-xs rounded-[2px] ${
             isFragile
-              ? 'border-amber-300 bg-amber-50 text-amber-900'
-              : 'border-slate-300 bg-slate-100 text-slate-800'
+              ? 'border-[#e6cb7a] bg-[#fffbe6] text-[#5c4500]'
+              : 'border-[#b8cce4] bg-[#eef4fb] text-[#153e75]'
           }`}
         >
-          <div className="flex items-center gap-2 font-semibold">
+          <div className="flex items-center gap-1.5 font-bold">
             {isFragile ? (
-              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
             ) : (
-              <ShieldCheck className="h-4 w-4 text-slate-700 shrink-0" />
+              <ShieldCheck className="h-3.5 w-3.5 text-[#153e75] shrink-0" />
             )}
             <span>
-              Layer {layer.layerIndex + 1}:{' '}
-              {isFragile
-                ? 'ชั้นบนสุด (ห้ามวางซ้อนทับ: CB1/กล่องสี)'
-                : 'ชั้นกล่องดำ (ฐานรับน้ำหนัก)'}
+              L{layer.layerIndex + 1}:{' '}
+              {isFragile ? 'ชั้นบนสุด (ห้ามซ้อนทับ)' : 'TP-Box (ฐานรับน้ำหนัก)'}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+          <div className="flex items-center gap-2 font-mono text-[11px]">
             <span>
-              Z: {layer.zStart.toFixed(2)}–
-              {(layer.zStart + layer.height).toFixed(2)}m (จากพื้น{' '}
-              {(PALLET_BASE_HEIGHT + layer.zStart).toFixed(2)}–
-              {(PALLET_BASE_HEIGHT + layer.zStart + layer.height).toFixed(2)}m)
+              Z {layer.zStart.toFixed(2)}–{(layer.zStart + layer.height).toFixed(2)}m
+              (Floor {(PALLET_BASE_HEIGHT + layer.zStart + layer.height).toFixed(2)}m)
             </span>
-            <span className="rounded bg-white/80 px-1.5 py-0.5 font-semibold text-slate-800 border border-slate-200">
-              {layer.boxes.length} กล่อง • Area {layer.areaUtilizationPct.toFixed(0)}%
+            <span className="border border-[#b8cce4] bg-white px-1.5 py-0.5 font-bold text-[#153e75] rounded-[2px]">
+              {layer.boxes.length} boxes • {layer.areaUtilizationPct.toFixed(0)}%
             </span>
           </div>
         </div>
@@ -591,7 +587,8 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
                   fill={boxTextColor}
                   opacity={0.95}
                 >
-                  [{box.category}] • {box.rotated ? '90°' : '0°'}
+                  [{BOX_CATEGORY_META[box.category].shortLabel}] •{' '}
+                  {box.rotated ? '90°' : '0°'}
                 </text>
 
                 {/* Placed Dimensions */}
@@ -637,18 +634,6 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
             );
           })}
         </svg>
-
-        {/* Operator Checklist Strip */}
-        <div className="mt-3 flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-          <span className="inline-flex items-center gap-1.5">
-            <RotateCw className="h-3.5 w-3.5 text-slate-700" />
-            หมุนแนวราบ 2D เท่านั้น (0° / 90°) — ห้ามตะแคงความสูง (H)
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
-            ป้ายบาร์โค้ดหันออกขอบนอกครบ 100% ({layer.boxes.length}/
-            {layer.boxes.length} กล่อง)
-          </span>
-        </div>
       </div>
     );
   };
@@ -659,18 +644,14 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
     const mPad = 14;
 
     return (
-      <div className="p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <h5 className="text-xs font-bold uppercase tracking-wide text-slate-700">
-            ภาพรวมการจัดเรียงทุกชั้น (Layer 1 ล่างสุด → Layer{' '}
-            {pallet.layers.length} บนสุด)
+      <div className="p-3">
+        <div className="mb-2.5 flex items-center justify-between text-xs">
+          <h5 className="font-bold text-[#153e75]">
+            All Layers (L1 → L{pallet.layers.length})
           </h5>
-          <span className="text-[11px] text-slate-500">
-            คลิกที่ชั้นเพื่อเปิดแบบขยาย 2D
-          </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           {pallet.layers.map((layer) => {
             const isFragile = layer.categoryGroup === 'FRAGILE';
             const hasNext = layer.boxes.some((b) => b.fromNextCycle);
@@ -680,24 +661,20 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
                 key={layer.layerIndex}
                 type="button"
                 onClick={() => setTab(layer.layerIndex)}
-                className="group flex flex-col rounded-xl border border-slate-200 bg-white p-3 text-left transition-all hover:border-slate-400 hover:shadow-md"
+                className="flex flex-col border border-[#b8cce4] bg-white p-2.5 text-left hover:border-[#1a5eb8] hover:bg-[#f4f8fc] rounded-[2px] cursor-pointer"
               >
                 <div className="mb-2 flex items-center justify-between gap-1">
-                  <span className="text-xs font-bold text-slate-900">
-                    Layer {layer.layerIndex + 1}
-                    {layer.layerIndex === 0 ? ' (ล่างสุด)' : ''}
-                    {layer.layerIndex === pallet.layers.length - 1
-                      ? ' (บนสุด)'
-                      : ''}
+                  <span className="font-mono text-xs font-bold text-[#153e75]">
+                    L{layer.layerIndex + 1}
                   </span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    className={`border px-1.5 py-0.5 text-[10px] font-bold rounded-[2px] ${
                       isFragile
-                        ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                        : 'bg-slate-800 text-white'
+                        ? 'bg-[#fffbe6] text-amber-900 border-amber-400'
+                        : 'bg-[#363b42] text-white border-[#1f2227]'
                     }`}
                   >
-                    {isFragile ? 'Top ห้ามซ้อน' : 'BLACK Base'}
+                    {isFragile ? 'Top-Only' : 'TP-Box Base'}
                   </span>
                 </div>
 
@@ -744,7 +721,7 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
                             fontWeight="700"
                             fill={textCol}
                           >
-                            {arrow} {box.category}
+                            {arrow} {BOX_CATEGORY_META[box.category].shortLabel}
                           </text>
                         </g>
                       );
@@ -775,26 +752,17 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3.5 py-2.5">
-        <div className="flex items-center gap-2">
-          <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-700 text-white">
-            <LayoutGrid className="h-4 w-4" />
-          </span>
-          <div>
-            <h4 className="text-xs font-bold uppercase tracking-wide text-slate-800">
-              2D Operator Layer Blueprint (1.10 × 1.20m)
-            </h4>
-            <p className="text-[11px] text-slate-500">
-              แบบผังจัดเรียงรายชั้นสำหรับพนักงานคลังสินค้าพร้อมลูกศรทิศทางป้ายบาร์โค้ด
-            </p>
-          </div>
+    <div className="erp-panel flex flex-col overflow-hidden">
+      {/* ERP Header */}
+      <div className="erp-panel-header flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <LayoutGrid className="h-4 w-4 text-[#153e75]" />
+          <span>2D Layer Blueprint (1.10 × 1.20m)</span>
         </div>
       </div>
 
       {/* Layer Switcher Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200 bg-white px-3 py-2">
+      <div className="flex items-center gap-1 overflow-x-auto border-b border-[#b8cce4] bg-[#f4f8fc] px-2.5 py-1.5">
         {pallet.layers.map((layer) => {
           const isActive = currentTab === layer.layerIndex;
           const isFragile = layer.categoryGroup === 'FRAGILE';
@@ -803,26 +771,26 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
               key={layer.layerIndex}
               type="button"
               onClick={() => setTab(layer.layerIndex)}
-              className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1 whitespace-nowrap border px-2 py-1 text-[11px] font-bold rounded-[2px] cursor-pointer ${
                 isActive
                   ? isFragile
-                    ? 'border-amber-600 bg-amber-600 text-white shadow-xs'
-                    : 'border-slate-900 bg-slate-900 text-white shadow-xs'
-                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    ? 'border-amber-700 bg-amber-600 text-white'
+                    : 'border-[#154e9a] bg-[#1a5eb8] text-white'
+                  : 'border-[#9ab6d8] bg-white text-[#153e75] hover:bg-[#e8f1fb]'
               }`}
             >
-              <Layers className="h-3.5 w-3.5" />
-              <span>Layer {layer.layerIndex + 1}</span>
+              <Layers className="h-3 w-3" />
+              <span>L{layer.layerIndex + 1}</span>
               <span
-                className={`rounded px-1 py-0.5 text-[10px] font-bold ${
+                className={`px-1 py-0.5 text-[9px] leading-none rounded-[1px] ${
                   isActive
                     ? 'bg-white/20 text-white'
                     : isFragile
-                      ? 'bg-amber-100 text-amber-800'
-                      : 'bg-slate-200 text-slate-800'
+                      ? 'bg-[#fffbe6] text-amber-800'
+                      : 'bg-[#e8f1fb] text-[#153e75]'
                 }`}
               >
-                {isFragile ? 'บนสุด: CB1/สี' : 'กล่องดำ (ฐาน)'}
+                {isFragile ? 'Top' : 'TP'}
               </span>
             </button>
           );
@@ -831,14 +799,12 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
         <button
           type="button"
           onClick={() => setTab('all')}
-          className={`ml-auto flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-all ${
-            currentTab === 'all'
-              ? 'border-indigo-700 bg-indigo-700 text-white shadow-xs'
-              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+          className={`ml-auto flex items-center gap-1 whitespace-nowrap px-2 py-1 text-[11px] font-bold rounded-[2px] cursor-pointer ${
+            currentTab === 'all' ? 'erp-btn-primary' : 'erp-btn'
           }`}
         >
-          <LayoutGrid className="h-3.5 w-3.5" />
-          <span>All Layers Summary</span>
+          <LayoutGrid className="h-3 w-3" />
+          <span>All Layers</span>
         </button>
       </div>
 

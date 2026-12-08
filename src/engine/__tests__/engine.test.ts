@@ -9,7 +9,9 @@ import {
   PALLET_MAX_TOTAL_HEIGHT,
   PALLET_NET_HEIGHT,
   PALLET_WIDTH,
+  TRUCK_FLOOR_BAYS,
   TRUCK_MAX_PALLETS,
+  TRUCK_PALLET_TIERS,
   UTILIZATION_THRESHOLD,
   isStackableBase,
   isTopOnlyCategory,
@@ -56,10 +58,32 @@ function assertAllInvariants(plan: LoadPlanResult, sourceItems?: BoxItem[]): voi
     }
   }
 
+  const occupiedSlots = new Set<string>();
+  const tier1Bays = new Set<string>();
+
   for (let pIdx = 0; pIdx < plan.pallets.length; pIdx++) {
     const pallet = plan.pallets[pIdx];
     expect(pallet.palletNumber).toBe(pIdx + 1);
     expect(pallet.truckNumber).toBe(Math.floor(pIdx / TRUCK_MAX_PALLETS) + 1);
+
+    // 10 floor bays x 2 tiers truck allocation invariants
+    expect(pallet.bayNumber).toBeGreaterThanOrEqual(1);
+    expect(pallet.bayNumber).toBeLessThanOrEqual(TRUCK_FLOOR_BAYS);
+    expect(Number.isInteger(pallet.bayNumber)).toBe(true);
+    expect(pallet.tier === 1 || pallet.tier === 2).toBe(true);
+    expect(pallet.tier).toBeLessThanOrEqual(TRUCK_PALLET_TIERS);
+
+    const slotKey = `${pallet.truckNumber}-${pallet.bayNumber}-${pallet.tier}`;
+    expect(occupiedSlots.has(slotKey)).toBe(false);
+    occupiedSlots.add(slotKey);
+
+    const bayKey = `${pallet.truckNumber}-${pallet.bayNumber}`;
+    if (pallet.tier === 1) {
+      tier1Bays.add(bayKey);
+    } else {
+      // Tier 2 MUST sit directly above an occupied Tier 1 bay
+      expect(tier1Bays.has(bayKey)).toBe(true);
+    }
 
     // Height envelope limits (1.10 m net, 1.23 m total with 0.13 m base)
     expect(pallet.usedHeight).toBeGreaterThan(0);
@@ -301,8 +325,9 @@ describe('Milk Run 3D Palletization & Load Balancing Engine', () => {
     }
   });
 
-  it('strictly prevents double-stacking or placing anything on top of CB1, FB1, SN1, FC1, FV1', () => {
+  it('strictly prevents double-stacking or placing anything on top of all 6 top-only types (CB1, FB1, FC1, FV1, FZ1, SN1)', () => {
     const fragileCats: BoxCategory[] = BOX_CATEGORIES.filter((c) => c !== 'BLACK');
+    expect(fragileCats).toEqual(['CB1', 'FB1', 'FC1', 'FV1', 'FZ1', 'SN1']);
 
     for (const cat of fragileCats) {
       const items: BoxItem[] = [
@@ -339,6 +364,60 @@ describe('Milk Run 3D Palletization & Load Balancing Engine', () => {
       expect(mixedPallets[0].layers[0].categoryGroup).toBe('BLACK');
       expect(mixedPallets[0].layers[1].categoryGroup).toBe('FRAGILE');
     }
+  });
+
+  it('allocates 10 floor bays x 2 tiers per truck with sturdy pallets on Tier 1 and Tier 2 stacked strictly above Tier 1', () => {
+    // 5 BLACK_ONLY + 6 MIXED (with FZ1) + 4 TOP_ONLY (with SN1) -> 15 pallets on 1 truck:
+    // Actually BLACK will pair under fragile first, so build:
+    // 10 fragile layers (6 FZ1 + 4 SN1) + enough BLACK to create 5 BLACK_ONLY + 10 MIXED?
+    // Or test pure BLACK_ONLY + TOP_ONLY separation via height:
+    // 6 tall FZ1 (0.95 m) + 4 tall SN1 (0.95 m) + 5 BLACK (0.35 m x 3 = 1.05 m -> cannot fit under 0.95 m!)
+    // => 5 BLACK_ONLY + 10 TOP_ONLY = 15 pallets!
+    const items: BoxItem[] = [
+      makeBox({
+        id: 't-blk',
+        sku: 'TP-STURDY',
+        category: 'BLACK',
+        width: 0.55,
+        length: 0.60,
+        height: 0.35,
+        quantity: 60, // 15 layers -> 5 BLACK_ONLY pallets (1.05 m each)
+      }),
+      makeBox({
+        id: 't-fz1',
+        sku: 'FZ1-TALL',
+        category: 'FZ1',
+        width: 0.35,
+        length: 0.54,
+        height: 0.95,
+        quantity: 36, // 6 TOP_ONLY pallets (cannot pair with 0.35 m BLACK since 0.95+0.35 > 1.10)
+      }),
+      makeBox({
+        id: 't-sn1',
+        sku: 'SN1-TALL',
+        category: 'SN1',
+        width: 0.35,
+        length: 0.28,
+        height: 0.95,
+        quantity: 40, // 4 TOP_ONLY pallets
+      }),
+    ];
+
+    const plan = calculateMilkRunPlan(items);
+    assertAllInvariants(plan, items);
+
+    expect(plan.trucksUsed).toBe(1);
+    expect(plan.totalPallets).toBe(15);
+
+    const tier1 = plan.pallets.filter((p) => p.tier === 1);
+    const tier2 = plan.pallets.filter((p) => p.tier === 2);
+    expect(tier1).toHaveLength(TRUCK_FLOOR_BAYS); // 10 floor bays filled first
+    expect(tier2).toHaveLength(5);
+
+    // All 5 sturdy BLACK_ONLY pallets MUST be placed in Tier 1 (bays 1..5)
+    expect(tier1.slice(0, 5).every((p) => p.palletType === 'BLACK_ONLY')).toBe(true);
+    // All Tier 2 pallets must occupy bays 1..5 directly above Tier 1
+    expect(tier2.map((p) => p.bayNumber)).toEqual([1, 2, 3, 4, 5]);
   });
 
   it('maximizes mixed-pallet height utilization (BLACK base + FRAGILE top) and stacks BLACK up to 1.10 m', () => {

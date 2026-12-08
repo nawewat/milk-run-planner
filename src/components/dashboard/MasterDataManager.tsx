@@ -1,22 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Plus,
-  Pencil,
-  Trash2,
-  Search,
   AlertTriangle,
-  CheckCircle2,
-  X,
-  Minus,
-  Layers,
-  ShieldAlert,
   ArrowLeftRight,
-  Package,
-  Palette,
-  Upload,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  FileSpreadsheet,
   Image as ImageIcon,
+  Minus,
+  Palette,
+  Pencil,
+  Plus,
+  Search,
+  ShieldAlert,
+  Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
 import {
   BOX_SHAPE_OPTIONS,
@@ -27,6 +26,7 @@ import {
   type BoxAppearanceStore,
   type BoxShapeStyle,
 } from '../../types/appearance';
+import type { BoxMasterRecord } from '../../types/boxMaster';
 import {
   BOX_CATEGORIES,
   BOX_CATEGORY_META,
@@ -42,6 +42,7 @@ import {
 
 export interface MasterDataManagerProps {
   items: BoxItem[];
+  boxMasters: BoxMasterRecord[];
   unplacedItems: UnplacedItem[];
   warnings?: string[];
   appearanceStore: BoxAppearanceStore;
@@ -55,14 +56,14 @@ export interface MasterDataManagerProps {
     sku: string,
     patch: Partial<BoxAppearanceConfig> | null
   ) => void;
+  onOpenExcelUpload: () => void;
+  onExportExcel: () => void;
 }
 
 type CycleFilter = 'all' | DeliveryCycle;
 
 interface DimensionValidation {
   fits: boolean;
-  footprintFits: boolean;
-  heightFits: boolean;
   message: string | null;
 }
 
@@ -81,9 +82,7 @@ function validateBoxDimensions(
   ) {
     return {
       fits: false,
-      footprintFits: false,
-      heightFits: false,
-      message: 'ขนาดกว้าง ยาว และสูง ต้องมากกว่า 0 เมตร',
+      message: 'W, L, H ต้อง > 0 m',
     };
   }
 
@@ -96,31 +95,22 @@ function validateBoxDimensions(
   if (!footprintFits && !heightFits) {
     return {
       fits: false,
-      footprintFits: false,
-      heightFits: false,
-      message: `ขนาดฐาน (${width.toFixed(2)}×${length.toFixed(2)}m) และความสูง (${height.toFixed(2)}m) เกินขอบเขตพาเลทสูงสุด ${PALLET_WIDTH.toFixed(2)}×${PALLET_LENGTH.toFixed(2)}×${PALLET_NET_HEIGHT.toFixed(2)}m`,
+      message: `เกินขอบเขต ${PALLET_WIDTH.toFixed(2)}×${PALLET_LENGTH.toFixed(2)}×${PALLET_NET_HEIGHT.toFixed(2)}m`,
     };
   }
-
   if (!footprintFits) {
     return {
       fits: false,
-      footprintFits: false,
-      heightFits: true,
-      message: `ฐานกล่อง ${width.toFixed(2)}×${length.toFixed(2)}m ไม่สามารถวางบนพาเลท ${PALLET_WIDTH.toFixed(2)}×${PALLET_LENGTH.toFixed(2)}m ได้ (แม้หมุน 90°)`,
+      message: `ฐานเกิน ${PALLET_WIDTH.toFixed(2)}×${PALLET_LENGTH.toFixed(2)}m`,
     };
   }
-
   if (!heightFits) {
     return {
       fits: false,
-      footprintFits: true,
-      heightFits: false,
-      message: `ความสูง ${height.toFixed(2)}m เกินเพดานจัดเรียงสุทธิ ${PALLET_NET_HEIGHT.toFixed(2)}m (ห้ามหมุนแกน H)`,
+      message: `สูงเกิน ${PALLET_NET_HEIGHT.toFixed(2)}m (ห้ามหมุน H)`,
     };
   }
-
-  return { fits: true, footprintFits: true, heightFits: true, message: null };
+  return { fits: true, message: null };
 }
 
 interface FormState {
@@ -161,15 +151,22 @@ const EMPTY_APPEARANCE_DRAFT: ModalAppearanceDraft = {
   touched: false,
 };
 
-const QUICK_DIM_PRESETS = [
-  { label: '0.55×0.40×0.25m (6/ชั้น)', w: '0.55', l: '0.40', h: '0.25' },
-  { label: '0.55×0.60×0.35m (4/ชั้น)', w: '0.55', l: '0.60', h: '0.35' },
-  { label: '0.50×0.40×0.28m (6/ชั้น)', w: '0.50', l: '0.40', h: '0.28' },
-  { label: '0.55×0.40×0.32m (CB1)', w: '0.55', l: '0.40', h: '0.32' },
-];
+const FACTORY_SIZE_PRESETS: Record<
+  BoxCategory,
+  { w: string; l: string; h: string }
+> = {
+  BLACK: { w: '0.55', l: '0.40', h: '0.25' },
+  CB1: { w: '0.55', l: '0.40', h: '0.32' },
+  FB1: { w: '0.27', l: '0.35', h: '0.21' },
+  FC1: { w: '0.54', l: '0.35', h: '0.21' },
+  FV1: { w: '0.35', l: '0.27', h: '0.21' },
+  FZ1: { w: '0.35', l: '0.54', h: '0.21' },
+  SN1: { w: '0.35', l: '0.28', h: '0.09' },
+};
 
 export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
   items,
+  boxMasters,
   unplacedItems,
   warnings = [],
   appearanceStore,
@@ -180,9 +177,13 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
   onToggleCycle,
   onOpenAppearanceForSku,
   onUpdateSkuAppearance,
+  onOpenExcelUpload,
+  onExportExcel,
 }) => {
   const [cycleFilter, setCycleFilter] = useState<CycleFilter>('all');
-  const [categoryFilter, setCategoryFilter] = useState<'ALL' | BoxCategory>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | BoxCategory>(
+    'ALL'
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<FormState>(DEFAULT_FORM);
@@ -227,7 +228,9 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
         return false;
       }
       if (q) {
-        const hay = `${item.sku} ${item.name} ${item.category}`.toLowerCase();
+        const meta = BOX_CATEGORY_META[item.category];
+        const hay =
+          `${item.sku} ${item.name} ${item.category} ${meta.shortLabel}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -295,6 +298,16 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
     setModalOpen(true);
   };
 
+  const handleCategoryChangeInModal = (cat: BoxCategory) => {
+    const std = FACTORY_SIZE_PRESETS[cat];
+    setForm((prev) => ({
+      ...prev,
+      category: cat,
+      // Auto-fill standard factory size only when adding a new SKU
+      ...(prev.id === null ? { width: std.w, length: std.l, height: std.h } : {}),
+    }));
+  };
+
   const handleModalImageUpload = async (
     slot: 'front' | 'side',
     file: File | undefined
@@ -349,11 +362,11 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
       !Number.isFinite(parsedH) ||
       parsedH <= 0
     ) {
-      setFormError('ขนาด กว้าง × ยาว × สูง ต้องเป็นตัวเลขมากกว่า 0 เมตร');
+      setFormError('W, L, H ต้อง > 0 m');
       return;
     }
     if (!Number.isFinite(parsedQty) || parsedQty < 1) {
-      setFormError('จำนวนกล่องต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป');
+      setFormError('Quantity ต้อง >= 1');
       return;
     }
 
@@ -401,232 +414,225 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
   };
 
   return (
-    <section
-      aria-label="จัดการข้อมูลสินค้าและกล่อง Master Data"
-      className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs"
-    >
-      {/* Header */}
-      <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white">
-            <Package className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-slate-900">
-              จัดการข้อมูลสินค้าและกล่อง (Master Data Manager)
-            </h2>
-            <p className="text-xs text-slate-500">
-              เพิ่ม แก้ไข หรือปรับจำนวนกล่องแบบเรียลไทม์ — รอบปัจจุบัน{' '}
-              <strong className="font-mono text-slate-800">{currentCount}</strong> SKUs (
-              <strong className="font-mono text-slate-800">{currentBoxes}</strong> กล่อง) • รอบถัดไป{' '}
-              <strong className="font-mono text-teal-700">{nextCount}</strong> SKUs (
-              <strong className="font-mono text-teal-700">{nextBoxes}</strong> กล่อง)
-            </p>
+    <section aria-label="SKU Master Data" className="space-y-2.5">
+      {/* ERP Search Criteria Panel */}
+      <div className="erp-panel overflow-hidden">
+        <div className="erp-panel-header flex flex-wrap items-center justify-between gap-2">
+          <span>[MM0202] Order / SKU Master Data — Search Criteria</span>
+          <div className="no-print flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="erp-btn-primary"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add SKU</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenExcelUpload}
+              className="erp-btn"
+            >
+              <Upload className="h-3.5 w-3.5 text-[#1a5eb8]" />
+              <span>Upload Excel/CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={onExportExcel}
+              className="erp-btn"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+              <span>Export .xlsx</span>
+            </button>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="no-print inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm shadow-blue-600/20 transition-all hover:bg-blue-700 active:scale-[0.99]"
-        >
-          <Plus className="h-4 w-4" />
-          <span>เพิ่มรายการสินค้า (Add SKU)</span>
-        </button>
+        {/* Classic ERP 2-Row Criteria Grid */}
+        <div className="no-print overflow-x-auto p-2">
+          <table className="w-full min-w-[760px] border-collapse text-xs">
+            <tbody>
+              <tr>
+                <td className="erp-label-cell w-[120px]">Cycle</td>
+                <td className="border border-[#b8cce4] bg-white p-1.5">
+                  <div className="flex flex-wrap gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setCycleFilter('all')}
+                      className={
+                        cycleFilter === 'all' ? 'erp-btn-primary' : 'erp-btn'
+                      }
+                    >
+                      All ({items.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCycleFilter('current')}
+                      className={
+                        cycleFilter === 'current'
+                          ? 'erp-btn-primary'
+                          : 'erp-btn'
+                      }
+                    >
+                      Current ({currentCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCycleFilter('next')}
+                      className={
+                        cycleFilter === 'next' ? 'erp-btn-primary' : 'erp-btn'
+                      }
+                    >
+                      Next ({nextCount})
+                    </button>
+                  </div>
+                </td>
+                <td className="erp-label-cell w-[120px]">Search SKU/Name</td>
+                <td className="border border-[#b8cce4] bg-white p-1.5">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="SKU / Name..."
+                      className="w-full rounded-[2px] border border-[#9ab6d8] bg-white py-1 pr-2 pl-7 text-xs focus:border-[#1a5eb8] focus:outline-none"
+                    />
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td className="erp-label-cell">Container Type</td>
+                <td className="border border-[#b8cce4] bg-white p-1.5">
+                  <div className="flex flex-wrap gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setCategoryFilter('ALL')}
+                      className={
+                        categoryFilter === 'ALL' ? 'erp-btn-primary' : 'erp-btn'
+                      }
+                    >
+                      ALL
+                    </button>
+                    {BOX_CATEGORIES.map((cat) => {
+                      const meta = BOX_CATEGORY_META[cat];
+                      const active = categoryFilter === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setCategoryFilter(cat)}
+                          className={`rounded-[2px] border px-2 py-0.5 font-mono text-[11px] font-bold ${
+                            active
+                              ? `${meta.badgeClass} ring-1 ring-[#1a5eb8]`
+                              : 'border-[#b8cce4] bg-white text-slate-700 hover:bg-[#eef5fd]'
+                          }`}
+                        >
+                          {meta.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </td>
+                <td className="erp-label-cell">Totals</td>
+                <td className="border border-[#b8cce4] bg-[#f8fbff] px-2.5 py-1 font-mono text-[11.5px] text-slate-800">
+                  Current: <strong>{currentBoxes}</strong> | Next:{' '}
+                  <strong className="text-teal-700">{nextBoxes}</strong> | Rows:{' '}
+                  <strong>{filteredItems.length}</strong>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      {/* Unplaced Items & Engine Warnings */}
+      {/* Unplaced & Warnings Strip */}
       {(unplacedItems.length > 0 || warnings.length > 0) && (
-        <div className="border-b border-rose-200 bg-rose-50/80 px-4 py-3 sm:px-5">
-          <div className="flex items-start gap-2.5">
-            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
-            <div className="space-y-1.5 text-xs">
-              {unplacedItems.length > 0 && (
-                <div>
-                  <div className="font-bold text-rose-900">
-                    พบสินค้าที่ไม่สามารถจัดวางบนพาเลทได้ ({unplacedItems.length} รายการ):
-                  </div>
-                  <ul className="mt-1 space-y-1 text-rose-800">
-                    {unplacedItems.map((u, idx) => (
-                      <li
-                        key={`${u.item.id}-${idx}`}
-                        className="flex flex-wrap items-center gap-1.5"
-                      >
-                        <span className="rounded bg-rose-200/80 px-1.5 py-0.5 font-mono font-bold text-rose-950">
-                          {u.item.sku}
-                        </span>
-                        <span className="font-semibold">
-                          ({u.unplacedQty} กล่อง — {u.item.width.toFixed(2)}×
-                          {u.item.length.toFixed(2)}×{u.item.height.toFixed(2)}m):
-                        </span>
-                        <span>{u.reason}</span>
-                      </li>
-                    ))}
-                  </ul>
+        <div className="rounded-[2px] border border-rose-400 bg-rose-50 px-3 py-2 text-xs text-rose-900">
+          <div className="flex items-start gap-2">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+            <div className="space-y-1">
+              {unplacedItems.map((u, idx) => (
+                <div key={`${u.item.id}-${idx}`}>
+                  <strong className="font-mono">{u.item.sku}</strong> (
+                  {u.unplacedQty}): {u.reason}
                 </div>
-              )}
-
-              {warnings.length > 0 && (
-                <div className="pt-0.5 text-amber-900">
-                  <div className="font-semibold">คำเตือนเพิ่มเติม (Warnings):</div>
-                  <ul className="mt-0.5 list-disc pl-4">
-                    {warnings.map((w, idx) => (
-                      <li key={idx}>{w}</li>
-                    ))}
-                  </ul>
+              ))}
+              {warnings.map((w, idx) => (
+                <div key={idx} className="text-amber-900">
+                  {w}
                 </div>
-              )}
+              ))}
             </div>
           </div>
         </div>
       )}
 
-      {/* Filter Toolbar */}
-      <div className="no-print flex flex-col gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
-        {/* Cycle Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setCycleFilter('all')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-              cycleFilter === 'all'
-                ? 'bg-slate-900 text-white'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
-          >
-            ทั้งหมด ({items.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setCycleFilter('current')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-              cycleFilter === 'current'
-                ? 'bg-blue-600 text-white'
-                : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
-            }`}
-          >
-            รอบปัจจุบัน / Current ({currentCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setCycleFilter('next')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-              cycleFilter === 'next'
-                ? 'bg-teal-600 text-white'
-                : 'bg-teal-50 text-teal-700 hover:bg-teal-100'
-            }`}
-          >
-            รอบถัดไป / Next Cycle ({nextCount})
-          </button>
+      {/* Dense ERP Data Table */}
+      <div className="erp-panel overflow-hidden">
+        <div className="erp-panel-header flex items-center justify-between">
+          <span>Order &amp; Container List ({filteredItems.length} rows)</span>
+          <span className="font-mono text-[11px] font-normal text-[#2c4e7a]">
+            7 Types: TP-Box, CB1, FB1, FC1, FV1, FZ1, SN1
+          </span>
         </div>
 
-        {/* Category Filter + Search */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setCategoryFilter('ALL')}
-              className={`rounded-md px-2 py-1 text-[11px] font-bold transition-colors ${
-                categoryFilter === 'ALL'
-                  ? 'bg-slate-800 text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              ALL
-            </button>
-            {BOX_CATEGORIES.map((cat) => {
-              const meta = BOX_CATEGORY_META[cat];
-              const active = categoryFilter === cat;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategoryFilter(cat)}
-                  className={`rounded-md border px-2 py-1 text-[11px] font-bold transition-all ${
-                    active
-                      ? `${meta.badgeClass} ring-2 ring-blue-400 ring-offset-1`
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  {cat}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="relative min-w-[190px] flex-1 sm:flex-none">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ค้นหา SKU หรือชื่อสินค้า..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Responsive Table */}
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[960px] border-collapse text-left text-xs">
-          <thead>
-            <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              <th className="px-4 py-2.5">SKU / ชื่อสินค้า</th>
-              <th className="px-4 py-2.5">ประเภทกล่อง &amp; กฎการซ้อน</th>
-              <th className="px-4 py-2.5">ขนาด W × L × H (ม.)</th>
-              <th className="px-4 py-2.5">รอบจัดส่ง (Cycle)</th>
-              <th className="px-4 py-2.5 text-center">จำนวน (Qty)</th>
-              <th className="no-print px-4 py-2.5 text-right">จัดการ</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 bg-white">
-            {filteredItems.length === 0 ? (
+        <div className="overflow-x-auto">
+          <table className="erp-table min-w-[960px]">
+            <thead>
               <tr>
-                <td
-                  colSpan={6}
-                  className="px-4 py-10 text-center text-sm text-slate-400"
-                >
-                  ไม่พบรายการสินค้าที่ตรงกับตัวกรอง
-                </td>
+                <th className="w-[46px] text-center">3D</th>
+                <th>SKU</th>
+                <th>Product Name</th>
+                <th>Type</th>
+                <th>Stacking</th>
+                <th>W × L × H (m)</th>
+                <th>Cycle</th>
+                <th className="text-center">Qty</th>
+                <th className="no-print text-right">Actions</th>
               </tr>
-            ) : (
-              filteredItems.map((item) => {
-                const meta = BOX_CATEGORY_META[item.category];
-                const isBase = isStackableBase(item.category);
-                const dimCheck = validateBoxDimensions(
-                  item.width,
-                  item.length,
-                  item.height
-                );
-                const isUnplaced = unplacedIdSet.has(item.id);
-                const resolvedApp = resolveBoxAppearance(
-                  item.category,
-                  item.sku,
-                  appearanceStore
-                );
-                const thumbUrl = resolveAssetUrl(
-                  resolvedApp.frontImageUrl ?? resolvedApp.sideImageUrl
-                );
-                const hasCustomPhoto = Boolean(
-                  resolvedApp.frontImageUrl || resolvedApp.sideImageUrl
-                );
-
-                return (
-                  <tr
-                    key={item.id}
-                    className={`transition-colors hover:bg-slate-50/90 ${
-                      !dimCheck.fits || isUnplaced ? 'bg-rose-50/40' : ''
-                    }`}
+            </thead>
+            <tbody>
+              {filteredItems.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={9}
+                    className="py-8 text-center text-xs text-slate-400"
                   >
-                    {/* SKU, Visual Swatch/Thumbnail & Name */}
-                    <td className="px-4 py-3">
-                      <div className="flex items-start gap-2.5">
+                    ไม่พบรายการสินค้าตามเงื่อนไข
+                  </td>
+                </tr>
+              ) : (
+                filteredItems.map((item) => {
+                  const meta = BOX_CATEGORY_META[item.category];
+                  const isBase = isStackableBase(item.category);
+                  const dimCheck = validateBoxDimensions(
+                    item.width,
+                    item.length,
+                    item.height
+                  );
+                  const isUnplaced = unplacedIdSet.has(item.id);
+                  const resolvedApp = resolveBoxAppearance(
+                    item.category,
+                    item.sku,
+                    appearanceStore
+                  );
+                  const thumbUrl = resolveAssetUrl(
+                    resolvedApp.frontImageUrl ?? resolvedApp.sideImageUrl
+                  );
+
+                  return (
+                    <tr
+                      key={item.id}
+                      className={
+                        !dimCheck.fits || isUnplaced ? 'bg-rose-50/70' : ''
+                      }
+                    >
+                      <td className="text-center">
                         <button
                           type="button"
                           onClick={() => onOpenAppearanceForSku(item.sku)}
-                          title="คลิกเพื่อแต่งรูปและลักษณะกล่อง 3D ของ SKU นี้"
-                          className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-black/15 shadow-xs transition-transform hover:scale-105"
+                          title={`แต่งรูป 3D: ${item.sku}`}
+                          className="relative mx-auto flex h-7 w-7 items-center justify-center overflow-hidden rounded-[2px] border border-black/20"
                           style={{ backgroundColor: resolvedApp.primaryColor }}
                         >
                           {thumbUrl ? (
@@ -637,234 +643,196 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
                             />
                           ) : (
                             <span
-                              className="h-1.5 w-6 rounded-full"
-                              style={{ backgroundColor: resolvedApp.accentColor }}
+                              className="h-1 w-4 rounded-full"
+                              style={{
+                                backgroundColor:
+                                  resolvedApp.rimColor ??
+                                  resolvedApp.accentColor,
+                              }}
                             />
                           )}
-                          {hasCustomPhoto && (
-                            <span className="absolute right-0 bottom-0 rounded-tl bg-slate-900/80 p-0.5 text-amber-300">
-                              <ImageIcon className="h-2.5 w-2.5" />
-                            </span>
-                          )}
                         </button>
+                      </td>
 
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-xs font-bold text-slate-900">
-                              {item.sku}
-                            </span>
-                            {(!dimCheck.fits || isUnplaced) && (
-                              <span
-                                title={
-                                  dimCheck.message ??
-                                  'ไม่สามารถจัดวางบนพาเลทได้'
-                                }
-                                className="inline-flex items-center gap-1 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700"
-                              >
-                                <AlertTriangle className="h-3 w-3" />
-                                เกินขนาดพาเลท
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-0.5 text-xs text-slate-600">
-                            {item.name}
-                          </div>
+                      <td className="font-mono font-bold text-slate-900">
+                        <div className="flex items-center gap-1">
+                          <span>{item.sku}</span>
+                          {(!dimCheck.fits || isUnplaced) && (
+                            <AlertTriangle
+                              className="h-3.5 w-3.5 text-rose-600"
+                              aria-label="Oversized"
+                            />
+                          )}
                         </div>
-                      </div>
-                    </td>
+                      </td>
 
-                    {/* Category & Stacking Rule */}
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <td className="text-slate-800">{item.name}</td>
+
+                      <td>
                         <span
-                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold ${meta.badgeClass}`}
+                          className={`inline-block rounded-[2px] border px-1.5 py-0.5 font-mono text-[10.5px] font-bold ${meta.badgeClass}`}
                         >
-                          {meta.code}
-                        </span>
-                        <span className="text-[11px] font-medium text-slate-700">
                           {meta.shortLabel}
                         </span>
-                      </div>
-                      <div className="mt-1">
+                      </td>
+
+                      <td className="text-[11px]">
                         <span
-                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                          className={`rounded-[2px] px-1.5 py-0.5 font-semibold ${
                             isBase
-                              ? 'bg-slate-100 text-slate-700'
-                              : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200/80'
+                              ? 'bg-slate-200 text-slate-800'
+                              : 'bg-amber-100 text-amber-900'
                           }`}
                         >
-                          <Layers className="h-3 w-3" />
-                          {meta.stackingRuleTh}
+                          {isBase ? 'Base (Multi)' : 'Top-Only (1L)'}
                         </span>
-                      </div>
-                    </td>
+                      </td>
 
-                    {/* Dimensions */}
-                    <td className="px-4 py-3">
-                      <div
-                        className={`font-mono text-xs font-semibold ${
+                      <td
+                        className={`font-mono font-semibold ${
                           dimCheck.fits ? 'text-slate-900' : 'text-rose-700'
                         }`}
                       >
-                        {item.width.toFixed(2)} × {item.length.toFixed(2)} ×{' '}
-                        {item.height.toFixed(2)} m
-                      </div>
-                      <div className="mt-0.5 text-[10px] text-slate-400">
-                        ปริมาตร {(item.width * item.length * item.height).toFixed(3)} m³/กล่อง
-                      </div>
-                    </td>
+                        {item.width.toFixed(2)}×{item.length.toFixed(2)}×
+                        {item.height.toFixed(2)}
+                      </td>
 
-                    {/* Cycle */}
-                    <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => onToggleCycle(item.id)}
-                        title="คลิกเพื่อสลับระหว่าง รอบปัจจุบัน / รอบถัดไป"
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                          item.cycle === 'current'
-                            ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
-                            : 'border-teal-200 bg-teal-50 text-teal-700 hover:bg-teal-100'
-                        }`}
-                      >
-                        <span>
-                          {item.cycle === 'current'
-                            ? 'รอบปัจจุบัน (Current)'
-                            : 'รอบถัดไป (Next)'}
-                        </span>
-                        <ArrowLeftRight className="no-print h-3 w-3 opacity-60" />
-                      </button>
-                    </td>
-
-                    {/* Inline Quantity Controls */}
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-center gap-1">
+                      <td>
                         <button
                           type="button"
-                          onClick={() =>
-                            onQuickQuantityChange(
-                              item.id,
-                              Math.max(1, item.quantity - 1)
-                            )
-                          }
-                          disabled={item.quantity <= 1}
-                          className="no-print flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-40"
-                          aria-label={`ลดจำนวน ${item.sku}`}
+                          onClick={() => onToggleCycle(item.id)}
+                          className={`inline-flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[11px] font-bold ${
+                            item.cycle === 'current'
+                              ? 'border-[#9ab6d8] bg-[#e9f2fc] text-[#153e75]'
+                              : 'border-teal-400 bg-teal-50 text-teal-800'
+                          }`}
                         >
-                          <Minus className="h-3.5 w-3.5" />
+                          <span>
+                            {item.cycle === 'current' ? 'Current' : 'Next'}
+                          </span>
+                          <ArrowLeftRight className="no-print h-2.5 w-2.5 opacity-60" />
                         </button>
-                        <input
-                          type="number"
-                          min={1}
-                          max={9999}
-                          value={item.quantity}
-                          onChange={(e) => {
-                            const val = Math.floor(Number(e.target.value));
-                            if (Number.isFinite(val) && val >= 1) {
-                              onQuickQuantityChange(item.id, val);
+                      </td>
+
+                      <td>
+                        <div className="flex items-center justify-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onQuickQuantityChange(
+                                item.id,
+                                Math.max(1, item.quantity - 1)
+                              )
                             }
-                          }}
-                          aria-label={`จำนวนกล่อง ${item.sku}`}
-                          className="h-7 w-16 rounded-lg border border-slate-200 bg-slate-50 text-center font-mono text-xs font-bold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onQuickQuantityChange(item.id, item.quantity + 1)
-                          }
-                          className="no-print flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-100"
-                          aria-label={`เพิ่มจำนวน ${item.sku}`}
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
+                            disabled={item.quantity <= 1}
+                            className="no-print erp-btn px-1 py-0.5"
+                            aria-label={`ลดจำนวน ${item.sku}`}
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <input
+                            type="number"
+                            min={1}
+                            max={9999}
+                            value={item.quantity}
+                            onChange={(e) => {
+                              const val = Math.floor(Number(e.target.value));
+                              if (Number.isFinite(val) && val >= 1) {
+                                onQuickQuantityChange(item.id, val);
+                              }
+                            }}
+                            aria-label={`จำนวน ${item.sku}`}
+                            className="h-6 w-14 rounded-[2px] border border-[#9ab6d8] bg-white text-center font-mono text-xs font-bold focus:border-[#1a5eb8] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onQuickQuantityChange(item.id, item.quantity + 1)
+                            }
+                            className="no-print erp-btn px-1 py-0.5"
+                            aria-label={`เพิ่มจำนวน ${item.sku}`}
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </td>
 
-                    {/* Actions */}
-                    <td className="no-print px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => onOpenAppearanceForSku(item.sku)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] font-semibold text-amber-800 transition-colors hover:border-amber-300 hover:bg-amber-100"
-                          title={`แต่งรูปและพื้นผิว 3D สำหรับ ${item.sku}`}
-                        >
-                          <Palette className="h-3 w-3" />
-                          <span>รูป/3D</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(item)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
-                          title={`แก้ไข ${item.sku}`}
-                        >
-                          <Pencil className="h-3 w-3" />
-                          <span>แก้ไข</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteItem(item.id)}
-                          className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 transition-colors hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
-                          title={`ลบ ${item.sku}`}
-                          aria-label={`ลบ ${item.sku}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+                      <td className="no-print text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onOpenAppearanceForSku(item.sku)}
+                            className="erp-btn px-1.5 py-0.5"
+                            title="แต่งรูป 3D"
+                          >
+                            <Palette className="h-3 w-3 text-amber-700" />
+                            <span>3D</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(item)}
+                            className="erp-btn px-1.5 py-0.5"
+                            title="แก้ไข"
+                          >
+                            <Pencil className="h-3 w-3 text-[#1a5eb8]" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteItem(item.id)}
+                            className="erp-btn px-1.5 py-0.5 text-rose-700"
+                            title="ลบ"
+                            aria-label={`ลบ ${item.sku}`}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      {/* Add / Edit Modal */}
+      {/* ERP Add / Edit SKU Modal */}
       {modalOpen && (
         <div
-          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3"
           role="dialog"
           aria-modal="true"
           aria-labelledby="sku-modal-title"
           onClick={() => setModalOpen(false)}
         >
           <div
-            className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            className="erp-panel max-h-[92vh] w-full max-w-xl overflow-y-auto shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-              <div>
-                <h3
-                  id="sku-modal-title"
-                  className="text-base font-bold text-slate-900"
-                >
-                  {form.id
-                    ? 'แก้ไขรายการสินค้า (Edit SKU)'
-                    : 'เพิ่มรายการสินค้าใหม่ (Add New SKU)'}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  กำหนดขนาดกล่อง ประเภทบรรจุภัณฑ์ รอบจัดส่ง และรูปพื้นผิว 3D
-                </p>
-              </div>
+            <div className="erp-panel-header flex items-center justify-between">
+              <span id="sku-modal-title">
+                {form.id ? 'Edit SKU' : 'Add New SKU'}
+              </span>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
-                aria-label="ปิดหน้าต่าง"
+                className="rounded-[2px] p-0.5 text-[#153e75] hover:bg-[#b8d3f0]"
+                aria-label="ปิด"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4 p-5">
+            <form onSubmit={handleSubmit} className="space-y-3 p-3.5 text-xs">
               {/* SKU & Name */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <div>
                   <label
                     htmlFor="sku-input"
-                    className="mb-1 block text-xs font-semibold text-slate-700"
+                    className="mb-1 block font-bold text-[#153e75]"
                   >
-                    รหัส SKU <span className="text-rose-500">*</span>
+                    SKU *
                   </label>
                   <input
                     id="sku-input"
@@ -874,17 +842,16 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, sku: e.target.value }))
                     }
-                    placeholder="เช่น BLK-A105"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs font-semibold text-slate-900 uppercase focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none"
+                    placeholder="TP-A105"
+                    className="w-full rounded-[2px] border border-[#9ab6d8] px-2 py-1.5 font-mono font-bold uppercase focus:border-[#1a5eb8] focus:outline-none"
                   />
                 </div>
                 <div className="sm:col-span-2">
                   <label
                     htmlFor="name-input"
-                    className="mb-1 block text-xs font-semibold text-slate-700"
+                    className="mb-1 block font-bold text-[#153e75]"
                   >
-                    ชื่อสินค้า (Product Name){' '}
-                    <span className="text-rose-500">*</span>
+                    Product Name *
                   </label>
                   <input
                     id="name-input"
@@ -894,18 +861,56 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, name: e.target.value }))
                     }
-                    placeholder="เช่น ชุดอะไหล่ช่วงล่าง (กล่องดำ)"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 focus:outline-none"
+                    placeholder="ชื่อสินค้า"
+                    className="w-full rounded-[2px] border border-[#9ab6d8] px-2 py-1.5 focus:border-[#1a5eb8] focus:outline-none"
                   />
                 </div>
               </div>
 
-              {/* Box Category Selector */}
+              {/* Quick Pick from Box Master */}
+              {boxMasters.length > 0 && (
+                <div className="rounded-[2px] border border-[#b8cce4] bg-[#eef5fd] p-2">
+                  <label
+                    htmlFor="box-master-picker"
+                    className="mb-1 block text-[11px] font-bold text-[#153e75]"
+                  >
+                    เลือกจาก Master กล่อง (Auto-Fill Type &amp; W × L × H)
+                  </label>
+                  <select
+                    id="box-master-picker"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const picked = boxMasters.find(
+                        (m) => m.id === e.target.value
+                      );
+                      if (!picked) return;
+                      setForm((prev) => ({
+                        ...prev,
+                        category: picked.category,
+                        width: picked.width.toFixed(2),
+                        length: picked.length.toFixed(2),
+                        height: picked.height.toFixed(2),
+                      }));
+                    }}
+                    className="w-full rounded-[2px] border border-[#9ab6d8] bg-white px-2 py-1 text-xs text-slate-900 focus:border-[#1a5eb8] focus:outline-none"
+                  >
+                    <option value="">-- เลือกขนาดกล่องมาตรฐานจาก Master กล่อง --</option>
+                    {boxMasters.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        [{m.code}] {m.name} ({m.width.toFixed(2)}×
+                        {m.length.toFixed(2)}×{m.height.toFixed(2)}m)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* 7 Container Types Selector */}
               <div>
-                <span className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  ประเภทกล่องและกฎการซ้อนทับ (Box Category &amp; Stacking Rule)
-                </span>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div className="mb-1 font-bold text-[#153e75]">
+                  Container Type (7 Types)
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                   {BOX_CATEGORIES.map((cat) => {
                     const meta = BOX_CATEGORY_META[cat];
                     const selected = form.category === cat;
@@ -913,31 +918,20 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
                       <button
                         key={cat}
                         type="button"
-                        onClick={() =>
-                          setForm((prev) => ({ ...prev, category: cat }))
-                        }
-                        className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition-all ${
+                        onClick={() => handleCategoryChangeInModal(cat)}
+                        className={`flex items-center justify-between rounded-[2px] border px-2 py-1.5 text-left ${
                           selected
-                            ? 'border-blue-600 bg-blue-50/60 ring-2 ring-blue-500/25'
-                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                            ? 'border-[#1a5eb8] bg-[#e5effa] ring-1 ring-[#1a5eb8]'
+                            : 'border-[#b8cce4] bg-white hover:bg-[#f4f8fd]'
                         }`}
                       >
-                        <div className="flex w-full items-center justify-between gap-1">
-                          <span
-                            className={`rounded border px-1.5 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
-                          >
-                            {meta.code}
-                          </span>
-                          <span
-                            className="h-3 w-3 rounded-full border border-black/15"
-                            style={{ backgroundColor: meta.color }}
-                          />
-                        </div>
-                        <span className="mt-1.5 text-[11px] font-bold text-slate-800">
+                        <span
+                          className={`rounded-[2px] border px-1.5 py-0.5 font-mono text-[10.5px] font-bold ${meta.badgeClass}`}
+                        >
                           {meta.shortLabel}
                         </span>
-                        <span className="mt-0.5 text-[10px] leading-tight text-slate-500">
-                          {meta.stackingRuleTh}
+                        <span className="text-[10px] text-slate-600">
+                          {isStackableBase(cat) ? 'Base' : 'Top'}
                         </span>
                       </button>
                     );
@@ -947,41 +941,35 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
 
               {/* Dimensions W x L x H */}
               <div>
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-700">
-                    ขนาดกล่อง (เมตร) — ขอบเขตพาเลท {PALLET_WIDTH.toFixed(2)}×
-                    {PALLET_LENGTH.toFixed(2)}×{PALLET_NET_HEIGHT.toFixed(2)} m
+                <div className="mb-1 flex items-center justify-between">
+                  <span className="font-bold text-[#153e75]">
+                    Dimensions (m) — Max {PALLET_WIDTH.toFixed(2)}×
+                    {PALLET_LENGTH.toFixed(2)}×{PALLET_NET_HEIGHT.toFixed(2)}m
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const std = FACTORY_SIZE_PRESETS[form.category];
+                      setForm((prev) => ({
+                        ...prev,
+                        width: std.w,
+                        length: std.l,
+                        height: std.h,
+                      }));
+                    }}
+                    className="erp-btn px-2 py-0.5 text-[11px]"
+                  >
+                    Standard {BOX_CATEGORY_META[form.category].shortLabel} Size
+                  </button>
                 </div>
 
-                {/* Quick Size Chips */}
-                <div className="mb-2 flex flex-wrap gap-1.5">
-                  {QUICK_DIM_PRESETS.map((preset) => (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      onClick={() =>
-                        setForm((prev) => ({
-                          ...prev,
-                          width: preset.w,
-                          length: preset.l,
-                          height: preset.h,
-                        }))
-                      }
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[10px] font-medium text-slate-600 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label
                       htmlFor="width-input"
-                      className="mb-1 block text-[11px] font-semibold text-slate-600"
+                      className="mb-0.5 block text-[11px] font-semibold text-slate-600"
                     >
-                      กว้าง W (ม.)
+                      Width (m)
                     </label>
                     <input
                       id="width-input"
@@ -994,15 +982,15 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
                       onChange={(e) =>
                         setForm((prev) => ({ ...prev, width: e.target.value }))
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                      className="w-full rounded-[2px] border border-[#9ab6d8] px-2 py-1 font-mono font-semibold focus:border-[#1a5eb8] focus:outline-none"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="length-input"
-                      className="mb-1 block text-[11px] font-semibold text-slate-600"
+                      className="mb-0.5 block text-[11px] font-semibold text-slate-600"
                     >
-                      ยาว L (ม.)
+                      Length (m)
                     </label>
                     <input
                       id="length-input"
@@ -1015,15 +1003,15 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
                       onChange={(e) =>
                         setForm((prev) => ({ ...prev, length: e.target.value }))
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                      className="w-full rounded-[2px] border border-[#9ab6d8] px-2 py-1 font-mono font-semibold focus:border-[#1a5eb8] focus:outline-none"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="height-input"
-                      className="mb-1 block text-[11px] font-semibold text-slate-600"
+                      className="mb-0.5 block text-[11px] font-semibold text-slate-600"
                     >
-                      สูง H (ม.) [ห้ามหมุน]
+                      Height (m)
                     </label>
                     <input
                       id="height-input"
@@ -1036,48 +1024,40 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
                       onChange={(e) =>
                         setForm((prev) => ({ ...prev, height: e.target.value }))
                       }
-                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                      className="w-full rounded-[2px] border border-[#9ab6d8] px-2 py-1 font-mono font-semibold focus:border-[#1a5eb8] focus:outline-none"
                     />
                   </div>
                 </div>
 
-                {/* Live Validation Indicator */}
                 <div
-                  className={`mt-2 flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
+                  className={`mt-1.5 flex items-center gap-1.5 rounded-[2px] border px-2 py-1 text-[11px] font-semibold ${
                     liveDimValidation.fits
-                      ? 'border-emerald-200 bg-emerald-50/70 text-emerald-800'
-                      : 'border-rose-300 bg-rose-50 text-rose-800'
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                      : 'border-rose-400 bg-rose-50 text-rose-800'
                   }`}
                 >
                   {liveDimValidation.fits ? (
                     <>
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                      <span>
-                        ขนาดกล่องผ่านเกณฑ์พาเลท ({PALLET_WIDTH.toFixed(2)}×
-                        {PALLET_LENGTH.toFixed(2)}×{PALLET_NET_HEIGHT.toFixed(2)}m) พร้อมจัดเรียง
-                      </span>
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>OK — Fits pallet envelope</span>
                     </>
                   ) : (
                     <>
-                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-                      <span>
-                        <strong>คำเตือนขนาดเกินพาเลท:</strong>{' '}
-                        {liveDimValidation.message} (หากบันทึกจะแสดงในรายการ Unplaced Items)
-                      </span>
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <span>{liveDimValidation.message}</span>
                     </>
                   )}
                 </div>
               </div>
 
               {/* Quantity & Cycle */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label
                     htmlFor="qty-input"
-                    className="mb-1 block text-xs font-semibold text-slate-700"
+                    className="mb-1 block font-bold text-[#153e75]"
                   >
-                    จำนวนกล่อง (Quantity){' '}
-                    <span className="text-rose-500">*</span>
+                    Quantity *
                   </label>
                   <input
                     id="qty-input"
@@ -1089,80 +1069,65 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, quantity: e.target.value }))
                     }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-xs font-bold text-slate-900 focus:border-blue-500 focus:outline-none"
+                    className="w-full rounded-[2px] border border-[#9ab6d8] px-2 py-1.5 font-mono font-bold focus:border-[#1a5eb8] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <span className="mb-1 block text-xs font-semibold text-slate-700">
-                    รอบจัดส่ง (Delivery Cycle)
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="mb-1 font-bold text-[#153e75]">Cycle</div>
+                  <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       onClick={() =>
                         setForm((prev) => ({ ...prev, cycle: 'current' }))
                       }
-                      className={`rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
-                        form.cycle === 'current'
-                          ? 'border-blue-600 bg-blue-600 text-white'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                      }`}
+                      className={
+                        form.cycle === 'current' ? 'erp-btn-primary' : 'erp-btn'
+                      }
                     >
-                      รอบปัจจุบัน
+                      Current
                     </button>
                     <button
                       type="button"
                       onClick={() =>
                         setForm((prev) => ({ ...prev, cycle: 'next' }))
                       }
-                      className={`rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
-                        form.cycle === 'next'
-                          ? 'border-teal-600 bg-teal-600 text-white'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                      }`}
+                      className={
+                        form.cycle === 'next' ? 'erp-btn-primary' : 'erp-btn'
+                      }
                     >
-                      รอบถัดไป (Next)
+                      Next
                     </button>
                   </div>
                 </div>
               </div>
 
-              {/* Optional Collapsible 3D Appearance & Photo Upload Section */}
-              <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50/70">
+              {/* Collapsible Optional 3D Appearance Override */}
+              <div className="rounded-[2px] border border-[#b8cce4]">
                 <button
                   type="button"
                   onClick={() => setAppearanceSectionOpen((prev) => !prev)}
-                  className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-bold text-slate-800 transition-colors hover:bg-slate-100/80"
+                  className="flex w-full items-center justify-between bg-[#e9f1fa] px-2.5 py-1.5 text-left font-bold text-[#153e75] hover:bg-[#dce9f9]"
                 >
-                  <span className="inline-flex items-center gap-2">
-                    <Palette className="h-4 w-4 text-amber-600" />
-                    <span>
-                      รูปลักษณ์ &amp; อัปโหลดรูปกล่อง 3D (Optional)
-                    </span>
-                    {(resolvedModalAppearance.frontImageUrl ||
-                      resolvedModalAppearance.sideImageUrl) && (
-                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                        มีรูปภาพ
-                      </span>
-                    )}
+                  <span className="inline-flex items-center gap-1.5">
+                    <Palette className="h-3.5 w-3.5 text-amber-700" />
+                    <span>3D Appearance &amp; Photo (Optional)</span>
                   </span>
                   {appearanceSectionOpen ? (
-                    <ChevronUp className="h-4 w-4 text-slate-500" />
+                    <ChevronUp className="h-3.5 w-3.5" />
                   ) : (
-                    <ChevronDown className="h-4 w-4 text-slate-500" />
+                    <ChevronDown className="h-3.5 w-3.5" />
                   )}
                 </button>
 
                 {appearanceSectionOpen && (
-                  <div className="space-y-3 border-t border-slate-200 bg-white p-3.5 text-xs">
-                    {/* Color & Shape quick controls */}
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-2.5 bg-white p-2.5">
+                    <div className="grid grid-cols-2 gap-2.5">
                       <div>
                         <label
                           htmlFor="modal-color-input"
-                          className="mb-1 block text-[11px] font-semibold text-slate-600"
+                          className="mb-0.5 block text-[11px] font-semibold text-slate-600"
                         >
-                          สีกล่องหลัก (Primary Color)
+                          Primary Color
                         </label>
                         <div className="flex items-center gap-2">
                           <input
@@ -1176,20 +1141,19 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
                                 primaryColor: e.target.value,
                               }))
                             }
-                            className="h-8 w-10 cursor-pointer rounded border border-slate-300 bg-white p-0.5"
+                            className="h-7 w-9 cursor-pointer rounded-[2px] border border-[#9ab6d8]"
                           />
-                          <span className="font-mono text-[11px] uppercase text-slate-600">
+                          <span className="font-mono text-[11px] uppercase">
                             {resolvedModalAppearance.primaryColor}
                           </span>
                         </div>
                       </div>
-
                       <div>
                         <label
                           htmlFor="modal-shape-select"
-                          className="mb-1 block text-[11px] font-semibold text-slate-600"
+                          className="mb-0.5 block text-[11px] font-semibold text-slate-600"
                         >
-                          รูปทรงกล่อง (Shape Style)
+                          Shape Style
                         </label>
                         <select
                           id="modal-shape-select"
@@ -1201,7 +1165,7 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
                               shapeStyle: e.target.value as BoxShapeStyle,
                             }))
                           }
-                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:outline-none"
+                          className="w-full rounded-[2px] border border-[#9ab6d8] px-2 py-1 text-xs"
                         >
                           {BOX_SHAPE_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
@@ -1212,135 +1176,86 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
                       </div>
                     </div>
 
-                    {/* Front & Side Photo Uploaders */}
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      {/* Front / Label Image */}
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                        <div className="text-[11px] font-bold text-slate-700">
-                          รูปด้านหน้า / ป้ายฉลาก (Front)
-                        </div>
-                        <div className="mt-2 flex items-center gap-2">
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-white">
-                            {resolveAssetUrl(
-                              resolvedModalAppearance.frontImageUrl
-                            ) ? (
-                              <img
-                                src={resolveAssetUrl(
-                                  resolvedModalAppearance.frontImageUrl
+                    <div className="grid grid-cols-2 gap-2">
+                      {(['front', 'side'] as const).map((slot) => {
+                        const imgUrl =
+                          slot === 'front'
+                            ? resolvedModalAppearance.frontImageUrl
+                            : resolvedModalAppearance.sideImageUrl;
+                        const resolved = resolveAssetUrl(imgUrl);
+                        return (
+                          <div
+                            key={slot}
+                            className="flex items-center gap-2 rounded-[2px] border border-[#b8cce4] bg-[#f8fbff] p-2"
+                          >
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[2px] border border-[#b8cce4] bg-white">
+                              {resolved ? (
+                                <img
+                                  src={resolved}
+                                  alt={slot}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <ImageIcon className="h-4 w-4 text-slate-400" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="text-[11px] font-bold text-[#153e75]">
+                                {slot === 'front' ? 'Front / Label' : 'Side / Body'}
+                              </div>
+                              <div className="flex gap-1">
+                                <label className="erp-btn cursor-pointer px-1.5 py-0.5 text-[10.5px]">
+                                  <Upload className="h-3 w-3" />
+                                  <span>
+                                    {modalUploading === slot ? '...' : 'Upload'}
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                                    onChange={(e) => {
+                                      void handleModalImageUpload(
+                                        slot,
+                                        e.target.files?.[0]
+                                      );
+                                      e.target.value = '';
+                                    }}
+                                    className="hidden"
+                                  />
+                                </label>
+                                {imgUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAppearanceDraft((prev) =>
+                                        slot === 'front'
+                                          ? {
+                                              ...prev,
+                                              touched: true,
+                                              frontImageUrl: undefined,
+                                              clearFront: true,
+                                            }
+                                          : {
+                                              ...prev,
+                                              touched: true,
+                                              sideImageUrl: undefined,
+                                              clearSide: true,
+                                            }
+                                      )
+                                    }
+                                    className="erp-btn px-1.5 py-0.5 text-[10.5px] text-rose-700"
+                                  >
+                                    Clear
+                                  </button>
                                 )}
-                                alt="Front preview"
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <ImageIcon className="h-4 w-4 text-slate-400" />
-                            )}
+                              </div>
+                            </div>
                           </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            <label className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800">
-                              <Upload className="h-3 w-3" />
-                              <span>
-                                {modalUploading === 'front'
-                                  ? 'กำลังโหลด...'
-                                  : 'อัปโหลด'}
-                              </span>
-                              <input
-                                type="file"
-                                accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
-                                onChange={(e) => {
-                                  void handleModalImageUpload(
-                                    'front',
-                                    e.target.files?.[0]
-                                  );
-                                  e.target.value = '';
-                                }}
-                                className="hidden"
-                              />
-                            </label>
-                            {resolvedModalAppearance.frontImageUrl && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setAppearanceDraft((prev) => ({
-                                    ...prev,
-                                    touched: true,
-                                    frontImageUrl: undefined,
-                                    clearFront: true,
-                                  }))
-                                }
-                                className="rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
-                              >
-                                ลบ
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Side / Body Image */}
-                      <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-                        <div className="text-[11px] font-bold text-slate-700">
-                          รูปด้านข้าง / พื้นผิว (Side)
-                        </div>
-                        <div className="mt-2 flex items-center gap-2">
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-white">
-                            {resolveAssetUrl(
-                              resolvedModalAppearance.sideImageUrl
-                            ) ? (
-                              <img
-                                src={resolveAssetUrl(
-                                  resolvedModalAppearance.sideImageUrl
-                                )}
-                                alt="Side preview"
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <ImageIcon className="h-4 w-4 text-slate-400" />
-                            )}
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            <label className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800">
-                              <Upload className="h-3 w-3" />
-                              <span>
-                                {modalUploading === 'side'
-                                  ? 'กำลังโหลด...'
-                                  : 'อัปโหลด'}
-                              </span>
-                              <input
-                                type="file"
-                                accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
-                                onChange={(e) => {
-                                  void handleModalImageUpload(
-                                    'side',
-                                    e.target.files?.[0]
-                                  );
-                                  e.target.value = '';
-                                }}
-                                className="hidden"
-                              />
-                            </label>
-                            {resolvedModalAppearance.sideImageUrl && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setAppearanceDraft((prev) => ({
-                                    ...prev,
-                                    touched: true,
-                                    sideImageUrl: undefined,
-                                    clearSide: true,
-                                  }))
-                                }
-                                className="rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
-                              >
-                                ลบ
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
+                        );
+                      })}
                     </div>
 
                     {modalUploadError && (
-                      <div className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                      <div className="erp-info-box text-[11px]">
                         {modalUploadError}
                       </div>
                     )}
@@ -1349,25 +1264,21 @@ export const MasterDataManager: React.FC<MasterDataManagerProps> = ({
               </div>
 
               {formError && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                <div className="rounded-[2px] border border-rose-400 bg-rose-50 px-2.5 py-1.5 font-bold text-rose-800">
                   {formError}
                 </div>
               )}
 
-              {/* Footer Buttons */}
-              <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
+              <div className="flex justify-end gap-1.5 border-t border-[#b8cce4] pt-2.5">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                  className="erp-btn"
                 >
-                  ยกเลิก (Cancel)
+                  Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-blue-700"
-                >
-                  {form.id ? 'บันทึกการแก้ไข (Save)' : 'เพิ่มสินค้า (Add SKU)'}
+                <button type="submit" className="erp-btn-primary">
+                  {form.id ? 'Save' : 'Add SKU'}
                 </button>
               </div>
             </form>

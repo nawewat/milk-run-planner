@@ -2,8 +2,7 @@ import type { BoxCategory } from './milkrun';
 
 /**
  * Extensible Box Appearance & Texture System (decoupled from src/engine/ calculations).
- * Supports per-category and per-SKU visual customization (colors, shape styles,
- * procedural surface patterns, and real-world photo textures mapped onto 3D faces).
+ * 100% pure 3D procedural models by default (optional user runtime photo uploads via localStorage).
  */
 
 export type BoxShapeStyle = 'solid' | 'handle-cutout' | 'ribbed-crate';
@@ -12,6 +11,8 @@ export type BoxSurfacePattern =
   | 'smooth-plastic'
   | 'corrugated-cardboard'
   | 'reinforced-ribs';
+
+export type BoxVisualModel = 'tp-box' | 'cb1-carton' | 'folding-crate' | 'sn1-tray';
 
 export interface BoxShapeOption {
   value: BoxShapeStyle;
@@ -33,9 +34,19 @@ export interface BoxAppearanceConfig {
   showLabelBand: boolean;
   shapeStyle: BoxShapeStyle;
   surfacePattern: BoxSurfacePattern;
-  /** Base64 data URL or relative path under public/ (e.g. `assets/boxes/CB1-front.png`) mapped onto outward labelEdge face */
+  /** Pure 3D structural procedural visual model preset */
+  visualModel?: BoxVisualModel;
+  /** Bottom base color for two-part folding crates (e.g. '#1a1b1f' on FB1/FC1/FV1/FZ1) */
+  baseColor?: string;
+  /** Front/top folding rim bar color (e.g. '#f2d01e' yellow rim) */
+  rimColor?: string;
+  /** Side top rail color (e.g. '#1e1f24' black side rails on FZ1, '#f2d01e' on FB1/FC1/FV1) */
+  sideRimColor?: string;
+  /** Secondary body half color (e.g. '#1c1d20' black half on two-tone SN1 tray) */
+  secondaryColor?: string;
+  /** Optional user-uploaded Base64 data URL or custom asset path mapped onto outward labelEdge face */
   frontImageUrl?: string;
-  /** Base64 data URL or relative path under public/ mapped onto side/body faces */
+  /** Optional user-uploaded Base64 data URL or custom asset path mapped onto side/body faces */
   sideImageUrl?: string;
   updatedAt?: string;
 }
@@ -46,26 +57,26 @@ export interface BoxAppearanceStore {
   skuOverrides: Record<string, Partial<BoxAppearanceConfig>>;
 }
 
-export const APPEARANCE_STORAGE_KEY = 'milk-run-box-appearance-v1';
+export const APPEARANCE_STORAGE_KEY = 'milk-run-box-appearance-v2';
 
 export const BOX_SHAPE_OPTIONS: readonly BoxShapeOption[] = [
   {
     value: 'solid',
     labelTh: 'ทึบ (Solid)',
     labelEn: 'Solid Box',
-    description: 'ผนังทึบทั้ง 4 ด้าน เหมาะสำหรับกล่องกระดาษลูกฟูกหรือกล่องพลาสติกปิดทึบ',
+    description: 'ผนังทึบทั้ง 4 ด้าน เหมาะสำหรับกล่องกระดาษ CB1 หรือถาดปิดทึบ',
   },
   {
     value: 'handle-cutout',
     labelTh: 'เจาะช่องมือจับ (Handle Cutout)',
     labelEn: 'Handle Cutout',
-    description: 'มีช่องเจาะมือจับด้านข้างสำหรับยกและจัดเรียงสินค้า',
+    description: 'มีช่องเจาะมือจับด้านข้างสำหรับยกและจัดเรียง',
   },
   {
     value: 'ribbed-crate',
     labelTh: 'ลังโปร่งมีซี่ (Ribbed Crate)',
     labelEn: 'Ribbed Crate',
-    description: 'โครงสร้างลังอุตสาหกรรมมีซี่และสันเสริมความแข็งแรงรอบด้าน',
+    description: 'โครงสร้างลังมีสันเสริมความแข็งแรงรอบด้าน',
   },
 ] as const;
 
@@ -74,64 +85,99 @@ export const BOX_SURFACE_OPTIONS: readonly BoxSurfaceOption[] = [
     value: 'smooth-plastic',
     labelTh: 'พลาสติกเรียบ (Smooth Plastic)',
     labelEn: 'Smooth Plastic',
-    description: 'ผิวพลาสติกอุตสาหกรรมเรียบด้าน แสดงสีชัดเจน',
+    description: 'ผิวพลาสติกอุตสาหกรรมเรียบด้าน',
   },
   {
     value: 'corrugated-cardboard',
     labelTh: 'ลูกฟูกกระดาษ (Corrugated Cardboard)',
     labelEn: 'Corrugated Cardboard',
-    description: 'ผิวกระดาษลูกฟูกคราฟท์ พร้อมรอยพับฝาและเทปปิดกล่อง',
+    description: 'ผิวกระดาษลูกฟูกสีคราฟท์พร้อมเทปปิดฝา',
   },
   {
     value: 'reinforced-ribs',
     labelTh: 'ลังพลาสติกมีสันเสริมแรง (Reinforced Ribs)',
     labelEn: 'Reinforced Ribs',
-    description: 'ผิวลังหมุนเวียนมีโครงซี่และสันเสริมแรงรับน้ำหนักหลายชั้น',
+    description: 'ผิวลังหมุนเวียนมีโครงซี่และสันเสริมแรง',
   },
 ] as const;
 
+/**
+ * Pure 3D procedural container visual presets for all 7 container categories.
+ */
 export const DEFAULT_CATEGORY_APPEARANCES: Record<BoxCategory, BoxAppearanceConfig> = {
   BLACK: {
-    primaryColor: '#1f2937',
+    primaryColor: '#3f434a',
     accentColor: '#f59e0b',
     showLabelBand: true,
     shapeStyle: 'ribbed-crate',
     surfacePattern: 'reinforced-ribs',
+    visualModel: 'tp-box',
+    baseColor: '#2a2d33',
+    rimColor: '#4c5159',
+    sideRimColor: '#4c5159',
   },
   CB1: {
-    primaryColor: '#c68b59',
-    accentColor: '#7c4a21',
+    primaryColor: '#b98b4f',
+    accentColor: '#7a562a',
     showLabelBand: true,
     shapeStyle: 'solid',
     surfacePattern: 'corrugated-cardboard',
+    visualModel: 'cb1-carton',
   },
   FB1: {
-    primaryColor: '#2563eb',
-    accentColor: '#93c5fd',
+    primaryColor: '#5b1a7a',
+    accentColor: '#f2d01e',
     showLabelBand: true,
     shapeStyle: 'handle-cutout',
     surfacePattern: 'reinforced-ribs',
-  },
-  SN1: {
-    primaryColor: '#16a34a',
-    accentColor: '#86efac',
-    showLabelBand: true,
-    shapeStyle: 'ribbed-crate',
-    surfacePattern: 'reinforced-ribs',
+    visualModel: 'folding-crate',
+    baseColor: '#1a1b1f',
+    rimColor: '#f2d01e',
+    sideRimColor: '#f2d01e',
   },
   FC1: {
-    primaryColor: '#ea580c',
-    accentColor: '#fdba74',
+    primaryColor: '#c978cc',
+    accentColor: '#f2d01e',
     showLabelBand: true,
     shapeStyle: 'handle-cutout',
-    surfacePattern: 'smooth-plastic',
+    surfacePattern: 'reinforced-ribs',
+    visualModel: 'folding-crate',
+    baseColor: '#1a1b1f',
+    rimColor: '#f2d01e',
+    sideRimColor: '#f2d01e',
   },
   FV1: {
-    primaryColor: '#9333ea',
-    accentColor: '#d8b4fe',
+    primaryColor: '#b842b4',
+    accentColor: '#f2d01e',
+    showLabelBand: true,
+    shapeStyle: 'handle-cutout',
+    surfacePattern: 'reinforced-ribs',
+    visualModel: 'folding-crate',
+    baseColor: '#1a1b1f',
+    rimColor: '#f2d01e',
+    sideRimColor: '#f2d01e',
+  },
+  FZ1: {
+    primaryColor: '#e62e9c',
+    accentColor: '#f2d01e',
+    showLabelBand: true,
+    shapeStyle: 'handle-cutout',
+    surfacePattern: 'reinforced-ribs',
+    visualModel: 'folding-crate',
+    baseColor: '#1a1b1f',
+    rimColor: '#f2d01e',
+    sideRimColor: '#1e1f24',
+  },
+  SN1: {
+    primaryColor: '#eab308',
+    accentColor: '#1c1d20',
     showLabelBand: true,
     shapeStyle: 'solid',
     surfacePattern: 'smooth-plastic',
+    visualModel: 'sn1-tray',
+    secondaryColor: '#1c1d20',
+    baseColor: '#1c1d20',
+    rimColor: '#eab308',
   },
 };
 
@@ -148,6 +194,29 @@ function normalizeColor(candidate: string | undefined, fallback: string): string
   return cleaned ?? fallback;
 }
 
+type OptionalStringField =
+  | 'baseColor'
+  | 'rimColor'
+  | 'sideRimColor'
+  | 'secondaryColor'
+  | 'frontImageUrl'
+  | 'sideImageUrl';
+
+function pickOptionalStringField(
+  key: OptionalStringField,
+  skuOv: Partial<BoxAppearanceConfig> | undefined,
+  catOv: Partial<BoxAppearanceConfig> | undefined,
+  base: BoxAppearanceConfig,
+): string | undefined {
+  if (skuOv && key in skuOv) {
+    return normalizeOptionalString(skuOv[key]);
+  }
+  if (catOv && key in catOv) {
+    return normalizeOptionalString(catOv[key]);
+  }
+  return normalizeOptionalString(base[key]);
+}
+
 /**
  * Resolve effective appearance config for a box.
  * Precedence: skuOverrides[sku] > categoryOverrides[category] > DEFAULT_CATEGORY_APPEARANCES[category].
@@ -162,34 +231,25 @@ export function resolveBoxAppearance(
   const skuKey = sku.trim();
   const skuOv = skuKey ? store?.skuOverrides?.[skuKey] : undefined;
 
-  const frontImageUrl =
-    skuOv && 'frontImageUrl' in skuOv
-      ? normalizeOptionalString(skuOv.frontImageUrl)
-      : catOv && 'frontImageUrl' in catOv
-        ? normalizeOptionalString(catOv.frontImageUrl)
-        : normalizeOptionalString(base.frontImageUrl);
-
-  const sideImageUrl =
-    skuOv && 'sideImageUrl' in skuOv
-      ? normalizeOptionalString(skuOv.sideImageUrl)
-      : catOv && 'sideImageUrl' in catOv
-        ? normalizeOptionalString(catOv.sideImageUrl)
-        : normalizeOptionalString(base.sideImageUrl);
-
   return {
     primaryColor: normalizeColor(skuOv?.primaryColor ?? catOv?.primaryColor, base.primaryColor),
     accentColor: normalizeColor(skuOv?.accentColor ?? catOv?.accentColor, base.accentColor),
     showLabelBand: skuOv?.showLabelBand ?? catOv?.showLabelBand ?? base.showLabelBand,
     shapeStyle: skuOv?.shapeStyle ?? catOv?.shapeStyle ?? base.shapeStyle,
     surfacePattern: skuOv?.surfacePattern ?? catOv?.surfacePattern ?? base.surfacePattern,
-    frontImageUrl,
-    sideImageUrl,
+    visualModel: skuOv?.visualModel ?? catOv?.visualModel ?? base.visualModel,
+    baseColor: pickOptionalStringField('baseColor', skuOv, catOv, base),
+    rimColor: pickOptionalStringField('rimColor', skuOv, catOv, base),
+    sideRimColor: pickOptionalStringField('sideRimColor', skuOv, catOv, base),
+    secondaryColor: pickOptionalStringField('secondaryColor', skuOv, catOv, base),
+    frontImageUrl: pickOptionalStringField('frontImageUrl', skuOv, catOv, base),
+    sideImageUrl: pickOptionalStringField('sideImageUrl', skuOv, catOv, base),
     updatedAt: normalizeOptionalString(skuOv?.updatedAt ?? catOv?.updatedAt ?? base.updatedAt),
   };
 }
 
 /**
- * Resolve an asset URL so relative paths under `public/` (e.g. `assets/boxes/CB1-front.png`)
+ * Resolve an asset URL so relative paths under `public/`
  * automatically prepend `import.meta.env.BASE_URL` for GitHub Pages (`/milk-run-planner/`).
  */
 export function resolveAssetUrl(url?: string): string | undefined {
@@ -208,7 +268,6 @@ export function resolveAssetUrl(url?: string): string | undefined {
       : '/';
   const normalizedBase = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
 
-  // Idempotent: if already prefixed with a non-root BASE_URL, keep as-is
   if (normalizedBase !== '/' && trimmed.startsWith(normalizedBase)) {
     return trimmed;
   }
@@ -425,7 +484,6 @@ export function compressImageFileToDataUrl(
             file.type.toLowerCase() === 'image/webp' || /\.webp$/i.test(file.name);
 
           if (!isPng && !isWebp) {
-            // Fill opaque background for JPEG exports
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(0, 0, targetWidth, targetHeight);
           }
@@ -434,7 +492,6 @@ export function compressImageFileToDataUrl(
 
           const clampedQuality = Math.min(1, Math.max(0.3, quality));
 
-          // Prefer WebP for PNG/WebP (preserves alpha transparency with compact size), fallback to PNG
           if (isPng || isWebp) {
             const webpDataUrl = canvas.toDataURL('image/webp', clampedQuality);
             if (webpDataUrl.startsWith('data:image/webp')) {

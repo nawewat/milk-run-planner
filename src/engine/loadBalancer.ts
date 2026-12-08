@@ -6,6 +6,7 @@ import {
   PalletLayer,
   PalletPlan,
   PalletType,
+  TRUCK_FLOOR_BAYS,
   TRUCK_MAX_PALLETS,
   UnplacedItem,
   isStackableBase,
@@ -186,12 +187,59 @@ function getDraftTypeRank(draft: PalletDraft): number {
 }
 
 /**
+ * Tier-1 sturdiness ranking inside each truck (20 pallets = 10 floor bays x 2 tiers):
+ * 0 = BLACK_ONLY (sturdiest load-bearing pallet -> Tier 1 floor first)
+ * 1 = MIXED (BLACK base + top cap -> fills remaining Tier 1, tallest first)
+ * 2 = TOP_ONLY (fragile only -> Tier 2 upper deck whenever Tier 1 is full)
+ */
+function getTierSturdinessRank(draft: PalletDraft): number {
+  const hasBase = draft.baseLayers.length > 0;
+  const hasTop = draft.topLayer !== null;
+  if (hasBase && !hasTop) return 0; // BLACK_ONLY
+  if (hasBase && hasTop) return 1; // MIXED
+  return 2; // TOP_ONLY
+}
+
+function packTightWithDp(
+  fragileLayers: BuiltLayer[],
+  blackLayers: BuiltLayer[]
+): { drafts: PalletDraft[]; remainingBlack: BuiltLayer[] } {
+  const drafts: PalletDraft[] = fragileLayers.map((topLayer) => ({
+    baseLayers: [],
+    topLayer,
+    usedHeight: topLayer.height,
+  }));
+  let remainingBlack = [...blackLayers];
+
+  for (const draft of drafts) {
+    if (remainingBlack.length === 0) break;
+    const headroom = round3(PALLET_NET_HEIGHT - draft.usedHeight);
+    if (headroom <= EPS) continue;
+
+    const { chosen, remaining } = selectBestBlackSubset(
+      remainingBlack,
+      headroom
+    );
+    if (chosen.length > 0) {
+      draft.baseLayers.push(...chosen);
+      const addedH = chosen.reduce((s, l) => s + l.height, 0);
+      draft.usedHeight = round3(draft.usedHeight + addedH);
+      remainingBlack = remaining;
+    }
+  }
+
+  return { drafts, remainingBlack };
+}
+
+/**
  * Core packing & load-balancing pipeline:
  * 1. Validates box fit and builds perimeter-compliant layers separately for BLACK and FRAGILE.
  * 2. Pairs BLACK base layers underneath FRAGILE top-only layers up to 1.10 m net height
  *    (strictly enforcing: max 1 FRAGILE layer per pallet, always top-most, never stacked on).
  * 3. Packs remaining BLACK layers into BLACK_ONLY pallets up to 1.10 m net height.
- * 4. Computes pallet-level and truck-level metrics.
+ * 4. Allocates pallets into trucks of 20 pallets arranged as 10 floor bays x 2 tiers
+ *    (Tier 1 = lower floor bays 1..10 filled first with sturdier pallets, Tier 2 = bays 1..10 stacked above).
+ * 5. Computes pallet-level and truck-level metrics.
  */
 export function buildCoreLoadPlan(taggedItems: TaggedBoxItem[]): CoreLoadPlan {
   const { valid, unplaced } = partitionPlaceableItems(taggedItems);
@@ -208,7 +256,7 @@ export function buildCoreLoadPlan(taggedItems: TaggedBoxItem[]): CoreLoadPlan {
     return b.areaUtilizationPct - a.areaUtilizationPct;
   });
 
-  const drafts: PalletDraft[] = fragileLayers.map((topLayer) => ({
+  let drafts: PalletDraft[] = fragileLayers.map((topLayer) => ({
     baseLayers: [],
     topLayer,
     usedHeight: topLayer.height,
@@ -227,15 +275,14 @@ export function buildCoreLoadPlan(taggedItems: TaggedBoxItem[]): CoreLoadPlan {
     );
 
     if (totalBlackHeight <= totalFragileHeadroom + EPS) {
-      // Load-balance mode: all BLACK layers can potentially sit under FRAGILE tops;
-      // distribute them evenly across pallets so no fragile pallet is left unnecessarily short.
-      remainingBlack.sort((a, b) => {
+      // Load-balance mode: distribute BLACK layers evenly across fragile pallets.
+      const balancedBlack = [...remainingBlack].sort((a, b) => {
         if (Math.abs(b.height - a.height) > EPS) return b.height - a.height;
         return b.areaUtilizationPct - a.areaUtilizationPct;
       });
 
       const leftover: BuiltLayer[] = [];
-      for (const blk of remainingBlack) {
+      for (const blk of balancedBlack) {
         let bestDraft: PalletDraft | null = null;
         for (const draft of drafts) {
           if (draft.usedHeight + blk.height > PALLET_NET_HEIGHT + EPS) {
@@ -257,26 +304,25 @@ export function buildCoreLoadPlan(taggedItems: TaggedBoxItem[]): CoreLoadPlan {
           leftover.push(blk);
         }
       }
-      remainingBlack = leftover;
+
+      if (leftover.length > 0) {
+        // Check if exact DP height packing avoids spilling into extra BLACK_ONLY pallets
+        const dpResult = packTightWithDp(fragileLayers, remainingBlack);
+        if (dpResult.remainingBlack.length < leftover.length) {
+          drafts = dpResult.drafts;
+          remainingBlack = dpResult.remainingBlack;
+        } else {
+          remainingBlack = leftover;
+        }
+      } else {
+        remainingBlack = leftover;
+      }
     } else {
       // Tight height-packing mode: maximize BLACK height underneath each FRAGILE top
       // to minimize total pallets used across the truck.
-      for (const draft of drafts) {
-        if (remainingBlack.length === 0) break;
-        const headroom = round3(PALLET_NET_HEIGHT - draft.usedHeight);
-        if (headroom <= EPS) continue;
-
-        const { chosen, remaining } = selectBestBlackSubset(
-          remainingBlack,
-          headroom
-        );
-        if (chosen.length > 0) {
-          draft.baseLayers.push(...chosen);
-          const addedH = chosen.reduce((s, l) => s + l.height, 0);
-          draft.usedHeight = round3(draft.usedHeight + addedH);
-          remainingBlack = remaining;
-        }
-      }
+      const dpResult = packTightWithDp(fragileLayers, remainingBlack);
+      drafts = dpResult.drafts;
+      remainingBlack = dpResult.remainingBlack;
     }
   }
 
@@ -305,7 +351,7 @@ export function buildCoreLoadPlan(taggedItems: TaggedBoxItem[]): CoreLoadPlan {
     }
   }
 
-  // Sort pallets cleanly: current-cycle full/mixed pallets first, tall-to-short
+  // Global sort across trucks: current-cycle full pallets fill Truck 1 before Truck 2
   drafts.sort((a, b) => {
     const aNext = draftHasNextCycle(a) ? 1 : 0;
     const bNext = draftHasNextCycle(b) ? 1 : 0;
@@ -317,10 +363,36 @@ export function buildCoreLoadPlan(taggedItems: TaggedBoxItem[]): CoreLoadPlan {
     return getDraftTypeRank(a) - getDraftTypeRank(b);
   });
 
-  // Materialize PalletPlan objects with exact Z coordinates and metrics
-  const pallets: PalletPlan[] = drafts.map((draft, idx) => {
+  // Within each truck chunk (up to 20 pallets), sort by Tier-1 sturdiness so
+  // BLACK_ONLY -> taller MIXED -> TOP_ONLY fill Tier 1 (bays 1..10) first,
+  // and remaining pallets stack directly above on Tier 2 (bays 1..10).
+  const orderedDrafts: PalletDraft[] = [];
+  for (let start = 0; start < drafts.length; start += TRUCK_MAX_PALLETS) {
+    const chunk = drafts.slice(start, start + TRUCK_MAX_PALLETS);
+    chunk.sort((a, b) => {
+      const rankDiff = getTierSturdinessRank(a) - getTierSturdinessRank(b);
+      if (rankDiff !== 0) return rankDiff;
+
+      if (Math.abs(b.usedHeight - a.usedHeight) > 0.01) {
+        return b.usedHeight - a.usedHeight;
+      }
+      if (b.baseLayers.length !== a.baseLayers.length) {
+        return b.baseLayers.length - a.baseLayers.length;
+      }
+      const aNext = draftHasNextCycle(a) ? 1 : 0;
+      const bNext = draftHasNextCycle(b) ? 1 : 0;
+      return aNext - bNext;
+    });
+    orderedDrafts.push(...chunk);
+  }
+
+  // Materialize PalletPlan objects with exact truck, bayNumber (1..10), tier (1|2), and Z coordinates
+  const pallets: PalletPlan[] = orderedDrafts.map((draft, idx) => {
     const palletNumber = idx + 1;
     const truckNumber = Math.floor(idx / TRUCK_MAX_PALLETS) + 1;
+    const posInTruck = idx % TRUCK_MAX_PALLETS;
+    const tier: 1 | 2 = posInTruck < TRUCK_FLOOR_BAYS ? 1 : 2;
+    const bayNumber = (posInTruck % TRUCK_FLOOR_BAYS) + 1;
 
     // Sort BLACK base layers: densest & tallest on the bottom for stability
     const sortedBase = [...draft.baseLayers].sort((a, b) => {
@@ -397,6 +469,8 @@ export function buildCoreLoadPlan(taggedItems: TaggedBoxItem[]): CoreLoadPlan {
     return {
       palletNumber,
       truckNumber,
+      bayNumber,
+      tier,
       layers,
       usedHeight,
       totalHeightWithBase,

@@ -1,13 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, LayoutGrid } from 'lucide-react';
+import {
+  ArrowRight,
+  Box,
+  Database,
+  FileSpreadsheet,
+  LayoutGrid,
+  Package,
+} from 'lucide-react';
 import {
   BoxAppearanceManager,
+  BoxMasterManager,
+  ErpSidebar,
+  ExcelUploadPage,
   Header,
   MasterDataManager,
   PresetBar,
   SmartAlertPanel,
   SummaryKPIs,
-  type MainViewMode,
+  UserManualPage,
+  type ErpScreenId,
 } from './components/dashboard';
 import {
   PalletInspector,
@@ -29,15 +40,17 @@ import {
   type BoxAppearanceStore,
 } from './types/appearance';
 import {
-  PALLET_BASE_HEIGHT,
-  PALLET_LENGTH,
-  PALLET_MAX_TOTAL_HEIGHT,
-  PALLET_NET_HEIGHT,
-  PALLET_WIDTH,
-  TRUCK_MAX_PALLETS,
-  type BoxCategory,
-  type BoxItem,
-} from './types/milkrun';
+  loadBoxMasters,
+  resetBoxMasters,
+  saveBoxMasters,
+  type BoxMasterRecord,
+} from './types/boxMaster';
+import type { BoxCategory, BoxItem } from './types/milkrun';
+import {
+  downloadExcelTemplate,
+  exportToCsv,
+  exportToExcel,
+} from './utils/excelIO';
 
 interface RecommendationBackup {
   items: BoxItem[];
@@ -48,6 +61,10 @@ interface RecommendationBackup {
 type TruckViewMode = '3d' | '2d';
 
 export function App() {
+  const [activeScreen, setActiveScreen] = useState<ErpScreenId>('MR0101');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
+
   const [activePresetId, setActivePresetId] =
     useState<string>(DEFAULT_PRESET_ID);
   const [items, setItems] = useState<BoxItem[]>(() =>
@@ -62,8 +79,12 @@ export function App() {
   const [selectedPalletNumber, setSelectedPalletNumber] = useState<
     number | null
   >(1);
-  const [activeTab, setActiveTab] = useState<MainViewMode>('all');
   const [truckViewMode, setTruckViewMode] = useState<TruckViewMode>('3d');
+
+  // Box Master state (persisted in localStorage)
+  const [boxMasters, setBoxMasters] = useState<BoxMasterRecord[]>(() =>
+    loadBoxMasters()
+  );
 
   // Extensible Box Appearance & Texture Store (persisted in localStorage)
   const [appearanceStore, setAppearanceStore] = useState<BoxAppearanceStore>(
@@ -84,6 +105,56 @@ export function App() {
 
   const inspectorSectionRef = useRef<HTMLDivElement>(null);
 
+  // Box Master persistence handlers
+  const updateBoxMasters = useCallback(
+    (updater: (prev: BoxMasterRecord[]) => BoxMasterRecord[]) => {
+      setBoxMasters((prev) => {
+        const next = updater(prev);
+        saveBoxMasters(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleAddBoxMaster = useCallback(
+    (record: Omit<BoxMasterRecord, 'id'>) => {
+      const id = `bm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      updateBoxMasters((prev) => [...prev, { id, ...record }]);
+    },
+    [updateBoxMasters]
+  );
+
+  const handleUpdateBoxMaster = useCallback(
+    (updated: BoxMasterRecord) => {
+      updateBoxMasters((prev) =>
+        prev.map((m) => (m.id === updated.id ? updated : m))
+      );
+    },
+    [updateBoxMasters]
+  );
+
+  const handleDeleteBoxMaster = useCallback(
+    (id: string) => {
+      updateBoxMasters((prev) => prev.filter((m) => m.id !== id));
+    },
+    [updateBoxMasters]
+  );
+
+  const handleImportBoxMasters = useCallback(
+    (records: BoxMasterRecord[], mode: 'replace' | 'append') => {
+      updateBoxMasters((prev) =>
+        mode === 'replace' ? records : [...prev, ...records]
+      );
+    },
+    [updateBoxMasters]
+  );
+
+  const handleResetBoxMasters = useCallback(() => {
+    setBoxMasters(resetBoxMasters());
+  }, []);
+
+  // Appearance persistence handlers
   const persistAppearanceStore = useCallback(
     (updater: (prev: BoxAppearanceStore) => BoxAppearanceStore) => {
       setAppearanceStore((prev) => {
@@ -143,8 +214,7 @@ export function App() {
   );
 
   const handleResetAllAppearances = useCallback(() => {
-    const fresh = resetAppearanceStore();
-    setAppearanceStore(fresh);
+    setAppearanceStore(resetAppearanceStore());
     setAppearanceStorageError(null);
   }, []);
 
@@ -156,12 +226,13 @@ export function App() {
         category: matched?.category ?? 'BLACK',
         sku,
       });
-      setActiveTab('appearance');
+      setActiveScreen('MM0203');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     [items]
   );
 
+  // Core Load Plan Calculation
   const pulledIdSet = useMemo(() => new Set(pulledItemIds), [pulledItemIds]);
 
   const plan = useMemo(
@@ -179,7 +250,6 @@ export function App() {
       ? plan.recommendation.projectedPlan
       : plan;
 
-  // Keep selectedPalletNumber synced to an existing pallet in displayedPlan
   useEffect(() => {
     if (displayedPlan.pallets.length === 0) {
       if (selectedPalletNumber !== null) {
@@ -204,15 +274,6 @@ export function App() {
       displayedPlan.pallets[0] ??
       null,
     [displayedPlan.pallets, selectedPalletNumber]
-  );
-
-  const totalCurrentSkus = useMemo(
-    () => items.filter((i) => i.cycle === 'current').length,
-    [items]
-  );
-  const totalNextSkus = useMemo(
-    () => items.filter((i) => i.cycle === 'next').length,
-    [items]
   );
 
   const handleSelectPalletFromTruck3D = useCallback((palletNumber: number) => {
@@ -247,34 +308,30 @@ export function App() {
     setSelectedPalletNumber(1);
   }, [activePresetId]);
 
-  const handleExportJson = useCallback(() => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      presetId: activePresetId,
-      items,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `milk-run-plan-${activePresetId || 'custom'}.json`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  }, [activePresetId, items]);
+  const handleImportOrderItems = useCallback(
+    (importedItems: BoxItem[], mode: 'replace' | 'append') => {
+      setActivePresetId('custom');
+      setItems((prev) =>
+        mode === 'replace' ? importedItems : [...prev, ...importedItems]
+      );
+      setHasModifications(true);
+      if (mode === 'replace') {
+        setPulledItemIds([]);
+        setAppliedRecommendationBackup(null);
+      }
+      setIsPreviewingProjected(false);
+      setSelectedPalletNumber(1);
+    },
+    []
+  );
 
-  const handleImportItems = useCallback((importedItems: BoxItem[]) => {
-    setActivePresetId('custom');
-    setItems(importedItems);
-    setHasModifications(true);
-    setPulledItemIds([]);
-    setAppliedRecommendationBackup(null);
-    setIsPreviewingProjected(false);
-    setSelectedPalletNumber(1);
-  }, []);
+  const handleExportExcel = useCallback(() => {
+    exportToExcel(items, displayedPlan);
+  }, [items, displayedPlan]);
+
+  const handleExportCsv = useCallback(() => {
+    exportToCsv(items);
+  }, [items]);
 
   const handleApplyRecommendations = useCallback(() => {
     if (
@@ -288,7 +345,7 @@ export function App() {
       (sum, r) => sum + r.pullQuantity,
       0
     );
-    const summaryText = `ดึงออเดอร์รอบถัดไป ${plan.recommendation.recommendedItems.length} รายการ (+${totalPulledBoxes} กล่อง)`;
+    const summaryText = `Pulled +${totalPulledBoxes} boxes (${plan.recommendation.recommendedItems.length} SKUs)`;
 
     const previousCurrentIds = new Set(
       items.filter((i) => i.cycle === 'current').map((i) => i.id)
@@ -377,173 +434,265 @@ export function App() {
     window.print();
   }, []);
 
-  const showPlannerSection = activeTab === 'all' || activeTab === 'planner';
-  const showMasterDataSection =
-    activeTab === 'all' || activeTab === 'masterdata';
-  const showAppearanceSection = activeTab === 'appearance';
-
   return (
-    <div className="min-h-screen bg-slate-100/80 text-slate-900">
+    <div className="min-h-screen bg-[#eef3f8] text-slate-900">
+      {/* Authentic G-TAP Blue Gradient ERP Top Bar */}
       <Header
-        viewMode={activeTab}
-        onViewModeChange={setActiveTab}
-        totalCurrentSkus={totalCurrentSkus}
-        totalNextSkus={totalNextSkus}
+        activeScreen={activeScreen}
+        onNavigate={setActiveScreen}
+        onToggleMobileSidebar={() => setMobileSidebarOpen((prev) => !prev)}
+        onExportExcel={handleExportExcel}
+        onReset={handleResetPreset}
         onPrint={handlePrint}
       />
 
-      <main className="mx-auto max-w-[1600px] space-y-5 px-4 py-5 sm:px-6">
-        {/* Preset Switcher & Import/Export */}
-        <PresetBar
-          presets={SAMPLE_PRESETS}
-          activePresetId={activePresetId}
-          hasModifications={hasModifications}
-          onSelectPreset={handleSelectPreset}
-          onResetPreset={handleResetPreset}
-          onExportJson={handleExportJson}
-          onImportItems={handleImportItems}
+      {/* ERP Shell: Collapsible Left TreeView Sidebar + Main Workspace */}
+      <div className="flex min-h-[calc(100vh-42px)]">
+        <ErpSidebar
+          activeScreen={activeScreen}
+          collapsed={sidebarCollapsed}
+          mobileOpen={mobileSidebarOpen}
+          trucksUsed={displayedPlan.trucksUsed}
+          totalPallets={displayedPlan.totalPallets}
+          truckCapacityPallets={displayedPlan.truckCapacityPallets}
+          overallUtilizationPct={displayedPlan.overallUtilizationPct}
+          totalSkus={items.length}
+          onSelectScreen={setActiveScreen}
+          onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
         />
 
-        {/* Executive KPI Strip */}
-        <SummaryKPIs
-          plan={displayedPlan}
-          isPreviewingProjected={canPreview}
-        />
+        <main className="min-w-0 flex-1 p-2.5 sm:p-3.5">
+          <div className="mx-auto max-w-[1520px] space-y-2.5">
+            {/* [MR0101] Load Summary & Alert */}
+            {activeScreen === 'MR0101' && (
+              <>
+                <PresetBar
+                  presets={SAMPLE_PRESETS}
+                  activePresetId={activePresetId}
+                  hasModifications={hasModifications}
+                  onSelectPreset={handleSelectPreset}
+                  onResetPreset={handleResetPreset}
+                  onOpenExcelUpload={() => setActiveScreen('IO0301')}
+                  onDownloadExcelTemplate={downloadExcelTemplate}
+                  onExportExcel={handleExportExcel}
+                  onExportCsv={handleExportCsv}
+                />
 
-        {/* Smart Alert & Recommendation Engine Panel */}
-        {!showAppearanceSection && (
-          <SmartAlertPanel
-            plan={plan}
-            isPreviewingProjected={canPreview}
-            canUndo={appliedRecommendationBackup !== null}
-            appliedCountSummary={
-              appliedRecommendationBackup?.summaryText ?? null
-            }
-            onApplyRecommendations={handleApplyRecommendations}
-            onUndoRecommendations={handleUndoRecommendations}
-            onTogglePreview={handleTogglePreview}
-          />
-        )}
+                <SummaryKPIs
+                  plan={displayedPlan}
+                  isPreviewingProjected={canPreview}
+                />
 
-        {/* Dedicated Box Appearance & 3D Texture Studio */}
-        {showAppearanceSection && (
-          <BoxAppearanceManager
-            items={items}
-            appearanceStore={appearanceStore}
-            initialMode={appearanceFocus.mode}
-            initialCategory={appearanceFocus.category}
-            initialSku={appearanceFocus.sku}
-            storageError={appearanceStorageError}
-            onUpdateCategoryAppearance={handleUpdateCategoryAppearance}
-            onUpdateSkuAppearance={handleUpdateSkuAppearance}
-            onResetAllAppearances={handleResetAllAppearances}
-          />
-        )}
+                <SmartAlertPanel
+                  plan={plan}
+                  isPreviewingProjected={canPreview}
+                  canUndo={appliedRecommendationBackup !== null}
+                  appliedCountSummary={
+                    appliedRecommendationBackup?.summaryText ?? null
+                  }
+                  onApplyRecommendations={handleApplyRecommendations}
+                  onUndoRecommendations={handleUndoRecommendations}
+                  onTogglePreview={handleTogglePreview}
+                />
 
-        {/* Visualizer Section: 3D Truck Simulator / 2D Floor Map + 3D/2D Pallet Inspector */}
-        {showPlannerSection && (
-          <div className="space-y-5">
-            {/* Truck 3D / 2D Segmented Switcher */}
-            <div className="space-y-3">
-              <div className="no-print flex flex-wrap items-center justify-between gap-2">
-                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1 text-xs shadow-xs">
-                  <button
-                    type="button"
-                    onClick={() => setTruckViewMode('3d')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-bold transition-colors ${
-                      truckViewMode === '3d'
-                        ? 'bg-slate-900 text-white shadow-xs'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    }`}
-                  >
-                    <Box className="h-3.5 w-3.5 text-sky-400" />
-                    <span>จำลองรถ 3 มิติ (3D Truck Simulator)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTruckViewMode('2d')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-bold transition-colors ${
-                      truckViewMode === '2d'
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    }`}
-                  >
-                    <LayoutGrid className="h-3.5 w-3.5" />
-                    <span>ผังพื้นรถ 2 มิติ (2D Floor Map)</span>
-                  </button>
+                {/* Compact ERP Quick-Navigation Bar */}
+                <div className="no-print erp-panel flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <span className="text-xs font-bold text-[#153e75]">
+                    Quick Actions
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveScreen('MR0102')}
+                      className="erp-btn-primary"
+                    >
+                      <Box className="h-3.5 w-3.5" />
+                      <span>Open 3D Truck &amp; Pallet Simulator</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveScreen('MM0201')}
+                      className="erp-btn"
+                    >
+                      <Package className="h-3.5 w-3.5 text-[#1a5eb8]" />
+                      <span>Master กล่อง ({boxMasters.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveScreen('MM0202')}
+                      className="erp-btn"
+                    >
+                      <Database className="h-3.5 w-3.5 text-[#1a5eb8]" />
+                      <span>Order / SKU Master ({items.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveScreen('IO0301')}
+                      className="erp-btn"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+                      <span>Upload Excel / CSV</span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* [MR0102] 3D Truck & Pallet Simulator */}
+            {activeScreen === 'MR0102' && (
+              <>
+                <PresetBar
+                  presets={SAMPLE_PRESETS}
+                  activePresetId={activePresetId}
+                  hasModifications={hasModifications}
+                  onSelectPreset={handleSelectPreset}
+                  onResetPreset={handleResetPreset}
+                  onOpenExcelUpload={() => setActiveScreen('IO0301')}
+                  onDownloadExcelTemplate={downloadExcelTemplate}
+                  onExportExcel={handleExportExcel}
+                  onExportCsv={handleExportCsv}
+                />
+
+                <SummaryKPIs
+                  plan={displayedPlan}
+                  isPreviewingProjected={canPreview}
+                />
+
+                {(plan.recommendation.triggered ||
+                  appliedRecommendationBackup !== null) && (
+                  <SmartAlertPanel
+                    plan={plan}
+                    isPreviewingProjected={canPreview}
+                    canUndo={appliedRecommendationBackup !== null}
+                    appliedCountSummary={
+                      appliedRecommendationBackup?.summaryText ?? null
+                    }
+                    onApplyRecommendations={handleApplyRecommendations}
+                    onUndoRecommendations={handleUndoRecommendations}
+                    onTogglePreview={handleTogglePreview}
+                  />
+                )}
+
+                {/* Truck 3D / 2D Switcher */}
+                <div className="no-print flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setTruckViewMode('3d')}
+                      className={
+                        truckViewMode === '3d' ? 'erp-btn-primary' : 'erp-btn'
+                      }
+                    >
+                      <Box className="h-3.5 w-3.5" />
+                      <span>3D Truck Simulator (10 Bays × 2 Tiers)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTruckViewMode('2d')}
+                      className={
+                        truckViewMode === '2d' ? 'erp-btn-primary' : 'erp-btn'
+                      }
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5" />
+                      <span>2D Floor Map (Tier 1 &amp; Tier 2)</span>
+                    </button>
+                  </div>
                 </div>
 
-                <span className="text-xs text-slate-500">
-                  คลิกที่ Pallet บนรถเพื่อซูมตรวจสอบชั้นวาง 3D/2D และทิศทางบาร์โค้ดด้านล่าง
-                </span>
-              </div>
+                {truckViewMode === '3d' ? (
+                  <Truck3DView
+                    pallets={displayedPlan.pallets}
+                    trucksUsed={displayedPlan.trucksUsed}
+                    selectedPalletNumber={selectedPallet?.palletNumber ?? null}
+                    onSelectPallet={handleSelectPalletFromTruck3D}
+                    appearanceStore={appearanceStore}
+                  />
+                ) : (
+                  <TruckLayoutView
+                    pallets={displayedPlan.pallets}
+                    trucksUsed={displayedPlan.trucksUsed}
+                    selectedPalletNumber={selectedPallet?.palletNumber ?? null}
+                    onSelectPallet={setSelectedPalletNumber}
+                    appearanceStore={appearanceStore}
+                  />
+                )}
 
-              {truckViewMode === '3d' ? (
-                <Truck3DView
-                  pallets={displayedPlan.pallets}
-                  trucksUsed={displayedPlan.trucksUsed}
-                  selectedPalletNumber={selectedPallet?.palletNumber ?? null}
-                  onSelectPallet={handleSelectPalletFromTruck3D}
-                  appearanceStore={appearanceStore}
-                />
-              ) : (
-                <TruckLayoutView
-                  pallets={displayedPlan.pallets}
-                  trucksUsed={displayedPlan.trucksUsed}
-                  selectedPalletNumber={selectedPallet?.palletNumber ?? null}
-                  onSelectPallet={setSelectedPalletNumber}
-                  appearanceStore={appearanceStore}
-                />
-              )}
-            </div>
+                <div ref={inspectorSectionRef} className="scroll-mt-12">
+                  <PalletInspector
+                    pallet={selectedPallet}
+                    allPallets={displayedPlan.pallets}
+                    onSelectPallet={setSelectedPalletNumber}
+                    appearanceStore={appearanceStore}
+                  />
+                </div>
+              </>
+            )}
 
-            <div ref={inspectorSectionRef} className="scroll-mt-20">
-              <PalletInspector
-                pallet={selectedPallet}
-                allPallets={displayedPlan.pallets}
-                onSelectPallet={setSelectedPalletNumber}
-                appearanceStore={appearanceStore}
+            {/* [MM0201] Master กล่อง (Box Master) */}
+            {activeScreen === 'MM0201' && (
+              <BoxMasterManager
+                boxMasters={boxMasters}
+                onAddMaster={handleAddBoxMaster}
+                onUpdateMaster={handleUpdateBoxMaster}
+                onDeleteMaster={handleDeleteBoxMaster}
+                onImportMasters={handleImportBoxMasters}
+                onResetMasters={handleResetBoxMasters}
               />
-            </div>
+            )}
+
+            {/* [MM0202] Order / SKU Master Data */}
+            {activeScreen === 'MM0202' && (
+              <MasterDataManager
+                items={items}
+                boxMasters={boxMasters}
+                unplacedItems={displayedPlan.unplacedItems}
+                warnings={displayedPlan.warnings}
+                appearanceStore={appearanceStore}
+                onAddItem={handleAddItem}
+                onUpdateItem={handleUpdateItem}
+                onDeleteItem={handleDeleteItem}
+                onQuickQuantityChange={handleQuickQuantityChange}
+                onToggleCycle={handleToggleCycle}
+                onOpenAppearanceForSku={handleOpenAppearanceForSku}
+                onUpdateSkuAppearance={handleUpdateSkuAppearance}
+                onOpenExcelUpload={() => setActiveScreen('IO0301')}
+                onExportExcel={handleExportExcel}
+              />
+            )}
+
+            {/* [MM0203] Container 3D Appearance */}
+            {activeScreen === 'MM0203' && (
+              <BoxAppearanceManager
+                items={items}
+                appearanceStore={appearanceStore}
+                initialMode={appearanceFocus.mode}
+                initialCategory={appearanceFocus.category}
+                initialSku={appearanceFocus.sku}
+                storageError={appearanceStorageError}
+                onUpdateCategoryAppearance={handleUpdateCategoryAppearance}
+                onUpdateSkuAppearance={handleUpdateSkuAppearance}
+                onResetAllAppearances={handleResetAllAppearances}
+              />
+            )}
+
+            {/* [IO0301] Upload / Export Excel & CSV */}
+            {activeScreen === 'IO0301' && (
+              <ExcelUploadPage
+                items={items}
+                boxMasters={boxMasters}
+                plan={displayedPlan}
+                onImportOrderItems={handleImportOrderItems}
+                onImportBoxMasters={handleImportBoxMasters}
+              />
+            )}
+
+            {/* [HP0401] User Manual */}
+            {activeScreen === 'HP0401' && <UserManualPage />}
           </div>
-        )}
-
-        {/* Interactive Master Data & SKU CRUD Manager */}
-        {showMasterDataSection && (
-          <MasterDataManager
-            items={items}
-            unplacedItems={displayedPlan.unplacedItems}
-            warnings={displayedPlan.warnings}
-            appearanceStore={appearanceStore}
-            onAddItem={handleAddItem}
-            onUpdateItem={handleUpdateItem}
-            onDeleteItem={handleDeleteItem}
-            onQuickQuantityChange={handleQuickQuantityChange}
-            onToggleCycle={handleToggleCycle}
-            onOpenAppearanceForSku={handleOpenAppearanceForSku}
-            onUpdateSkuAppearance={handleUpdateSkuAppearance}
-          />
-        )}
-      </main>
-
-      {/* Industrial Footer */}
-      <footer className="no-print mt-8 border-t border-slate-200 bg-white/80 py-4 text-center text-xs text-slate-500">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 px-4 sm:px-6">
-          <span>
-            <strong className="text-slate-700">
-              Milk Run Load Planner &amp; 3D Palletization
-            </strong>{' '}
-            — Client-Side Logistics Planning &amp; Three.js 3D Simulator
-          </span>
-          <span className="font-mono text-[11px] text-slate-400">
-            Constraints: {TRUCK_MAX_PALLETS} Pallets/Truck •{' '}
-            {PALLET_WIDTH.toFixed(2)}×{PALLET_LENGTH.toFixed(2)}×
-            {PALLET_MAX_TOTAL_HEIGHT.toFixed(2)}m (Base{' '}
-            {PALLET_BASE_HEIGHT.toFixed(2)}m / Net {PALLET_NET_HEIGHT.toFixed(2)}
-            m) • Outward-Edge Label • 2D Rotation Only
-          </span>
-        </div>
-      </footer>
+        </main>
+      </div>
     </div>
   );
 }
