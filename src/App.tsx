@@ -1,16 +1,21 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BoxMasterManager,
+  DashboardView,
   FgMasterManager,
   Header,
-  MilkRunPlanView,
+  OrdersView,
+  SettingsView,
+  Sidebar,
+  TruckView,
   UserManualPage,
-  type RibbonTabId,
+  type AppPageId,
 } from './components/dashboard';
 import {
   loadOrders,
   loadSettings,
   resetOrders,
+  resetSettings,
   saveOrders,
   saveSettings,
 } from './data/sampleData';
@@ -29,6 +34,7 @@ import {
   type FgMasterRecord,
 } from './types/fgMaster';
 import type { OrderRow, PalletSettings } from './types/milkrun';
+import { exportPlanToExcel } from './utils/excelIO';
 
 const LANG_STORAGE_KEY = 'milkrun-lang-v1';
 
@@ -43,7 +49,8 @@ function loadInitialLang(): Lang {
 }
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<RibbonTabId>('plan');
+  const [activePage, setActivePage] = useState<AppPageId>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [lang, setLang] = useState<Lang>(() => loadInitialLang());
   const [boxMasters, setBoxMasters] = useState<BoxMasterRecord[]>(() =>
     loadBoxMasters()
@@ -53,6 +60,7 @@ export function App() {
   );
   const [orders, setOrders] = useState<OrderRow[]>(() => loadOrders());
   const [settings, setSettings] = useState<PalletSettings>(() => loadSettings());
+  const [selectedBinTime, setSelectedBinTime] = useState<string>('08:00');
 
   const handleChangeLang = useCallback((nextLang: Lang) => {
     setLang(nextLang);
@@ -72,6 +80,10 @@ export function App() {
       saveSettings(next);
       return next;
     });
+  }, []);
+
+  const handleResetSettings = useCallback(() => {
+    setSettings(resetSettings());
   }, []);
 
   // Order CRUD + Persistence
@@ -236,61 +248,125 @@ export function App() {
     [orders, fgMasters, boxMasters, settings]
   );
 
+  // Keep selectedBinTime synced to an available round
+  useEffect(() => {
+    if (plan.rounds.length === 0) {
+      setSelectedBinTime('');
+      return;
+    }
+    if (!plan.rounds.some((r) => r.binTime === selectedBinTime)) {
+      setSelectedBinTime(plan.rounds[0].binTime);
+    }
+  }, [plan.rounds, selectedBinTime]);
+
+  const handleExportExcel = useCallback(() => {
+    exportPlanToExcel(orders, plan);
+  }, [orders, plan]);
+
+  const handleOpenTruck3D = useCallback((binTime?: string) => {
+    if (binTime) setSelectedBinTime(binTime);
+    setActivePage('truck3d');
+  }, []);
+
   return (
-    <div className="min-h-screen bg-[#f5f7fa] text-slate-900">
-      <Header
-        activeTab={activeTab}
+    <div className="flex min-h-screen bg-slate-50 text-slate-800">
+      {/* Clean White NexERP Left Sidebar */}
+      <Sidebar
+        activePage={activePage}
         lang={lang}
-        onSelectTab={setActiveTab}
+        mobileOpen={mobileMenuOpen}
+        onSelectPage={setActivePage}
         onChangeLang={handleChangeLang}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      <main className="mx-auto max-w-[1560px] px-3 py-3 sm:px-5">
-        {activeTab === 'plan' && (
-          <MilkRunPlanView
-            orders={orders}
-            fgMasters={fgMasters}
-            boxMasters={boxMasters}
-            settings={settings}
-            plan={plan}
-            lang={lang}
-            onUpdateSettings={handleUpdateSettings}
-            onAddOrder={handleAddOrder}
-            onUpdateOrder={handleUpdateOrder}
-            onDeleteOrder={handleDeleteOrder}
-            onQuickQtyChange={handleQuickQtyChange}
-            onImportOrders={handleImportOrders}
-            onResetSample={handleResetSample}
-          />
-        )}
+      {/* Right Workspace Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Header
+          activePage={activePage}
+          lang={lang}
+          onChangeLang={handleChangeLang}
+          onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+          onExportExcel={handleExportExcel}
+        />
 
-        {activeTab === 'fg' && (
-          <FgMasterManager
-            fgMasters={fgMasters}
-            boxMasters={boxMasters}
-            lang={lang}
-            onAddFg={handleAddFg}
-            onUpdateFg={handleUpdateFg}
-            onDeleteFg={handleDeleteFg}
-            onImportFg={handleImportFg}
-            onResetFg={handleResetFg}
-          />
-        )}
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">
+          {activePage === 'dashboard' && (
+            <DashboardView
+              plan={plan}
+              selectedBinTime={selectedBinTime}
+              lang={lang}
+              onSelectBinTime={setSelectedBinTime}
+              onOpenTruck3D={handleOpenTruck3D}
+              onOpenOrders={() => setActivePage('orders')}
+              onLoadSample={handleResetSample}
+              onExportExcel={handleExportExcel}
+            />
+          )}
 
-        {activeTab === 'box' && (
-          <BoxMasterManager
-            boxMasters={boxMasters}
-            lang={lang}
-            onAddBox={handleAddBox}
-            onUpdateBox={handleUpdateBox}
-            onDeleteBox={handleDeleteBox}
-            onImportBox={handleImportBox}
-            onResetBox={handleResetBox}
-          />
-        )}
+          {activePage === 'truck3d' && (
+            <TruckView
+              plan={plan}
+              settings={settings}
+              selectedBinTime={selectedBinTime}
+              lang={lang}
+              onSelectBinTime={setSelectedBinTime}
+            />
+          )}
 
-        {activeTab === 'manual' && <UserManualPage lang={lang} />}
-      </main>
+          {activePage === 'orders' && (
+            <OrdersView
+              orders={orders}
+              fgMasters={fgMasters}
+              boxMasters={boxMasters}
+              plan={plan}
+              lang={lang}
+              onAddOrder={handleAddOrder}
+              onUpdateOrder={handleUpdateOrder}
+              onDeleteOrder={handleDeleteOrder}
+              onQuickQtyChange={handleQuickQtyChange}
+              onImportOrders={handleImportOrders}
+              onResetSample={handleResetSample}
+            />
+          )}
+
+          {activePage === 'fg' && (
+            <FgMasterManager
+              fgMasters={fgMasters}
+              boxMasters={boxMasters}
+              lang={lang}
+              onAddFg={handleAddFg}
+              onUpdateFg={handleUpdateFg}
+              onDeleteFg={handleDeleteFg}
+              onImportFg={handleImportFg}
+              onResetFg={handleResetFg}
+            />
+          )}
+
+          {activePage === 'box' && (
+            <BoxMasterManager
+              boxMasters={boxMasters}
+              lang={lang}
+              onAddBox={handleAddBox}
+              onUpdateBox={handleUpdateBox}
+              onDeleteBox={handleDeleteBox}
+              onImportBox={handleImportBox}
+              onResetBox={handleResetBox}
+            />
+          )}
+
+          {activePage === 'settings' && (
+            <SettingsView
+              settings={settings}
+              lang={lang}
+              onUpdateSettings={handleUpdateSettings}
+              onResetSettings={handleResetSettings}
+            />
+          )}
+
+          {activePage === 'manual' && <UserManualPage lang={lang} />}
+        </main>
+      </div>
     </div>
   );
 }

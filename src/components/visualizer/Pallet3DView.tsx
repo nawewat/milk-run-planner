@@ -669,13 +669,13 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     <div className="panel-card flex flex-col overflow-hidden">
       <div className="panel-header flex-wrap">
         <div className="flex items-center gap-1.5">
-          <Box className="h-4 w-4 text-[#1d4ed8]" />
-          <span>3D Pallet</span>
+          <Box className="h-4 w-4 text-indigo-600" />
+          <span className="font-semibold text-slate-800">3D Pallet</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
           {!webglError && (
-            <div className="inline-flex items-center gap-0.5 border border-slate-300 bg-white p-0.5 rounded-[3px]">
+            <div className="inline-flex items-center gap-0.5 border border-slate-200 bg-slate-50 p-0.5 rounded-lg">
               <Camera className="mx-1 h-3.5 w-3.5 text-slate-500" />
               {(
                 [
@@ -689,10 +689,10 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
                   key={key}
                   type="button"
                   onClick={() => applyCameraPreset(key)}
-                  className={`px-1.5 py-0.5 text-[11px] font-semibold rounded-[2px] cursor-pointer ${
+                  className={`px-2 py-0.5 text-[11px] font-semibold rounded-md cursor-pointer ${
                     activePreset === key
-                      ? 'bg-[#1d4ed8] text-white'
-                      : 'text-slate-600 hover:bg-slate-100'
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-600 hover:bg-white'
                   }`}
                 >
                   {label}
@@ -701,7 +701,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
               <button
                 type="button"
                 onClick={() => applyCameraPreset('front-right')}
-                className="p-1 text-slate-600 hover:bg-slate-100 rounded-[2px] cursor-pointer"
+                className="p-1 text-slate-600 hover:bg-white rounded-md cursor-pointer"
                 title={t('resetView')}
               >
                 <RotateCcw className="h-3 w-3" />
@@ -733,7 +733,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
           onChange={(e) => setVisibleLayers(Number(e.target.value))}
           disabled={pallet.layers.length <= 1}
           aria-label={t('layerLabel')}
-          className="h-1.5 flex-1 cursor-pointer accent-[#1d4ed8] disabled:opacity-40"
+          className="h-1.5 flex-1 cursor-pointer accent-indigo-600 disabled:opacity-40"
         />
         <span className="font-mono text-[11px] font-bold text-slate-800 whitespace-nowrap">
           {Math.min(visibleLayers, maxLayers)}/{maxLayers}

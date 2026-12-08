@@ -212,48 +212,45 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
   return (
     <section className="space-y-3">
       {/* Toolbar */}
-      <div className="panel-card p-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+      <div className="panel-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-xs font-bold text-slate-900">
               {t('boxMasterTitle')} ({boxMasters.length})
             </span>
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <div className="relative w-52">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t('search')}
-                className="input-compact w-52 pl-7"
+                className="input-compact pl-8"
               />
             </div>
           </div>
 
-          <div className="no-print flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={openAdd} className="btn-primary">
-              <Plus className="h-3.5 w-3.5" />
-              <span>{t('addRow')}</span>
-            </button>
-
-            <select
-              value={importMode}
-              onChange={(e) =>
-                setImportMode(e.target.value as 'replace' | 'append')
-              }
-              aria-label="Import Mode"
-              className="input-compact"
-            >
-              <option value="replace">{t('replaceMode')}</option>
-              <option value="append">{t('appendMode')}</option>
-            </select>
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <div className="w-32">
+              <select
+                value={importMode}
+                onChange={(e) =>
+                  setImportMode(e.target.value as 'replace' | 'append')
+                }
+                aria-label="Import Mode"
+                className="input-compact"
+              >
+                <option value="replace">{t('replaceMode')}</option>
+                <option value="append">{t('appendMode')}</option>
+              </select>
+            </div>
 
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               className="btn-flat"
             >
-              <Upload className="h-3.5 w-3.5 text-[#1d4ed8]" />
+              <Upload className="h-3.5 w-3.5 text-indigo-600" />
               <span>{t('uploadExcel')}</span>
             </button>
             <input
@@ -272,7 +269,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
               onClick={downloadBoxMasterExcelTemplate}
               className="btn-flat"
             >
-              <Download className="h-3.5 w-3.5 text-slate-600" />
+              <Download className="h-3.5 w-3.5 text-slate-500" />
               <span>{t('downloadTemplate')}</span>
             </button>
 
@@ -281,13 +278,18 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
               onClick={() => exportBoxMastersToExcel(boxMasters)}
               className="btn-flat"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
               <span>{t('exportExcel')}</span>
             </button>
 
             <button type="button" onClick={onResetBox} className="btn-flat">
-              <RotateCcw className="h-3.5 w-3.5 text-slate-600" />
+              <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
               <span>{t('resetDefault')}</span>
+            </button>
+
+            <button type="button" onClick={openAdd} className="btn-primary">
+              <Plus className="h-3.5 w-3.5" />
+              <span>{t('addRow')}</span>
             </button>
           </div>
         </div>
@@ -350,7 +352,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                         key={b.id}
                         onClick={() => setSelectedId(b.id)}
                         className={`cursor-pointer ${
-                          isSelected ? 'bg-blue-50/90 font-semibold' : ''
+                          isSelected ? 'bg-indigo-50/70 font-semibold' : ''
                         }`}
                       >
                         <td className="font-mono font-bold text-slate-900">
@@ -401,7 +403,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                               className="btn-flat px-1.5 py-0.5"
                               title={t('edit')}
                             >
-                              <Pencil className="h-3 w-3 text-[#1d4ed8]" />
+                              <Pencil className="h-3 w-3 text-indigo-600" />
                             </button>
                             <button
                               type="button"
@@ -427,7 +429,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
           <div className="panel-header">
             <span>3D Preview</span>
             {selectedBox && (
-              <span className="font-mono text-xs text-[#1d4ed8]">
+              <span className="font-mono text-xs text-indigo-600">
                 {selectedBox.boxNo} ({selectedBox.width.toFixed(2)}×
                 {selectedBox.length.toFixed(2)}×{selectedBox.height.toFixed(2)}m)
               </span>
@@ -615,7 +617,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                         noPalletStack: e.target.checked,
                       }))
                     }
-                    className="h-4 w-4 accent-[#1d4ed8]"
+                    className="h-4 w-4 rounded accent-indigo-600"
                   />
                   <span>{t('colNoPalletStack')} (No Pallet Stack)</span>
                 </label>
@@ -630,7 +632,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                         boxStackable: e.target.checked,
                       }))
                     }
-                    className="h-4 w-4 accent-[#1d4ed8]"
+                    className="h-4 w-4 rounded accent-indigo-600"
                   />
                   <span>{t('colBoxStackable')} (Box Stackable)</span>
                 </label>

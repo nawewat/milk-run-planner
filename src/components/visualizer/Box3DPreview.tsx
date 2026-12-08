@@ -279,8 +279,8 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     <div className="panel-card overflow-hidden">
       <div className="panel-header">
         <div className="flex items-center gap-1.5">
-          <Box className="h-3.5 w-3.5 text-[#1d4ed8]" />
-          <span className="font-mono">{boxNo || 'BOX'}</span>
+          <Box className="h-3.5 w-3.5 text-indigo-600" />
+          <span className="font-mono font-semibold text-slate-800">{boxNo || 'BOX'}</span>
           <span className="text-[11px] font-normal text-slate-500">
             ({boxType})
           </span>

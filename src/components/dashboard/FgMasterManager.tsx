@@ -143,48 +143,45 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
   return (
     <section className="space-y-3">
       {/* Toolbar */}
-      <div className="panel-card p-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+      <div className="panel-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-xs font-bold text-slate-900">
               {t('fgMasterTitle')} ({fgMasters.length})
             </span>
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <div className="relative w-52">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t('search')}
-                className="input-compact w-52 pl-7"
+                className="input-compact pl-8"
               />
             </div>
           </div>
 
-          <div className="no-print flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={openAdd} className="btn-primary">
-              <Plus className="h-3.5 w-3.5" />
-              <span>{t('addRow')}</span>
-            </button>
-
-            <select
-              value={importMode}
-              onChange={(e) =>
-                setImportMode(e.target.value as 'replace' | 'append')
-              }
-              aria-label="Import Mode"
-              className="input-compact"
-            >
-              <option value="replace">{t('replaceMode')}</option>
-              <option value="append">{t('appendMode')}</option>
-            </select>
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <div className="w-32">
+              <select
+                value={importMode}
+                onChange={(e) =>
+                  setImportMode(e.target.value as 'replace' | 'append')
+                }
+                aria-label="Import Mode"
+                className="input-compact"
+              >
+                <option value="replace">{t('replaceMode')}</option>
+                <option value="append">{t('appendMode')}</option>
+              </select>
+            </div>
 
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               className="btn-flat"
             >
-              <Upload className="h-3.5 w-3.5 text-[#1d4ed8]" />
+              <Upload className="h-3.5 w-3.5 text-indigo-600" />
               <span>{t('uploadExcel')}</span>
             </button>
             <input
@@ -203,7 +200,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
               onClick={downloadFgMasterExcelTemplate}
               className="btn-flat"
             >
-              <Download className="h-3.5 w-3.5 text-slate-600" />
+              <Download className="h-3.5 w-3.5 text-slate-500" />
               <span>{t('downloadTemplate')}</span>
             </button>
 
@@ -212,13 +209,18 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
               onClick={() => exportFgMastersToExcel(fgMasters)}
               className="btn-flat"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
               <span>{t('exportExcel')}</span>
             </button>
 
             <button type="button" onClick={onResetFg} className="btn-flat">
-              <RotateCcw className="h-3.5 w-3.5 text-slate-600" />
+              <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
               <span>{t('resetDefault')}</span>
+            </button>
+
+            <button type="button" onClick={openAdd} className="btn-primary">
+              <Plus className="h-3.5 w-3.5" />
+              <span>{t('addRow')}</span>
             </button>
           </div>
         </div>
@@ -283,7 +285,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                         {rec.fgCode}
                       </td>
                       <td className="text-slate-800">{rec.partName}</td>
-                      <td className="font-mono font-semibold text-[#1d4ed8]">
+                      <td className="font-mono font-semibold text-indigo-600">
                         {rec.boxNo}
                       </td>
                       <td>
@@ -321,7 +323,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                             className="btn-flat px-1.5 py-0.5"
                             title={t('edit')}
                           >
-                            <Pencil className="h-3 w-3 text-[#1d4ed8]" />
+                            <Pencil className="h-3 w-3 text-indigo-600" />
                           </button>
                           <button
                             type="button"

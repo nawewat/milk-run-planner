@@ -1,89 +1,74 @@
 import React from 'react';
-import { BookOpen, Box, Database, LayoutDashboard, Truck } from 'lucide-react';
+import { ChevronRight, FileSpreadsheet, Menu } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
-
-export type RibbonTabId = 'plan' | 'fg' | 'box' | 'manual';
+import { PAGE_LABEL_KEY, type AppPageId } from './Sidebar';
 
 export interface HeaderProps {
-  activeTab: RibbonTabId;
+  activePage: AppPageId;
   lang: Lang;
-  onSelectTab: (tab: RibbonTabId) => void;
   onChangeLang: (lang: Lang) => void;
+  onToggleMobileMenu: () => void;
+  onExportExcel: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
-  activeTab,
+  activePage,
   lang,
-  onSelectTab,
   onChangeLang,
+  onToggleMobileMenu,
+  onExportExcel,
 }) => {
   const t = createT(lang);
-
-  const tabs: {
-    id: RibbonTabId;
-    label: string;
-    icon: React.FC<{ className?: string }>;
-  }[] = [
-    { id: 'plan', label: t('tabPlan'), icon: LayoutDashboard },
-    { id: 'fg', label: t('tabFgMaster'), icon: Database },
-    { id: 'box', label: t('tabBoxMaster'), icon: Box },
-    { id: 'manual', label: t('tabManual'), icon: BookOpen },
-  ];
+  const pageTitle = t(PAGE_LABEL_KEY[activePage]);
 
   return (
-    <header className="ribbon-bar sticky top-0 z-30 w-full">
-      <div className="mx-auto flex max-w-[1560px] flex-wrap items-center justify-between gap-2 px-3 sm:px-5">
-        {/* Brand */}
+    <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
+      {/* Left: Mobile Trigger + Active Page Title & Breadcrumb */}
+      <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
-          onClick={() => onSelectTab('plan')}
-          className="flex items-center gap-2 py-2 text-left"
+          onClick={onToggleMobileMenu}
+          className="no-print inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 lg:hidden"
+          aria-label="Menu"
         >
-          <span className="flex h-7 w-7 items-center justify-center rounded-[3px] bg-[#1d4ed8] text-white">
-            <Truck className="h-4 w-4" />
-          </span>
-          <span className="text-sm font-bold tracking-tight text-slate-900">
-            {t('appTitle')}
-          </span>
+          <Menu className="h-4 w-4" />
         </button>
 
-        {/* 4 Ribbon Tabs */}
-        <nav
-          aria-label="Main Navigation"
-          className="flex items-center overflow-x-auto"
-        >
-          {tabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onSelectTab(tab.id)}
-                className={`ribbon-tab whitespace-nowrap ${
-                  active ? 'ribbon-tab-active' : ''
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
+            <span>{t('appTitle')}</span>
+            <ChevronRight className="h-3 w-3 shrink-0" />
+            <span className="truncate text-slate-600">{pageTitle}</span>
+          </div>
+          <h1 className="truncate text-sm font-bold text-slate-900 sm:text-[15px]">
+            {pageTitle}
+          </h1>
+        </div>
+      </div>
 
-        {/* TH | EN Language Switch */}
+      {/* Right: Quick Export Excel + TH | EN Switch */}
+      <div className="no-print flex shrink-0 items-center gap-2.5">
+        <button
+          type="button"
+          onClick={onExportExcel}
+          className="btn-flat"
+        >
+          <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+          <span className="hidden sm:inline">{t('exportPlan')}</span>
+        </button>
+
         <div
-          className="no-print inline-flex items-center overflow-hidden rounded-[3px] border border-[#cbd5e1] bg-slate-50 text-xs font-bold"
+          className="inline-flex overflow-hidden rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold"
           role="group"
-          aria-label="Language Switch"
+          aria-label="Language"
         >
           <button
             type="button"
             onClick={() => onChangeLang('th')}
             className={`px-2.5 py-1 transition-colors ${
               lang === 'th'
-                ? 'bg-[#1d4ed8] text-white'
-                : 'text-slate-600 hover:bg-slate-100'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-600 hover:bg-white'
             }`}
           >
             TH
@@ -93,8 +78,8 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => onChangeLang('en')}
             className={`px-2.5 py-1 transition-colors ${
               lang === 'en'
-                ? 'bg-[#1d4ed8] text-white'
-                : 'text-slate-600 hover:bg-slate-100'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-600 hover:bg-white'
             }`}
           >
             EN

@@ -1,8 +1,20 @@
-export { Header } from './Header';
-export type { HeaderProps, RibbonTabId } from './Header';
+export { Sidebar, PAGE_LABEL_KEY } from './Sidebar';
+export type { SidebarProps, AppPageId } from './Sidebar';
 
-export { MilkRunPlanView } from './MilkRunPlanView';
-export type { MilkRunPlanViewProps } from './MilkRunPlanView';
+export { Header } from './Header';
+export type { HeaderProps } from './Header';
+
+export { DashboardView } from './DashboardView';
+export type { DashboardViewProps } from './DashboardView';
+
+export { TruckView } from './TruckView';
+export type { TruckViewProps } from './TruckView';
+
+export { OrdersView } from './OrdersView';
+export type { OrdersViewProps } from './OrdersView';
+
+export { SettingsView } from './SettingsView';
+export type { SettingsViewProps } from './SettingsView';
 
 export { FgMasterManager } from './FgMasterManager';
 export type { FgMasterManagerProps } from './FgMasterManager';

@@ -61,7 +61,7 @@ export const UserManualPage: React.FC<UserManualPageProps> = ({ lang }) => {
             const Icon = s.icon;
             return (
               <div key={s.num} className="flex items-start gap-3 p-3.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[3px] bg-[#1d4ed8] text-white">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white">
                   <Icon className="h-4 w-4" />
                 </span>
                 <div>
@@ -80,7 +80,7 @@ export const UserManualPage: React.FC<UserManualPageProps> = ({ lang }) => {
       <div className="panel-card overflow-hidden">
         <div className="panel-header">
           <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck className="h-4 w-4 text-[#1d4ed8]" />
+            <ShieldCheck className="h-4 w-4 text-indigo-600" />
             <span>{t('manualRulesTitle')}</span>
           </span>
         </div>
