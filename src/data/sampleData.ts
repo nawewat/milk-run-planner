@@ -1,7 +1,10 @@
 import {
+  DEFAULT_4W_SETTINGS,
   DEFAULT_TRUCK_SETTINGS,
   type OrderRow,
   type PalletSettings,
+  type Truck4WSettings,
+  type VehicleType,
 } from '../types/milkrun';
 
 export const ORDER_STORAGE_KEY = 'milkrun-orders-v2';
@@ -45,6 +48,13 @@ export const DEFAULT_SAMPLE_ORDERS: OrderRow[] = [
 
 function cloneOrders(orders: readonly OrderRow[]): OrderRow[] {
   return orders.map((o) => ({ ...o }));
+}
+
+function cloneDefaultSettings(): PalletSettings {
+  return {
+    ...DEFAULT_TRUCK_SETTINGS,
+    truck4W: { ...DEFAULT_4W_SETTINGS },
+  };
 }
 
 export function loadOrders(): OrderRow[] {
@@ -94,15 +104,34 @@ export function resetOrders(): OrderRow[] {
 
 export function loadSettings(): PalletSettings {
   if (typeof window === 'undefined' || !window.localStorage) {
-    return { ...DEFAULT_TRUCK_SETTINGS };
+    return cloneDefaultSettings();
   }
   try {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_TRUCK_SETTINGS };
+    if (!raw) return cloneDefaultSettings();
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_TRUCK_SETTINGS };
+    if (!parsed || typeof parsed !== 'object') return cloneDefaultSettings();
     const s = parsed as Partial<PalletSettings>;
+    const raw4W = s.truck4W as Partial<Truck4WSettings> | undefined;
+    const vehicleType: VehicleType =
+      s.vehicleType === '4w' || s.vehicleType === '6w' ? s.vehicleType : '6w';
+
     return {
+      vehicleType,
+      truck4W: {
+        width:
+          typeof raw4W?.width === 'number' && raw4W.width > 0.2
+            ? raw4W.width
+            : DEFAULT_4W_SETTINGS.width,
+        length:
+          typeof raw4W?.length === 'number' && raw4W.length > 0.2
+            ? raw4W.length
+            : DEFAULT_4W_SETTINGS.length,
+        height:
+          typeof raw4W?.height === 'number' && raw4W.height > 0.2
+            ? raw4W.height
+            : DEFAULT_4W_SETTINGS.height,
+      },
       floorBays:
         typeof s.floorBays === 'number' && s.floorBays >= 1
           ? Math.floor(s.floorBays)
@@ -133,7 +162,7 @@ export function loadSettings(): PalletSettings {
           : DEFAULT_TRUCK_SETTINGS.palletBaseHeight,
     };
   } catch {
-    return { ...DEFAULT_TRUCK_SETTINGS };
+    return cloneDefaultSettings();
   }
 }
 
@@ -154,5 +183,5 @@ export function resetSettings(): PalletSettings {
       // Ignore storage errors
     }
   }
-  return { ...DEFAULT_TRUCK_SETTINGS };
+  return cloneDefaultSettings();
 }

@@ -23,6 +23,7 @@ import {
   BoxTextureFactory,
   disposeObjectGeometries,
   getEffectiveBaseHeight,
+  getEffectiveSettingsForPlan,
   placedBoxToThreeCenter,
 } from './textureFactory';
 
@@ -34,6 +35,7 @@ export interface Pallet3DViewProps {
   onSelectBox?: (box: PlacedBox | null) => void;
   compact?: boolean;
   lang: Lang;
+  darkMode?: boolean;
 }
 
 type PalletCameraPreset = 'front-right' | 'front-left' | 'back-right' | 'top-iso';
@@ -224,13 +226,18 @@ const Pallet3DSvgFallback: React.FC<{
 
 export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
   pallet,
-  settings,
+  settings: rawSettings,
   highlightedLayerIndex = null,
   selectedBoxId = null,
   onSelectBox,
   compact = false,
   lang,
+  darkMode = false,
 }) => {
+  const settings = useMemo(
+    () => getEffectiveSettingsForPlan(pallet, rawSettings),
+    [pallet, rawSettings],
+  );
   const t = useMemo(() => createT(lang), [lang]);
   const [webglError, setWebglError] = useState<boolean>(false);
   const [exploded, setExploded] = useState<boolean>(false);
@@ -263,6 +270,8 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
   }, [hoveredBox, activeSelectedId, pallet]);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const floorMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const contentRootRef = useRef<THREE.Group | null>(null);
@@ -317,7 +326,8 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#f1f5f9');
+    scene.background = new THREE.Color(darkMode ? '#0f172a' : '#f1f5f9');
+    sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.05, 50);
     const startPos = PALLET_CAMERAS['front-right'];
@@ -357,9 +367,10 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
 
     const floorGeo = new THREE.PlaneGeometry(8, 8);
     const floorMat = new THREE.MeshStandardMaterial({
-      color: '#e2e8f0',
+      color: darkMode ? '#1e293b' : '#e2e8f0',
       roughness: 0.95,
     });
+    floorMatRef.current = floorMat;
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI * 0.5;
     floor.receiveShadow = true;
@@ -457,12 +468,25 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
       textureFactoryRef.current = null;
       floorGeo.dispose();
       floorMat.dispose();
+      floorMatRef.current = null;
+      sceneRef.current = null;
       renderer.dispose();
       if (renderer.domElement.parentElement === container) {
         container.removeChild(renderer.domElement);
       }
     };
   }, [webglError]);
+
+  useEffect(() => {
+    if (sceneRef.current) {
+      sceneRef.current.background = new THREE.Color(
+        darkMode ? '#0f172a' : '#f1f5f9',
+      );
+    }
+    if (floorMatRef.current) {
+      floorMatRef.current.color.set(darkMode ? '#1e293b' : '#e2e8f0');
+    }
+  }, [darkMode]);
 
   useEffect(() => {
     const root = contentRootRef.current;
@@ -667,16 +691,18 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
 
   return (
     <div className="panel-card flex flex-col overflow-hidden">
-      <div className="panel-header flex-wrap">
+      <div className="panel-header flex-wrap gap-2">
         <div className="flex items-center gap-1.5">
-          <Box className="h-4 w-4 text-indigo-600" />
-          <span className="font-semibold text-slate-800">3D Pallet</span>
+          <Box className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+          <span className="font-semibold text-slate-800 dark:text-slate-100">
+            3D
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
           {!webglError && (
-            <div className="inline-flex items-center gap-0.5 border border-slate-200 bg-slate-50 p-0.5 rounded-lg">
-              <Camera className="mx-1 h-3.5 w-3.5 text-slate-500" />
+            <div className="inline-flex items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg">
+              <Camera className="mx-1 h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
               {(
                 [
                   ['front-right', 'FR'],
@@ -692,7 +718,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
                   className={`px-2 py-0.5 text-[11px] font-semibold rounded-md cursor-pointer ${
                     activePreset === key
                       ? 'bg-indigo-600 text-white'
-                      : 'text-slate-600 hover:bg-white'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
                   }`}
                 >
                   {label}
@@ -701,7 +727,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
               <button
                 type="button"
                 onClick={() => applyCameraPreset('front-right')}
-                className="p-1 text-slate-600 hover:bg-white rounded-md cursor-pointer"
+                className="p-1 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded-md cursor-pointer"
                 title={t('resetView')}
               >
                 <RotateCcw className="h-3 w-3" />
@@ -721,9 +747,9 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
       </div>
 
       {/* Layer Reveal Slider */}
-      <div className="flex items-center gap-2.5 border-b border-[#e2e8f0] bg-[#f8fafc] px-3 py-1.5 text-xs">
-        <span className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
-          {t('layerLabel')}:
+      <div className="flex items-center gap-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-1.5 text-xs">
+        <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+          {t('simpleLayer')}:
         </span>
         <input
           type="range"
@@ -732,18 +758,18 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
           value={Math.min(visibleLayers, maxLayers)}
           onChange={(e) => setVisibleLayers(Number(e.target.value))}
           disabled={pallet.layers.length <= 1}
-          aria-label={t('layerLabel')}
+          aria-label={t('simpleLayer')}
           className="h-1.5 flex-1 cursor-pointer accent-indigo-600 disabled:opacity-40"
         />
-        <span className="font-mono text-[11px] font-bold text-slate-800 whitespace-nowrap">
+        <span className="font-mono text-[11px] font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
           {Math.min(visibleLayers, maxLayers)}/{maxLayers}
         </span>
       </div>
 
       {/* 3D Canvas */}
       <div
-        className={`relative w-full bg-[#f1f5f9] select-none ${
-          compact ? 'h-[390px]' : 'h-[470px]'
+        className={`relative w-full bg-slate-100 dark:bg-slate-900 select-none ${
+          compact ? 'h-[380px]' : 'h-[460px]'
         }`}
       >
         {webglError ? (
@@ -759,7 +785,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
 
         {/* Compact Hover/Click Box Tooltip */}
         {activeBox && (
-          <div className="absolute right-2.5 top-2.5 z-10 w-60 border border-[#1d4ed8] bg-white/95 p-2.5 shadow-xs rounded-[3px]">
+          <div className="absolute right-2.5 top-2.5 z-10 w-60 border border-indigo-200 dark:border-indigo-700 bg-white/95 dark:bg-slate-800/95 p-2.5 shadow-sm rounded-xl">
             <div className="flex items-start justify-between gap-1.5">
               <div>
                 <div className="flex items-center gap-1.5">
@@ -767,43 +793,42 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
                     className="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-900/20"
                     style={{ backgroundColor: activeBox.color }}
                   />
-                  <span className="font-mono text-xs font-bold text-slate-900">
+                  <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
                     {activeBox.fgCode}
                   </span>
                 </div>
-                <p className="mt-0.5 text-[11px] text-slate-600 line-clamp-1">
+                <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300 line-clamp-1">
                   {activeBox.partName}
                 </p>
               </div>
               {activeBox.movedFromBinTime && (
-                <span className="inline-flex items-center gap-0.5 border border-amber-400 bg-amber-50 px-1 py-0.5 text-[10px] font-bold text-amber-800 rounded-[2px]">
+                <span className="inline-flex items-center gap-0.5 border border-amber-400 bg-amber-50 dark:bg-amber-950 px-1 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300 rounded-md">
                   <ArrowRightLeft className="h-2.5 w-2.5" />
                   {activeBox.movedFromBinTime}
                 </span>
               )}
             </div>
 
-            <div className="mt-1.5 grid grid-cols-2 gap-1 border-t border-slate-200 pt-1.5 text-[11px]">
+            <div className="mt-1.5 grid grid-cols-2 gap-1 border-t border-slate-200 dark:border-slate-700 pt-1.5 text-[11px]">
               <div>
                 <span className="text-slate-400">Box:</span>
-                <div className="font-mono font-semibold text-slate-800">
+                <div className="font-mono font-semibold text-slate-800 dark:text-slate-100">
                   {activeBox.boxNo} ({activeBox.boxType})
                 </div>
               </div>
               <div>
-                <span className="text-slate-400">Size / Rot:</span>
-                <div className="font-mono font-semibold text-slate-800">
-                  {activeBox.width.toFixed(2)}×{activeBox.length.toFixed(2)}×
-                  {activeBox.height.toFixed(2)} ({activeBox.rotated ? '90°' : '0°'})
+                <span className="text-slate-400">{t('supplier')}:</span>
+                <div className="font-semibold text-slate-800 dark:text-slate-100">
+                  {activeBox.supplier}
                 </div>
               </div>
-              <div className="col-span-2 flex items-center justify-between bg-slate-50 px-1.5 py-0.5 border border-slate-200 rounded-[2px]">
-                <span className="inline-flex items-center gap-1 text-slate-700">
-                  <Tag className="h-3 w-3 text-[#1d4ed8]" />
+              <div className="col-span-2 flex items-center justify-between bg-slate-50 dark:bg-slate-900/70 px-1.5 py-1 border border-slate-200 dark:border-slate-700 rounded-md">
+                <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200">
+                  <Tag className="h-3 w-3 text-indigo-600 dark:text-indigo-400" />
                   <strong>{LABEL_EDGE_SHORT[activeBox.labelEdge]}</strong>
                 </span>
                 {activeBox.noPalletStack && (
-                  <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700">
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400">
                     <Lock className="h-2.5 w-2.5" />
                     {t('noStackBadge')}
                   </span>
@@ -815,13 +840,13 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
       </div>
 
       {/* Compact Footer */}
-      <div className="flex items-center justify-between border-t border-[#d0d7de] bg-[#f8fafc] px-3 py-1.5 font-mono text-[11px] text-slate-600">
+      <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-1.5 font-mono text-[11px] text-slate-600 dark:text-slate-300">
         <span>
-          Net <strong>{pallet.usedHeight.toFixed(2)}m</strong> /{' '}
-          {netMax.toFixed(2)}m
+          {t('simpleHeight')}: <strong>{pallet.usedHeight.toFixed(2)}m</strong>{' '}
+          / {netMax.toFixed(2)}m
         </span>
         <span>
-          Total <strong>{pallet.totalHeightWithBase.toFixed(2)}m</strong> /{' '}
+          {pallet.totalHeightWithBase.toFixed(2)}m /{' '}
           {settings.palletMaxTotalHeight.toFixed(2)}m
         </span>
       </div>

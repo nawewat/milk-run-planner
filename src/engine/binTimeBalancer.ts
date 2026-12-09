@@ -8,6 +8,7 @@ import {
 } from '../types/milkrun';
 import { packBinTimeRound } from './loadBalancer';
 import {
+  getEffectivePackingSettings,
   getSingleOrderLayerCapacity,
   getSingleOrderPalletCapacity,
 } from './palletizer';
@@ -98,15 +99,23 @@ function getChunkCandidates(
   order: ResolvedOrderItem,
   settings: PalletSettings
 ): number[] {
+  const is4W = settings.vehicleType === '4w';
   const palletCap = Math.max(1, getSingleOrderPalletCapacity(order, settings));
   const layerCap = Math.max(1, getSingleOrderLayerCapacity(order, settings));
   const cands: number[] = [];
 
-  const fullPallet = Math.min(order.qtyBox, palletCap);
-  if (fullPallet > 0) cands.push(fullPallet);
+  if (!is4W) {
+    const fullPallet = Math.min(order.qtyBox, palletCap);
+    if (fullPallet > 0) cands.push(fullPallet);
+  }
 
   const oneLayer = Math.min(order.qtyBox, layerCap);
   if (oneLayer > 0 && !cands.includes(oneLayer)) cands.push(oneLayer);
+
+  if (is4W && oneLayer > 4) {
+    const halfLayer = Math.max(1, Math.floor(oneLayer / 2));
+    if (!cands.includes(halfLayer)) cands.push(halfLayer);
+  }
 
   if (order.qtyBox < palletCap && !cands.includes(order.qtyBox)) {
     cands.push(order.qtyBox);
@@ -115,14 +124,13 @@ function getChunkCandidates(
 }
 
 /**
- * Sequentially balance all Bin Time rounds (sorted chronologically):
- * - Target: 1 truck per Bin Time round (capacity = floorBays * palletTiers).
+ * Sequentially balance all Bin Time rounds (sorted chronologically) for both 6W and 4W trucks:
+ * - Target: 1 truck per Bin Time round.
  * - For each round i = 0 .. N-2:
  *   1) Overflow (trucksUsed > 1): spill excess orders forward into round i+1 until round i fits
- *      in 1 truck, preferring whichever pallet group (stackable vs topOnly) exceeds 1-truck balance.
- *   2) Under-full (trucksUsed <= 1 and totalPallets < capacity): pull orders backward from round i+1
- *      into round i to fill toward 100% WITHOUT exceeding 1 truck, prioritizing stackable (TP-Box)
- *      when lower slots are needed and topOnly (CB1/Color) when Tier 2 slots above TP-Box are open.
+ *      in 1 truck, preferring whichever group (stackable vs topOnly) exceeds 1-truck balance.
+ *   2) Under-full (6W: totalPallets < capacity; 4W: overallUtilizationPct < 92): pull orders
+ *      backward from round i+1 into round i WITHOUT exceeding 1 truck.
  * - Final round (N-1): packs remaining orders; if trucksUsed > 1, flags extraTruckRecommended = true.
  */
 export function balanceBinTimeRounds(
@@ -147,9 +155,11 @@ export function balanceBinTimeRounds(
   const pulledByRound: MovedOrderSummary[][] = binTimes.map(() => []);
   const spilledByRound: MovedOrderSummary[][] = binTimes.map(() => []);
 
-  const floorBays = Math.max(1, Math.floor(settings.floorBays));
-  const palletTiers = Math.max(1, Math.floor(settings.palletTiers));
-  const maxPerTruck = getMaxPalletsPerTruck(settings);
+  const is4W = settings.vehicleType === '4w';
+  const eff = getEffectivePackingSettings(settings);
+  const floorBays = Math.max(1, Math.floor(eff.floorBays));
+  const palletTiers = Math.max(1, Math.floor(eff.palletTiers));
+  const maxPerTruck = getMaxPalletsPerTruck(eff);
   let moveSeq = 1;
 
   const commitTransfer = (
@@ -201,9 +211,9 @@ export function balanceBinTimeRounds(
 
       const topCount = planI.pallets.filter((p) => p.noPalletStack).length;
       const stackCount = planI.pallets.length - topCount;
-      // For >= 2 tiers, > floorBays topOnly pallets physically cannot fit in 1 truck
-      const preferSpillTop =
-        palletTiers >= 2
+      const preferSpillTop = is4W
+        ? true
+        : palletTiers >= 2
           ? topCount > floorBays ||
             (topCount > stackCount && stackCount <= floorBays)
           : topCount > stackCount;
@@ -233,18 +243,23 @@ export function balanceBinTimeRounds(
 
           const reducedTrucks = sim.trucksUsed < planI.trucksUsed;
           const reducedPallets = sim.totalPallets < planI.totalPallets;
-          if (!reducedTrucks && !reducedPallets) continue;
+          const reduced4WHeight =
+            is4W &&
+            sim.trucksUsed <= planI.trucksUsed &&
+            sim.avgPalletHeightUtilizationPct <
+              planI.avgPalletHeightUtilizationPct - 0.1;
+
+          if (!reducedTrucks && !reducedPallets && !reduced4WHeight) continue;
 
           const matchesGroup = ord.noPalletStack === preferSpillTop;
           const groupBonus = matchesGroup ? 400 : 0;
           const fitsOneTruck = sim.trucksUsed <= 1;
-          // If it fits 1 truck, strongly prefer keeping round i closest to maxPerTruck (don't over-spill!)
-          // If still > 1 truck, prefer reducing totalPallets cleanly by 1 full pallet chunk
           const fitScore = fitsOneTruck
             ? 10000 + sim.totalPallets * 50 + sim.overallUtilizationPct
             : (planI.totalPallets - sim.totalPallets) * 80 -
-              sim.trucksUsed * 500;
-          const fullPalletBonus = qty === palletCap ? 30 : 0;
+              sim.trucksUsed * 500 +
+              (is4W ? sim.overallUtilizationPct : 0);
+          const fullPalletBonus = !is4W && qty === palletCap ? 30 : 0;
           const score = fitScore + groupBonus + fullPalletBonus;
 
           if (!bestSpill || score > bestSpill.score) {
@@ -259,12 +274,14 @@ export function balanceBinTimeRounds(
     }
 
     // Phase B: Pull orders backward (i+1 -> i) if round i fits in 1 truck with spare capacity
+    const isUnderFull = (p: BinTimeRoundPlan): boolean =>
+      is4W
+        ? p.trucksUsed <= 1 && p.overallUtilizationPct < 92
+        : p.trucksUsed <= 1 && p.totalPallets < maxPerTruck;
+
     for (
       let step = 0;
-      step < 80 &&
-      planI.trucksUsed <= 1 &&
-      planI.totalPallets < maxPerTruck &&
-      roundOrders[i + 1].length > 0;
+      step < 80 && isUnderFull(planI) && roundOrders[i + 1].length > 0;
       step++
     ) {
       const topCount = planI.pallets.filter((p) => p.noPalletStack).length;
@@ -313,18 +330,22 @@ export function balanceBinTimeRounds(
           if (!improvedPallets && !improvedUtil && !improvedHeight) continue;
 
           let priorityBonus = 0;
-          if (planI.availableLowerSlots > 0 && !ord.noPalletStack) {
-            // Sliding a TP-Box pallet underneath a solo topOnly pallet frees a full slot!
-            priorityBonus = 700;
-          } else if (needStackable && !ord.noPalletStack) {
-            priorityBonus = 500;
-          } else if (!needStackable && hasOpenTopSlots && ord.noPalletStack) {
-            priorityBonus = 500;
-          } else if (hasOpenTopSlots && ord.noPalletStack) {
-            priorityBonus = 300;
+          if (!is4W) {
+            if (planI.availableLowerSlots > 0 && !ord.noPalletStack) {
+              priorityBonus = 700;
+            } else if (needStackable && !ord.noPalletStack) {
+              priorityBonus = 500;
+            } else if (!needStackable && hasOpenTopSlots && ord.noPalletStack) {
+              priorityBonus = 500;
+            } else if (hasOpenTopSlots && ord.noPalletStack) {
+              priorityBonus = 300;
+            }
+          } else if (!ord.noPalletStack) {
+            // For 4W floor loading, pulling stackable base items first preserves headroom
+            priorityBonus = 150;
           }
 
-          const fullPalletBonus = qty === palletCap ? 40 : 0;
+          const fullPalletBonus = !is4W && qty === palletCap ? 40 : 0;
           const score =
             priorityBonus +
             fullPalletBonus +
@@ -334,7 +355,6 @@ export function balanceBinTimeRounds(
           if (!bestPull || score > bestPull.score) {
             bestPull = { itemIdx: idx, qty, plan: sim, score };
           }
-          // Largest valid chunk for this order succeeded cleanly without overflowing 1 truck
           break;
         }
       }
@@ -345,7 +365,6 @@ export function balanceBinTimeRounds(
     }
   }
 
-  // Materialize final BinTimeRoundPlans for all rounds (including final round N-1)
   return binTimes.map((bt, idx) =>
     packBinTimeRound(
       roundOrders[idx],

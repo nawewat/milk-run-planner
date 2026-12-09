@@ -8,13 +8,19 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  Truck,
   Upload,
   X,
 } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
 import type { BoxMasterRecord } from '../../types/boxMaster';
 import { resolveOrderRows, type FgMasterRecord } from '../../types/fgMaster';
-import type { MilkRunPlanResult, OrderRow } from '../../types/milkrun';
+import type {
+  MilkRunPlanResult,
+  OrderRow,
+  PalletSettings,
+  VehicleType,
+} from '../../types/milkrun';
 import {
   downloadOrderExcelTemplate,
   exportPlanToExcel,
@@ -25,8 +31,10 @@ export interface OrdersViewProps {
   orders: OrderRow[];
   fgMasters: FgMasterRecord[];
   boxMasters: BoxMasterRecord[];
+  settings: PalletSettings;
   plan: MilkRunPlanResult;
   lang: Lang;
+  onChangeVehicleType: (vehicleType: VehicleType) => void;
   onAddOrder: (order: Omit<OrderRow, 'id'>) => void;
   onUpdateOrder: (order: OrderRow) => void;
   onDeleteOrder: (id: string) => void;
@@ -65,8 +73,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   orders,
   fgMasters,
   boxMasters,
+  settings,
   plan,
   lang,
+  onChangeVehicleType,
   onAddOrder,
   onUpdateOrder,
   onDeleteOrder,
@@ -78,8 +88,10 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [uploadErrors, setUploadErrors] = useState<string[]>([]);
   const [roundFilter, setRoundFilter] = useState<string>('ALL');
+  const [supplierFilter, setSupplierFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<OrderFormState>(DEFAULT_ORDER_FORM);
@@ -106,21 +118,32 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     return Array.from(set).sort();
   }, [orders]);
 
+  const supplierList = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of resolvedOrders) {
+      if (r.supplier.trim()) set.add(r.supplier.trim());
+    }
+    return Array.from(set).sort();
+  }, [resolvedOrders]);
+
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
     return orders.filter((o) => {
+      const res = resolvedById.get(o.id);
       if (roundFilter !== 'ALL' && o.binTime.trim() !== roundFilter) {
         return false;
       }
+      if (supplierFilter !== 'ALL' && (res?.supplier ?? '') !== supplierFilter) {
+        return false;
+      }
       if (q) {
-        const res = resolvedById.get(o.id);
         const hay =
-          `${o.fgCode} ${o.partName} ${o.binTime} ${res?.boxNo ?? ''} ${res?.boxType ?? ''}`.toLowerCase();
+          `${o.fgCode} ${o.partName} ${o.binTime} ${res?.supplier ?? ''} ${res?.boxNo ?? ''} ${res?.boxType ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [orders, roundFilter, search, resolvedById]);
+  }, [orders, roundFilter, supplierFilter, search, resolvedById]);
 
   const handleFileUpload = async (file: File | undefined) => {
     if (!file) return;
@@ -128,6 +151,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     setUploadErrors(res.errors);
     if (res.orders.length > 0) {
       onImportOrders(res.orders, importMode);
+      setUploadModalOpen(false);
     }
   };
 
@@ -219,9 +243,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     <div className="space-y-4">
       {/* Unplaced Orders Alert */}
       {plan.unplacedOrders.length > 0 && (
-        <div className="panel-card border-rose-200 bg-rose-50/70 p-3.5 text-xs text-rose-900">
+        <div className="panel-card border-rose-200 bg-rose-50/70 p-3.5 text-xs text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
           <div className="flex items-center gap-1.5 font-bold">
-            <AlertTriangle className="h-4 w-4 text-rose-600" />
+            <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
             <span>
               {t('unplacedOrders')} ({plan.unplacedOrders.length})
             </span>
@@ -240,20 +264,21 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       {/* Main Orders NexERP Card */}
       <section className="panel-card overflow-hidden">
         {/* Card Toolbar Header */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4">
+        <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
           <div className="flex flex-wrap items-center gap-2">
+            {/* Search Input with pl-9 (zero icon overlap!) */}
             <div className="relative w-52">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t('search')}
-                className="input-compact pl-8"
+                className="input-compact pl-9"
               />
             </div>
 
-            <div className="w-36">
+            <div className="w-32">
               <select
                 value={roundFilter}
                 onChange={(e) => setRoundFilter(e.target.value)}
@@ -269,44 +294,58 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               </select>
             </div>
 
-            <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
-              {t('overrideHint')}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
             <div className="w-32">
               <select
-                value={importMode}
-                onChange={(e) =>
-                  setImportMode(e.target.value as 'replace' | 'append')
-                }
-                aria-label="Import Mode"
+                value={supplierFilter}
+                onChange={(e) => setSupplierFilter(e.target.value)}
+                aria-label="Filter by Supplier"
                 className="input-compact"
               >
-                <option value="replace">{t('replaceMode')}</option>
-                <option value="append">{t('appendMode')}</option>
+                <option value="ALL">{t('allSuppliers')}</option>
+                {supplierList.map((sup) => (
+                  <option key={sup} value={sup}>
+                    {sup}
+                  </option>
+                ))}
               </select>
             </div>
 
+            {/* 6W / 4W Quick Pill */}
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => onChangeVehicleType('6w')}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  settings.vehicleType === '6w'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                }`}
+              >
+                6W
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeVehicleType('4w')}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  settings.vehicleType === '4w'
+                    ? 'bg-indigo-600 text-white'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                }`}
+              >
+                4W
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => setUploadModalOpen(true)}
               className="btn-flat"
             >
-              <Upload className="h-3.5 w-3.5 text-indigo-600" />
+              <Upload className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>{t('uploadExcel')}</span>
             </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".xlsx,.xls,.csv"
-              onChange={(e) => {
-                void handleFileUpload(e.target.files?.[0]);
-                e.target.value = '';
-              }}
-              className="hidden"
-            />
 
             <button
               type="button"
@@ -322,7 +361,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               onClick={() => exportPlanToExcel(orders, plan)}
               className="btn-flat"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>{t('exportPlan')}</span>
             </button>
 
@@ -344,7 +383,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
         {/* Upload Errors */}
         {uploadErrors.length > 0 && (
-          <div className="border-b border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800">
+          <div className="border-b border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1 font-bold">
                 <AlertTriangle className="h-3.5 w-3.5" />
@@ -353,7 +392,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               <button
                 type="button"
                 onClick={() => setUploadErrors([])}
-                className="text-rose-600 hover:text-rose-900"
+                className="text-rose-600 hover:text-rose-900 dark:text-rose-400"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -368,13 +407,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
         {/* Order Table */}
         <div className="overflow-x-auto">
-          <table className="data-table min-w-[940px]">
+          <table className="data-table min-w-[1000px]">
             <thead>
               <tr>
                 <th>{t('colFgCode')}</th>
                 <th>{t('colPartName')}</th>
-                <th className="w-[96px] text-center">{t('colQtyBox')}</th>
-                <th className="w-[86px] text-center">{t('colBinTime')}</th>
+                <th>{t('supplier')}</th>
+                <th className="w-[92px] text-center">{t('colQtyBox')}</th>
+                <th className="w-[84px] text-center">{t('colBinTime')}</th>
                 <th className="col-override">{t('colBoxNo')}</th>
                 <th className="col-override">{t('colBoxType')}</th>
                 <th className="col-override text-right">{t('colWidth')}</th>
@@ -390,7 +430,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               {filteredOrders.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={11}
+                    colSpan={12}
                     className="py-10 text-center text-xs text-slate-400"
                   >
                     —
@@ -402,11 +442,16 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   const isOk = res?.lookupStatus === 'ok';
                   return (
                     <tr key={o.id}>
-                      <td className="font-mono font-bold text-slate-900">
+                      <td className="font-mono font-bold text-slate-900 dark:text-slate-100">
                         {o.fgCode}
                       </td>
-                      <td className="text-slate-700">
+                      <td className="text-slate-700 dark:text-slate-300">
                         {res?.partName ?? o.partName}
+                      </td>
+                      <td>
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {res?.supplier ?? '—'}
+                        </span>
                       </td>
                       <td className="text-center">
                         <div className="mx-auto w-16">
@@ -426,19 +471,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           />
                         </div>
                       </td>
-                      <td className="text-center font-mono font-semibold text-slate-700">
+                      <td className="text-center font-mono font-semibold text-slate-700 dark:text-slate-300">
                         {o.binTime}
                       </td>
                       <td
                         className={`col-override font-mono ${
-                          o.boxNoOverride ? 'font-bold text-amber-900' : ''
+                          o.boxNoOverride ? 'font-bold' : ''
                         }`}
                       >
                         {res?.boxNo ?? '—'}
                       </td>
                       <td
                         className={`col-override font-mono ${
-                          o.boxTypeOverride ? 'font-bold text-amber-900' : ''
+                          o.boxTypeOverride ? 'font-bold' : ''
                         }`}
                       >
                         <span className="inline-flex items-center gap-1.5">
@@ -453,40 +498,34 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       </td>
                       <td
                         className={`col-override text-right font-mono ${
-                          o.widthOverride !== undefined
-                            ? 'font-bold text-amber-900'
-                            : ''
+                          o.widthOverride !== undefined ? 'font-bold' : ''
                         }`}
                       >
                         {res && res.width > 0 ? res.width.toFixed(2) : '—'}
                       </td>
                       <td
                         className={`col-override text-right font-mono ${
-                          o.lengthOverride !== undefined
-                            ? 'font-bold text-amber-900'
-                            : ''
+                          o.lengthOverride !== undefined ? 'font-bold' : ''
                         }`}
                       >
                         {res && res.length > 0 ? res.length.toFixed(2) : '—'}
                       </td>
                       <td
                         className={`col-override text-right font-mono ${
-                          o.heightOverride !== undefined
-                            ? 'font-bold text-amber-900'
-                            : ''
+                          o.heightOverride !== undefined ? 'font-bold' : ''
                         }`}
                       >
                         {res && res.height > 0 ? res.height.toFixed(2) : '—'}
                       </td>
                       <td className="text-center">
                         {isOk ? (
-                          <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
+                          <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800">
                             {t('statusOk')}
                           </span>
                         ) : (
                           <span
                             title={res?.lookupError}
-                            className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200"
+                            className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800"
                           >
                             {res?.lookupStatus === 'missing_fg'
                               ? t('statusMissingFg')
@@ -502,12 +541,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                             className="btn-flat px-2 py-1"
                             title={t('edit')}
                           >
-                            <Pencil className="h-3 w-3 text-indigo-600" />
+                            <Pencil className="h-3 w-3 text-indigo-600 dark:text-indigo-400" />
                           </button>
                           <button
                             type="button"
                             onClick={() => onDeleteOrder(o.id)}
-                            className="btn-flat px-2 py-1 text-rose-600"
+                            className="btn-flat px-2 py-1 text-rose-600 dark:text-rose-400"
                             title={t('delete')}
                           >
                             <Trash2 className="h-3 w-3" />
@@ -523,10 +562,119 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         </div>
       </section>
 
+      {/* Upload Excel/CSV Modal with 6W/4W Vehicle Selector */}
+      {uploadModalOpen && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setUploadModalOpen(false)}
+        >
+          <div
+            className="panel-card w-full max-w-md overflow-hidden shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="panel-header">
+              <span>{t('uploadExcel')}</span>
+              <button
+                type="button"
+                onClick={() => setUploadModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-4 text-xs">
+              <div>
+                <div className="mb-2 font-semibold text-slate-700 dark:text-slate-300">
+                  {t('chooseVehicleBeforeUpload')}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onChangeVehicleType('6w')}
+                    className={`flex items-center gap-2 rounded-xl border p-3 text-left transition-all ${
+                      settings.vehicleType === '6w'
+                        ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600 dark:bg-indigo-950/50'
+                        : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Truck className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {t('vehicle6W')}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeVehicleType('4w')}
+                    className={`flex items-center gap-2 rounded-xl border p-3 text-left transition-all ${
+                      settings.vehicleType === '4w'
+                        ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600 dark:bg-indigo-950/50'
+                        : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <Truck className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {t('vehicle4W')}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
+                  Mode
+                </label>
+                <select
+                  value={importMode}
+                  onChange={(e) =>
+                    setImportMode(e.target.value as 'replace' | 'append')
+                  }
+                  className="input-compact"
+                >
+                  <option value="replace">{t('replaceMode')}</option>
+                  <option value="append">{t('appendMode')}</option>
+                </select>
+              </div>
+
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setUploadModalOpen(false)}
+                  className="btn-flat"
+                >
+                  {t('cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="btn-primary"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>{t('uploadExcel')}</span>
+                </button>
+              </div>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                onChange={(e) => {
+                  void handleFileUpload(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+                className="hidden"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Add / Edit Order Modal */}
       {modalOpen && (
         <div
-          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]"
           role="dialog"
           aria-modal="true"
           onClick={() => setModalOpen(false)}
@@ -542,7 +690,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -554,7 +702,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colFgCode')} *
                   </label>
                   <input
@@ -571,14 +719,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       <option
                         key={f.id}
                         value={f.fgCode}
-                        label={`${f.partName} (${f.boxNo})`}
+                        label={`${f.partName} (${f.supplier} • ${f.boxNo})`}
                       />
                     ))}
                   </datalist>
                 </div>
 
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colPartName')}
                   </label>
                   <input
@@ -594,7 +742,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colQtyBox')} *
                   </label>
                   <input
@@ -611,7 +759,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="mb-1 block font-semibold text-slate-700">
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colBinTime')} *
                   </label>
                   <input
@@ -634,13 +782,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               </div>
 
               {/* Optional Yellow Overrides */}
-              <div className="space-y-2.5 rounded-lg border border-amber-200 bg-amber-50/70 p-3">
-                <div className="text-[11px] font-semibold text-amber-900">
+              <div className="space-y-2.5 rounded-lg border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-800/70 dark:bg-amber-950/30">
+                <div className="text-[11px] font-semibold text-amber-900 dark:text-amber-300">
                   {t('overrideHint')}
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                       {t('colBoxNo')}
                     </label>
                     <select
@@ -662,7 +810,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                       {t('colBoxType')}
                     </label>
                     <input
@@ -681,7 +829,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 </div>
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                       {t('colWidth')}
                     </label>
                     <input
@@ -701,7 +849,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                       {t('colLength')}
                     </label>
                     <input
@@ -721,7 +869,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-slate-700">
+                    <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                       {t('colHeight')}
                     </label>
                     <input
@@ -744,12 +892,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               </div>
 
               {formError && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 font-semibold text-rose-700">
+                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 font-semibold text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
                   {formError}
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}

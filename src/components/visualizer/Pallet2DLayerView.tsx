@@ -16,7 +16,7 @@ import type {
 } from '../../types/milkrun';
 import {
   getContrastTextColor,
-  getEffectiveBaseHeight,
+  getEffectiveSettingsForPlan,
 } from './textureFactory';
 
 export interface Pallet2DLayerViewProps {
@@ -27,6 +27,7 @@ export interface Pallet2DLayerViewProps {
   selectedBoxId?: string | null;
   onSelectBox?: (box: PlacedBox | null) => void;
   lang: Lang;
+  darkMode?: boolean;
 }
 
 const PIXELS_PER_METER = 340;
@@ -78,13 +79,17 @@ function buildTicks(maxMeters: number): number[] {
 
 export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
   pallet,
-  settings,
+  settings: rawSettings,
   activeLayerIndex,
   onLayerChange,
   selectedBoxId = null,
   onSelectBox,
   lang,
 }) => {
+  const settings = useMemo(
+    () => getEffectiveSettingsForPlan(pallet, rawSettings),
+    [pallet, rawSettings],
+  );
   const t = useMemo(() => createT(lang), [lang]);
   const [internalTab, setInternalTab] = useState<number | 'all'>(0);
   const currentTab =
@@ -118,7 +123,6 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
   const drawH = Math.round(pL * PIXELS_PER_METER);
   const svgW = drawW + PAD_X * 2;
   const svgH = drawH + PAD_Y * 2;
-  const baseH = getEffectiveBaseHeight(settings);
 
   const selectedLayer: PalletLayer | null =
     typeof currentTab === 'number'
@@ -137,25 +141,25 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
 
     return (
       <div className="flex flex-col items-center p-3">
-        <div className="mb-2.5 flex w-full flex-wrap items-center justify-between gap-2 border border-[#d0d7de] bg-[#f8fafc] px-2.5 py-1.5 text-xs rounded-[3px]">
-          <div className="flex items-center gap-1.5 font-bold text-slate-900">
+        <div className="mb-2.5 flex w-full flex-wrap items-center justify-between gap-2 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-1.5 text-xs rounded-lg">
+          <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-slate-100">
             <span>
-              L{layer.layerIndex + 1}: {layer.boxType}
+              {t('simpleLayer')} {layer.layerIndex + 1} • {layer.boxType}
             </span>
             {hasNoStack && (
-              <span className="inline-flex items-center gap-0.5 border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 rounded-[2px]">
+              <span className="inline-flex items-center gap-0.5 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300 rounded-md">
                 <Lock className="h-2.5 w-2.5" />
                 {t('noStackBadge')}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2 font-mono text-[11px] text-slate-600">
+          <div className="flex items-center gap-2 font-mono text-[11px] text-slate-600 dark:text-slate-300">
             <span>
-              Z {layer.zStart.toFixed(2)}–{(layer.zStart + layer.height).toFixed(2)}m
-              (Floor {(baseH + layer.zStart + layer.height).toFixed(2)}m)
+              {t('simpleHeight')} {layer.height.toFixed(2)}m
             </span>
-            <span className="border border-slate-300 bg-white px-1.5 py-0.5 font-bold text-slate-800 rounded-[2px]">
-              {layer.boxes.length} • {layer.areaUtilizationPct.toFixed(0)}%
+            <span className="border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-0.5 font-bold text-slate-800 dark:text-slate-100 rounded-md">
+              {layer.boxes.length} {t('simpleBoxes')} •{' '}
+              {layer.areaUtilizationPct.toFixed(0)}%
             </span>
           </div>
         </div>
@@ -513,13 +517,13 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
                 key={layer.layerIndex}
                 type="button"
                 onClick={() => setTab(layer.layerIndex)}
-                className="flex flex-col border border-[#d0d7de] bg-white p-2.5 text-left hover:border-[#1d4ed8] hover:bg-slate-50 rounded-[3px] cursor-pointer"
+                className="flex flex-col border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-left hover:border-indigo-500 rounded-xl cursor-pointer"
               >
                 <div className="mb-1.5 flex items-center justify-between gap-1 text-xs">
-                  <span className="font-mono font-bold text-slate-900">
-                    L{layer.layerIndex + 1}
+                  <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                    {t('simpleLayer')} {layer.layerIndex + 1}
                   </span>
-                  <span className="border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 rounded-[2px]">
+                  <span className="border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300 rounded-md">
                     {layer.boxType}
                   </span>
                 </div>
@@ -604,15 +608,15 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
     <div className="panel-card flex flex-col overflow-hidden">
       <div className="panel-header">
         <div className="flex items-center gap-1.5">
-          <LayoutGrid className="h-4 w-4 text-indigo-600" />
-          <span className="font-semibold text-slate-800">
-            2D Blueprint ({pW.toFixed(2)} × {pL.toFixed(2)}m)
+          <LayoutGrid className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+          <span className="font-semibold text-slate-800 dark:text-slate-100">
+            2D ({pW.toFixed(2)} × {pL.toFixed(2)}m)
           </span>
         </div>
       </div>
 
       {/* Layer Switcher Tabs */}
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-1.5">
+      <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-2.5 py-1.5">
         {pallet.layers.map((layer) => {
           const isActive = currentTab === layer.layerIndex;
           return (
@@ -623,11 +627,13 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
               className={`flex items-center gap-1 whitespace-nowrap border px-2.5 py-1 text-[11px] font-bold rounded-lg cursor-pointer transition-colors ${
                 isActive
                   ? 'border-indigo-600 bg-indigo-600 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
               <Layers className="h-3 w-3" />
-              <span>L{layer.layerIndex + 1}</span>
+              <span>
+                {t('simpleLayer')} {layer.layerIndex + 1}
+              </span>
             </button>
           );
         })}

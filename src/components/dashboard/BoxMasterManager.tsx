@@ -24,6 +24,7 @@ import { Box3DPreview } from '../visualizer';
 export interface BoxMasterManagerProps {
   boxMasters: BoxMasterRecord[];
   lang: Lang;
+  darkMode: boolean;
   onAddBox: (record: Omit<BoxMasterRecord, 'id'>) => void;
   onUpdateBox: (record: BoxMasterRecord) => void;
   onDeleteBox: (id: string) => void;
@@ -43,7 +44,7 @@ const COLOR_SWATCHES = [
   '#2563eb',
   '#16a34a',
   '#dc2626',
-  '#0891b2',
+  '#1a1b1f',
 ];
 
 interface BoxFormState {
@@ -54,6 +55,8 @@ interface BoxFormState {
   length: string;
   height: string;
   color: string;
+  rimColor: string;
+  baseColor: string;
   noPalletStack: boolean;
   boxStackable: boolean;
 }
@@ -66,6 +69,8 @@ const DEFAULT_BOX_FORM: BoxFormState = {
   length: '0.40',
   height: '0.25',
   color: '#3f434a',
+  rimColor: '#2b2e33',
+  baseColor: '#1a1b1f',
   noPalletStack: false,
   boxStackable: true,
 };
@@ -73,6 +78,7 @@ const DEFAULT_BOX_FORM: BoxFormState = {
 export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
   boxMasters,
   lang,
+  darkMode,
   onAddBox,
   onUpdateBox,
   onDeleteBox,
@@ -142,6 +148,8 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
       length: b.length.toFixed(2),
       height: b.height.toFixed(2),
       color: b.color,
+      rimColor: b.rimColor ?? '#f2d01e',
+      baseColor: b.baseColor ?? '#1a1b1f',
       noPalletStack: b.noPalletStack,
       boxStackable: b.boxStackable,
     });
@@ -187,6 +195,8 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
       length: Math.round(length * 1000) / 1000,
       height: Math.round(height * 1000) / 1000,
       color: form.color || '#3f434a',
+      rimColor: form.rimColor || undefined,
+      baseColor: form.baseColor || undefined,
       noPalletStack: form.noPalletStack,
       boxStackable: form.boxStackable,
     };
@@ -210,22 +220,22 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
   };
 
   return (
-    <section className="space-y-3">
+    <section className="space-y-4">
       {/* Toolbar */}
       <div className="panel-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="text-xs font-bold text-slate-900">
+            <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
               {t('boxMasterTitle')} ({boxMasters.length})
             </span>
             <div className="relative w-52">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t('search')}
-                className="input-compact pl-8"
+                className="input-compact pl-9"
               />
             </div>
           </div>
@@ -250,7 +260,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
               onClick={() => fileInputRef.current?.click()}
               className="btn-flat"
             >
-              <Upload className="h-3.5 w-3.5 text-indigo-600" />
+              <Upload className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>{t('uploadExcel')}</span>
             </button>
             <input
@@ -278,7 +288,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
               onClick={() => exportBoxMastersToExcel(boxMasters)}
               className="btn-flat"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>{t('exportExcel')}</span>
             </button>
 
@@ -295,7 +305,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
         </div>
 
         {uploadErrors.length > 0 && (
-          <div className="mt-2 rounded-[3px] border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-800">
+          <div className="mt-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1 font-bold">
                 <AlertTriangle className="h-3.5 w-3.5" />
@@ -304,7 +314,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setUploadErrors([])}
-                className="text-rose-600 hover:text-rose-900"
+                className="text-rose-600 hover:text-rose-900 dark:text-rose-400"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -319,10 +329,10 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
       </div>
 
       {/* 2-Column Layout: Table Left + Live 3D Box Preview Right */}
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <div className="panel-card overflow-hidden xl:col-span-8">
           <div className="overflow-x-auto">
-            <table className="data-table min-w-[680px]">
+            <table className="data-table min-w-[700px]">
               <thead>
                 <tr>
                   <th>{t('colBoxNo')}</th>
@@ -339,7 +349,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                   <tr>
                     <td
                       colSpan={7}
-                      className="py-8 text-center text-xs text-slate-400"
+                      className="py-10 text-center text-xs text-slate-400"
                     >
                       —
                     </td>
@@ -352,31 +362,49 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                         key={b.id}
                         onClick={() => setSelectedId(b.id)}
                         className={`cursor-pointer ${
-                          isSelected ? 'bg-indigo-50/70 font-semibold' : ''
+                          isSelected
+                            ? 'bg-indigo-50/60 font-semibold dark:bg-indigo-950/30'
+                            : ''
                         }`}
                       >
-                        <td className="font-mono font-bold text-slate-900">
+                        <td className="font-mono font-bold text-slate-900 dark:text-slate-100">
                           {b.boxNo}
                         </td>
                         <td>
-                          <span className="rounded-[2px] border border-slate-300 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800">
+                          <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                             {b.boxType}
                           </span>
                         </td>
-                        <td className="font-mono text-slate-800">
+                        <td className="font-mono text-slate-800 dark:text-slate-300">
                           {b.width.toFixed(2)}×{b.length.toFixed(2)}×
                           {b.height.toFixed(2)}
                         </td>
                         <td className="text-center">
-                          <span
-                            className="inline-block h-4 w-6 rounded-[2px] border border-black/20"
-                            style={{ backgroundColor: b.color }}
-                            title={b.color}
-                          />
+                          <div className="inline-flex items-center gap-1">
+                            <span
+                              className="inline-block h-4 w-4 rounded-xs border border-black/20"
+                              style={{ backgroundColor: b.color }}
+                              title={`${t('bodyColor')}: ${b.color}`}
+                            />
+                            {b.rimColor && (
+                              <span
+                                className="inline-block h-4 w-2.5 rounded-xs border border-black/20"
+                                style={{ backgroundColor: b.rimColor }}
+                                title={`${t('rimColor')}: ${b.rimColor}`}
+                              />
+                            )}
+                            {b.baseColor && (
+                              <span
+                                className="inline-block h-4 w-2.5 rounded-xs border border-black/20"
+                                style={{ backgroundColor: b.baseColor }}
+                                title={`${t('baseColor')}: ${b.baseColor}`}
+                              />
+                            )}
+                          </div>
                         </td>
                         <td className="text-center">
                           {b.noPalletStack ? (
-                            <span className="inline-flex items-center justify-center rounded-[2px] bg-amber-100 px-1.5 py-0.5 text-amber-800">
+                            <span className="inline-flex items-center justify-center rounded-md bg-amber-100 px-1.5 py-0.5 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
                               <Check className="h-3.5 w-3.5" />
                             </span>
                           ) : (
@@ -385,7 +413,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                         </td>
                         <td className="text-center">
                           {b.boxStackable ? (
-                            <span className="inline-flex items-center justify-center rounded-[2px] bg-emerald-100 px-1.5 py-0.5 text-emerald-800">
+                            <span className="inline-flex items-center justify-center rounded-md bg-emerald-100 px-1.5 py-0.5 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
                               <Check className="h-3.5 w-3.5" />
                             </span>
                           ) : (
@@ -400,15 +428,15 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                             <button
                               type="button"
                               onClick={() => openEdit(b)}
-                              className="btn-flat px-1.5 py-0.5"
+                              className="btn-flat px-2 py-1"
                               title={t('edit')}
                             >
-                              <Pencil className="h-3 w-3 text-indigo-600" />
+                              <Pencil className="h-3 w-3 text-indigo-600 dark:text-indigo-400" />
                             </button>
                             <button
                               type="button"
                               onClick={() => onDeleteBox(b.id)}
-                              className="btn-flat px-1.5 py-0.5 text-rose-600"
+                              className="btn-flat px-2 py-1 text-rose-600 dark:text-rose-400"
                               title={t('delete')}
                             >
                               <Trash2 className="h-3 w-3" />
@@ -429,22 +457,25 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
           <div className="panel-header">
             <span>3D Preview</span>
             {selectedBox && (
-              <span className="font-mono text-xs text-indigo-600">
+              <span className="font-mono text-xs text-indigo-600 dark:text-indigo-400">
                 {selectedBox.boxNo} ({selectedBox.width.toFixed(2)}×
                 {selectedBox.length.toFixed(2)}×{selectedBox.height.toFixed(2)}m)
               </span>
             )}
           </div>
-          <div className="p-2.5">
+          <div className="p-3">
             {selectedBox ? (
               <Box3DPreview
                 color={selectedBox.color}
+                rimColor={selectedBox.rimColor}
+                baseColor={selectedBox.baseColor}
                 boxNo={selectedBox.boxNo}
                 boxType={selectedBox.boxType}
                 width={selectedBox.width}
                 length={selectedBox.length}
                 height={selectedBox.height}
                 noPalletStack={selectedBox.noPalletStack}
+                darkMode={darkMode}
                 heightClassName="h-[320px]"
               />
             ) : (
@@ -454,33 +485,35 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
         </div>
       </div>
 
-      {/* Add / Edit Box Modal */}
+      {/* Add / Edit Box Modal with 3-Color Pickers */}
       {modalOpen && (
         <div
-          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-3"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]"
           role="dialog"
           aria-modal="true"
           onClick={() => setModalOpen(false)}
         >
           <div
-            className="panel-card w-full max-w-md overflow-hidden shadow-lg"
+            className="panel-card w-full max-w-md overflow-hidden shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="panel-header">
-              <span>{form.id ? t('edit') : t('addRow')} — Box Master</span>
+              <span>
+                {form.id ? t('edit') : t('addRow')} — {t('boxMasterTitle')}
+              </span>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="text-slate-500 hover:text-slate-900"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-3 p-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-2.5">
+            <form onSubmit={handleSubmit} className="space-y-3.5 p-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-slate-700">
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colBoxNo')} *
                   </label>
                   <input
@@ -491,11 +524,11 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                       setForm((prev) => ({ ...prev, boxNo: e.target.value }))
                     }
                     placeholder="TP-04 / CUSTOM-01"
-                    className="input-compact w-full font-mono font-bold"
+                    className="input-compact font-mono font-bold"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-slate-700">
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colBoxType')} *
                   </label>
                   <input
@@ -507,7 +540,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                       setForm((prev) => ({ ...prev, boxType: e.target.value }))
                     }
                     placeholder="TP-Box / CB1 / Custom"
-                    className="input-compact w-full"
+                    className="input-compact"
                   />
                   <datalist id="box-type-suggestions">
                     {boxTypeSuggestions.map((bt) => (
@@ -517,9 +550,9 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-2.5">
                 <div>
-                  <label className="mb-1 block font-bold text-slate-700">
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colWidth')}
                   </label>
                   <input
@@ -532,11 +565,11 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, width: e.target.value }))
                     }
-                    className="input-compact w-full font-mono font-bold"
+                    className="input-compact font-mono font-bold"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-slate-700">
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colLength')}
                   </label>
                   <input
@@ -549,11 +582,11 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, length: e.target.value }))
                     }
-                    className="input-compact w-full font-mono font-bold"
+                    className="input-compact font-mono font-bold"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-slate-700">
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colHeight')}
                   </label>
                   <input
@@ -566,48 +599,98 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, height: e.target.value }))
                     }
-                    className="input-compact w-full font-mono font-bold"
+                    className="input-compact font-mono font-bold"
                   />
                 </div>
               </div>
 
-              {/* Color Picker */}
-              <div>
-                <label className="mb-1 block font-bold text-slate-700">
-                  {t('colColor')}
-                </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="color"
-                    value={form.color}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, color: e.target.value }))
-                    }
-                    className="h-7 w-9 cursor-pointer rounded-[3px] border border-slate-300"
-                  />
-                  <span className="font-mono text-[11px] uppercase text-slate-600">
-                    {form.color}
-                  </span>
-                  <div className="flex flex-wrap gap-1">
-                    {COLOR_SWATCHES.map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        onClick={() =>
-                          setForm((prev) => ({ ...prev, color: hex }))
+              {/* 3-Color Customization: Body, Rim, Base */}
+              <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      {t('bodyColor')}
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        value={form.color}
+                        onChange={(e) =>
+                          setForm((prev) => ({ ...prev, color: e.target.value }))
                         }
-                        className="h-5 w-5 rounded-[2px] border border-black/20"
-                        style={{ backgroundColor: hex }}
-                        aria-label={hex}
+                        className="h-7 w-8 cursor-pointer rounded border border-slate-300 dark:border-slate-600"
                       />
-                    ))}
+                      <span className="font-mono text-[10px] uppercase text-slate-500 dark:text-slate-400">
+                        {form.color}
+                      </span>
+                    </div>
                   </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      {t('rimColor')}
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        value={form.rimColor}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            rimColor: e.target.value,
+                          }))
+                        }
+                        className="h-7 w-8 cursor-pointer rounded border border-slate-300 dark:border-slate-600"
+                      />
+                      <span className="font-mono text-[10px] uppercase text-slate-500 dark:text-slate-400">
+                        {form.rimColor}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      {t('baseColor')}
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="color"
+                        value={form.baseColor}
+                        onChange={(e) =>
+                          setForm((prev) => ({
+                            ...prev,
+                            baseColor: e.target.value,
+                          }))
+                        }
+                        className="h-7 w-8 cursor-pointer rounded border border-slate-300 dark:border-slate-600"
+                      />
+                      <span className="font-mono text-[10px] uppercase text-slate-500 dark:text-slate-400">
+                        {form.baseColor}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Body Swatches */}
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {COLOR_SWATCHES.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({ ...prev, color: hex }))
+                      }
+                      className="h-5 w-5 rounded-xs border border-black/20"
+                      style={{ backgroundColor: hex }}
+                      aria-label={hex}
+                    />
+                  ))}
                 </div>
               </div>
 
               {/* Stacking Rules Checkboxes */}
-              <div className="space-y-1.5 rounded-[3px] border border-slate-200 bg-slate-50 p-2.5">
-                <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-800">
+              <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/50">
+                <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-800 dark:text-slate-200">
                   <input
                     type="checkbox"
                     checked={form.noPalletStack}
@@ -622,7 +705,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                   <span>{t('colNoPalletStack')} (No Pallet Stack)</span>
                 </label>
 
-                <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-800">
+                <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-800 dark:text-slate-200">
                   <input
                     type="checkbox"
                     checked={form.boxStackable}
@@ -639,12 +722,12 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
               </div>
 
               {formError && (
-                <div className="rounded-[3px] border border-rose-300 bg-rose-50 px-2.5 py-1.5 font-bold text-rose-700">
+                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 font-semibold text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
                   {formError}
                 </div>
               )}
 
-              <div className="flex justify-end gap-1.5 border-t border-slate-200 pt-2.5">
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}

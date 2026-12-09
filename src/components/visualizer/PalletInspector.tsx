@@ -18,10 +18,9 @@ import type {
   PalletSettings,
   PlacedBox,
 } from '../../types/milkrun';
-import { getNetStackableHeight } from '../../types/milkrun';
 import { Pallet2DLayerView } from './Pallet2DLayerView';
 import { Pallet3DView } from './Pallet3DView';
-import { getEffectiveBaseHeight } from './textureFactory';
+import { getEffectiveSettingsForPlan } from './textureFactory';
 
 export interface PalletInspectorProps {
   pallet: PalletPlan | null;
@@ -29,6 +28,7 @@ export interface PalletInspectorProps {
   settings: PalletSettings;
   onSelectPallet: (palletNumber: number) => void;
   lang: Lang;
+  darkMode?: boolean;
 }
 
 type InspectorViewMode = 'split' | '3d' | '2d';
@@ -36,11 +36,16 @@ type InspectorViewMode = 'split' | '3d' | '2d';
 export const PalletInspector: React.FC<PalletInspectorProps> = ({
   pallet,
   allPallets,
-  settings,
+  settings: rawSettings,
   onSelectPallet,
   lang,
+  darkMode = false,
 }) => {
   const t = useMemo(() => createT(lang), [lang]);
+  const settings = useMemo(
+    () => getEffectiveSettingsForPlan(pallet, rawSettings),
+    [pallet, rawSettings],
+  );
   const [viewMode, setViewMode] = useState<InspectorViewMode>('split');
   const [activeLayerTab, setActiveLayerTab] = useState<number | 'all'>(0);
   const [syncLayerHighlight, setSyncLayerHighlight] = useState<boolean>(false);
@@ -65,10 +70,10 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
 
   if (!pallet) {
     return (
-      <section className="panel-card p-6 text-center text-slate-500">
-        <Package className="mx-auto mb-1.5 h-6 w-6 text-slate-300" />
-        <p className="text-xs font-semibold text-slate-600">
-          {t('selectPalletHint')}
+      <section className="panel-card p-6 text-center text-slate-500 dark:text-slate-400">
+        <Package className="mx-auto mb-1.5 h-6 w-6 text-slate-300 dark:text-slate-600" />
+        <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+          {t('clickPalletHint')}
         </p>
       </section>
     );
@@ -82,22 +87,20 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
       : null;
 
   const layersTopToBottom = [...pallet.layers].reverse();
-  const baseH = getEffectiveBaseHeight(settings);
-  const netMax = getNetStackableHeight(settings);
 
   return (
     <section className="panel-card overflow-hidden">
-      {/* Header Bar */}
-      <div className="panel-header flex-wrap">
+      {/* Simple Clean Header Bar */}
+      <div className="panel-header flex-wrap gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-0.5 border border-slate-300 bg-white p-0.5 rounded-[3px]">
+          <div className="inline-flex items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 rounded-lg">
             <button
               type="button"
               disabled={!hasPrev}
               onClick={() =>
                 hasPrev && onSelectPallet(allPallets[currentIdx - 1].palletNumber)
               }
-              className="p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer rounded-[2px]"
+              className="p-1 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-35 cursor-pointer rounded-md"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
@@ -106,12 +109,17 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
               aria-label={t('palletInspector')}
               value={pallet.palletNumber}
               onChange={(e) => onSelectPallet(Number(e.target.value))}
-              className="bg-white px-2 py-0.5 font-mono text-xs font-bold text-slate-900 focus:outline-none cursor-pointer"
+              className="bg-transparent px-2 py-0.5 font-mono text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none cursor-pointer"
             >
               {allPallets.map((p) => (
-                <option key={p.palletNumber} value={p.palletNumber}>
-                  P#{p.palletNumber} (T{p.truckNumber} • B#{p.bayNumber} • Tier{' '}
-                  {p.tier})
+                <option
+                  key={p.palletNumber}
+                  value={p.palletNumber}
+                  className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+                >
+                  {p.isFloorZone
+                    ? `Truck #${p.truckNumber} (${t('floorZone')})`
+                    : `P#${p.palletNumber} • ${t('bayLabel')} #${p.bayNumber} • ${t('tierLabel')} ${p.tier}`}
                 </option>
               ))}
             </select>
@@ -122,35 +130,37 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
               onClick={() =>
                 hasNext && onSelectPallet(allPallets[currentIdx + 1].palletNumber)
               }
-              className="p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-35 cursor-pointer rounded-[2px]"
+              className="p-1 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-35 cursor-pointer rounded-md"
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
           </div>
 
           <span className="bg-indigo-600 px-2.5 py-0.5 font-mono text-[11px] font-bold text-white rounded-md">
-            {t('bayLabel')} #{pallet.bayNumber} • {t('tierLabel')} {pallet.tier}
+            {pallet.isFloorZone
+              ? t('floorZone')
+              : `${t('bayLabel')} #${pallet.bayNumber} • ${t('tierLabel')} ${pallet.tier}`}
           </span>
 
-          <span className="border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-800 rounded-[3px]">
+          <span className="border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-0.5 text-[11px] font-bold text-slate-800 dark:text-slate-100 rounded-md">
             {pallet.primaryBoxType}
           </span>
 
           {pallet.isMixedRemainder && (
-            <span className="border border-blue-300 bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-blue-800 rounded-[3px]">
+            <span className="border border-indigo-200 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950 px-2 py-0.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 rounded-md">
               {t('mixedRemainder')}
             </span>
           )}
 
-          {pallet.noPalletStack && (
-            <span className="inline-flex items-center gap-1 border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 rounded-[3px]">
+          {pallet.noPalletStack && !pallet.isFloorZone && (
+            <span className="inline-flex items-center gap-1 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:text-amber-300 rounded-md">
               <Lock className="h-3 w-3" />
               {t('noStackBadge')}
             </span>
           )}
 
           {pallet.hasMovedItems && (
-            <span className="inline-flex items-center gap-1 border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 rounded-[3px]">
+            <span className="inline-flex items-center gap-1 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:text-amber-300 rounded-md">
               <ArrowRightLeft className="h-3 w-3" />
               {t('movedBadge')}
             </span>
@@ -158,14 +168,14 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
         </div>
 
         {/* View Mode Toggles */}
-        <div className="inline-flex items-center gap-0.5 border border-slate-200 bg-slate-50 p-0.5 rounded-lg">
+        <div className="inline-flex items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg">
           <button
             type="button"
             onClick={() => setViewMode('split')}
             className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors ${
               viewMode === 'split'
                 ? 'bg-indigo-600 text-white'
-                : 'text-slate-600 hover:bg-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
             }`}
           >
             <Columns2 className="h-3.5 w-3.5" />
@@ -177,7 +187,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
             className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors ${
               viewMode === '3d'
                 ? 'bg-indigo-600 text-white'
-                : 'text-slate-600 hover:bg-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
             }`}
           >
             <Box className="h-3.5 w-3.5" />
@@ -189,7 +199,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
             className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors ${
               viewMode === '2d'
                 ? 'bg-indigo-600 text-white'
-                : 'text-slate-600 hover:bg-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
             }`}
           >
             <LayoutGrid className="h-3.5 w-3.5" />
@@ -198,63 +208,47 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
         </div>
       </div>
 
-      {/* Compact Metadata Strip */}
-      <div className="grid grid-cols-2 gap-2 border-b border-[#e2e8f0] bg-[#f8fafc] p-2.5 sm:grid-cols-3 lg:grid-cols-6">
-        <div className="border border-[#d0d7de] bg-white px-2.5 py-1.5 rounded-[3px]">
-          <div className="text-[10px] font-semibold text-slate-500">
-            Bin Time
+      {/* Ultra-Simple 4-Metric Summary Strip */}
+      <div className="grid grid-cols-2 gap-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 p-3 sm:grid-cols-4">
+        <div className="border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 rounded-lg">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            {t('simpleHeight')}
           </div>
-          <div className="font-mono text-xs font-bold text-slate-900">
-            {pallet.binTime} • T{pallet.truckNumber}
-          </div>
-        </div>
-
-        <div className="border border-[#d0d7de] bg-white px-2.5 py-1.5 rounded-[3px]">
-          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500">
-            <span>Net H</span>
-            <span className="font-mono text-[#1d4ed8]">
-              {pallet.heightUtilizationPct.toFixed(0)}%
+          <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
+            {pallet.totalHeightWithBase.toFixed(2)}m{' '}
+            <span className="text-xs font-normal text-slate-400">
+              / {settings.palletMaxTotalHeight.toFixed(2)}m
             </span>
           </div>
-          <div className="font-mono text-xs font-bold text-slate-900">
-            {pallet.usedHeight.toFixed(2)} / {netMax.toFixed(2)}m
+        </div>
+
+        <div className="border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 rounded-lg">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            {t('simpleBoxes')}
+          </div>
+          <div className="mt-0.5 font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
+            {pallet.boxCount}{' '}
+            <span className="text-xs font-normal text-slate-400">
+              ({pallet.layers.length} {t('simpleLayer')})
+            </span>
           </div>
         </div>
 
-        <div className="border border-[#d0d7de] bg-white px-2.5 py-1.5 rounded-[3px]">
-          <div className="text-[10px] font-semibold text-slate-500">
-            {settings.usePalletBase ? `Total (+${baseH.toFixed(2)}m)` : 'Total (Floor)'}
+        <div className="border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 rounded-lg">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            {t('simpleArea')}
           </div>
-          <div className="font-mono text-xs font-bold text-slate-900">
-            {pallet.totalHeightWithBase.toFixed(2)} /{' '}
-            {settings.palletMaxTotalHeight.toFixed(2)}m
-          </div>
-        </div>
-
-        <div className="border border-[#d0d7de] bg-white px-2.5 py-1.5 rounded-[3px]">
-          <div className="text-[10px] font-semibold text-slate-500">
-            Volume %
-          </div>
-          <div className="font-mono text-xs font-bold text-slate-900">
-            {pallet.volumeUtilizationPct.toFixed(1)}%
+          <div className="mt-0.5 font-mono text-sm font-bold text-indigo-600 dark:text-indigo-400">
+            {avgAreaUtilizationPct.toFixed(0)}%
           </div>
         </div>
 
-        <div className="border border-[#d0d7de] bg-white px-2.5 py-1.5 rounded-[3px]">
-          <div className="text-[10px] font-semibold text-slate-500">
-            Area %
+        <div className="border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 rounded-lg">
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            {t('supplier')}
           </div>
-          <div className="font-mono text-xs font-bold text-slate-900">
-            {avgAreaUtilizationPct.toFixed(1)}%
-          </div>
-        </div>
-
-        <div className="border border-[#d0d7de] bg-white px-2.5 py-1.5 rounded-[3px]">
-          <div className="text-[10px] font-semibold text-slate-500">
-            {t('totalBoxes')}
-          </div>
-          <div className="font-mono text-xs font-bold text-slate-900">
-            {pallet.boxCount} / {pallet.layers.length}L
+          <div className="mt-0.5 truncate text-xs font-bold text-slate-800 dark:text-slate-100">
+            {pallet.suppliers.length > 0 ? pallet.suppliers.join(', ') : '—'}
           </div>
         </div>
       </div>
@@ -262,10 +256,10 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
       {/* Main 3D / 2D Views */}
       <div className="p-3">
         {viewMode === 'split' && typeof activeLayerTab === 'number' && (
-          <div className="mb-2.5 flex items-center justify-between border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-1 text-[11px] text-slate-700 rounded-[3px]">
+          <div className="mb-2.5 flex items-center justify-between border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-1.5 text-[11px] text-slate-700 dark:text-slate-200 rounded-lg">
             <span className="inline-flex items-center gap-1.5">
               <Ruler className="h-3.5 w-3.5 text-slate-500" />
-              {t('layerLabel')} <strong>L{activeLayerTab + 1}</strong>
+              {t('simpleLayer')} <strong>{activeLayerTab + 1}</strong>
             </span>
             <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold">
               <input
@@ -289,34 +283,38 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
           {(viewMode === 'split' || viewMode === '3d') && (
             <Pallet3DView
               pallet={pallet}
-              settings={settings}
+              settings={rawSettings}
               highlightedLayerIndex={highlightedLayerFor3D}
               selectedBoxId={selectedBox?.id ?? null}
               onSelectBox={setSelectedBox}
               compact={viewMode === 'split'}
               lang={lang}
+              darkMode={darkMode}
             />
           )}
 
           {(viewMode === 'split' || viewMode === '2d') && (
             <Pallet2DLayerView
               pallet={pallet}
-              settings={settings}
+              settings={rawSettings}
               activeLayerIndex={activeLayerTab}
               onLayerChange={(next) => setActiveLayerTab(next)}
               selectedBoxId={selectedBox?.id ?? null}
               onSelectBox={setSelectedBox}
               lang={lang}
+              darkMode={darkMode}
             />
           )}
         </div>
 
-        {/* Dense Layer Stack Breakdown Table */}
+        {/* Clean Simplified Layer Table */}
         <div className="panel-card mt-3 overflow-hidden">
           <div className="panel-header">
             <div className="flex items-center gap-1.5">
-              <Layers className="h-3.5 w-3.5 text-[#1d4ed8]" />
-              <span>Layer Stack (Top → Base)</span>
+              <Layers className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                {t('simpleLayer')} ({pallet.layers.length})
+              </span>
             </div>
           </div>
 
@@ -324,12 +322,11 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>{t('layerLabel')}</th>
+                  <th>{t('simpleLayer')}</th>
                   <th>{t('colBoxType')}</th>
-                  <th>Z (Net / Floor)</th>
-                  <th className="text-right">H (m)</th>
-                  <th>Boxes</th>
-                  <th className="text-right">Area %</th>
+                  <th className="text-right">{t('simpleHeight')} (m)</th>
+                  <th>{t('simpleBoxes')}</th>
+                  <th className="text-right">{t('simpleArea')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -342,11 +339,8 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
                   let movedCount = 0;
                   for (const b of layer.boxes) {
                     const prev = boxNoCounts.get(b.boxNo);
-                    if (prev) {
-                      prev.count++;
-                    } else {
-                      boxNoCounts.set(b.boxNo, { count: 1, color: b.color });
-                    }
+                    if (prev) prev.count++;
+                    else boxNoCounts.set(b.boxNo, { count: 1, color: b.color });
                     if (b.movedFromBinTime) movedCount++;
                   }
 
@@ -360,22 +354,14 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
                         }
                       }}
                       className={`cursor-pointer ${
-                        isActive ? '!bg-blue-50' : ''
+                        isActive ? '!bg-indigo-50/70 dark:!bg-indigo-950/40' : ''
                       }`}
                     >
-                      <td className="font-mono font-bold text-slate-900 whitespace-nowrap">
-                        L{layer.layerIndex + 1}
+                      <td className="font-mono font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                        {t('simpleLayer')} {layer.layerIndex + 1}
                       </td>
-                      <td className="font-semibold text-slate-700 whitespace-nowrap">
+                      <td className="font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
                         {layer.boxType}
-                      </td>
-                      <td className="font-mono whitespace-nowrap">
-                        {layer.zStart.toFixed(2)}–
-                        {(layer.zStart + layer.height).toFixed(2)}m
-                        <span className="ml-1 text-slate-400">
-                          ({(baseH + layer.zStart).toFixed(2)}–
-                          {(baseH + layer.zStart + layer.height).toFixed(2)}m)
-                        </span>
                       </td>
                       <td className="text-right font-mono font-semibold whitespace-nowrap">
                         {layer.height.toFixed(2)}
@@ -386,7 +372,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
                             ([bNo, info]) => (
                               <span
                                 key={bNo}
-                                className="inline-flex items-center gap-1 border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-800 rounded-[2px]"
+                                className="inline-flex items-center gap-1 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-800 dark:text-slate-100 rounded-md"
                               >
                                 <span
                                   className="h-2 w-2 rounded-full"
@@ -397,39 +383,19 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
                             ),
                           )}
                           {movedCount > 0 && (
-                            <span className="inline-flex items-center gap-0.5 border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 rounded-[2px]">
+                            <span className="inline-flex items-center gap-0.5 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300 rounded-md">
                               <ArrowRightLeft className="h-2.5 w-2.5" />×
                               {movedCount}
                             </span>
                           )}
                         </div>
                       </td>
-                      <td className="text-right font-mono font-bold text-slate-900 whitespace-nowrap">
-                        {layer.areaUtilizationPct.toFixed(1)}%
+                      <td className="text-right font-mono font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                        {layer.areaUtilizationPct.toFixed(0)}%
                       </td>
                     </tr>
                   );
                 })}
-
-                {settings.usePalletBase && (
-                  <tr className="!bg-amber-50/50 text-amber-950">
-                    <td className="font-mono font-bold whitespace-nowrap">
-                      BASE
-                    </td>
-                    <td className="font-semibold whitespace-nowrap">
-                      Pallet Deck ({settings.palletWidth.toFixed(2)}×
-                      {settings.palletLength.toFixed(2)}m)
-                    </td>
-                    <td className="font-mono whitespace-nowrap">
-                      0.00–{baseH.toFixed(2)}m
-                    </td>
-                    <td className="text-right font-mono font-semibold whitespace-nowrap">
-                      {baseH.toFixed(2)}
-                    </td>
-                    <td>4-Way Base</td>
-                    <td className="text-right font-mono">100.0%</td>
-                  </tr>
-                )}
               </tbody>
             </table>
           </div>

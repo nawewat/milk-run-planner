@@ -5,26 +5,27 @@ export interface FgMasterRecord {
   id: string;
   fgCode: string;
   partName: string;
+  supplier: string;
   boxNo: string;
 }
 
-export const FG_MASTER_STORAGE_KEY = 'milkrun-fg-master-v1';
+export const FG_MASTER_STORAGE_KEY = 'milkrun-fg-master-v2';
 
 export const DEFAULT_FG_MASTERS: FgMasterRecord[] = [
-  { id: 'fg-1001', fgCode: 'FG-1001', partName: 'Engine Bracket Assembly', boxNo: 'TP-01' },
-  { id: 'fg-1002', fgCode: 'FG-1002', partName: 'Chassis Cross Member', boxNo: 'TP-02' },
-  { id: 'fg-1003', fgCode: 'FG-1003', partName: 'Suspension Mounting Clip', boxNo: 'TP-03' },
-  { id: 'fg-1004', fgCode: 'FG-1004', partName: 'Main Wire Harness Set', boxNo: 'CB1-M' },
-  { id: 'fg-1005', fgCode: 'FG-1005', partName: 'Air Intake Duct Module', boxNo: 'CB1-L' },
-  { id: 'fg-1006', fgCode: 'FG-1006', partName: 'ECU Sensor Unit', boxNo: 'FB1' },
-  { id: 'fg-1007', fgCode: 'FG-1007', partName: 'LED Headlamp Housing', boxNo: 'FC1' },
-  { id: 'fg-1008', fgCode: 'FG-1008', partName: 'Side Mirror Actuator', boxNo: 'FV1' },
-  { id: 'fg-1009', fgCode: 'FG-1009', partName: 'Center Console Trim Panel', boxNo: 'FZ1' },
-  { id: 'fg-1010', fgCode: 'FG-1010', partName: 'Precision Pin & Fastener Kit', boxNo: 'SN1' },
-  { id: 'fg-1011', fgCode: 'FG-1011', partName: 'Brake Caliper Carrier', boxNo: 'TP-01' },
-  { id: 'fg-1012', fgCode: 'FG-1012', partName: 'Drive Shaft Flange Set', boxNo: 'TP-02' },
-  { id: 'fg-1013', fgCode: 'FG-1013', partName: 'Door Hinge Sub-Assy', boxNo: 'TP-03' },
-  { id: 'fg-1014', fgCode: 'FG-1014', partName: 'Rear Lamp Harness Kit', boxNo: 'CB1-M' },
+  { id: 'fg-1001', fgCode: 'FG-1001', partName: 'Engine Bracket Assembly', supplier: 'SUP-A', boxNo: 'TP-01' },
+  { id: 'fg-1002', fgCode: 'FG-1002', partName: 'Chassis Cross Member', supplier: 'SUP-A', boxNo: 'TP-02' },
+  { id: 'fg-1003', fgCode: 'FG-1003', partName: 'Suspension Mounting Clip', supplier: 'SUP-B', boxNo: 'TP-03' },
+  { id: 'fg-1004', fgCode: 'FG-1004', partName: 'Main Wire Harness Set', supplier: 'SUP-B', boxNo: 'CB1-M' },
+  { id: 'fg-1005', fgCode: 'FG-1005', partName: 'Air Intake Duct Module', supplier: 'SUP-B', boxNo: 'CB1-L' },
+  { id: 'fg-1006', fgCode: 'FG-1006', partName: 'ECU Sensor Unit', supplier: 'SUP-C', boxNo: 'FB1' },
+  { id: 'fg-1007', fgCode: 'FG-1007', partName: 'LED Headlamp Housing', supplier: 'SUP-C', boxNo: 'FC1' },
+  { id: 'fg-1008', fgCode: 'FG-1008', partName: 'Side Mirror Actuator', supplier: 'SUP-C', boxNo: 'FV1' },
+  { id: 'fg-1009', fgCode: 'FG-1009', partName: 'Center Console Trim Panel', supplier: 'SUP-B', boxNo: 'FZ1' },
+  { id: 'fg-1010', fgCode: 'FG-1010', partName: 'Precision Pin & Fastener Kit', supplier: 'SUP-A', boxNo: 'SN1' },
+  { id: 'fg-1011', fgCode: 'FG-1011', partName: 'Brake Caliper Carrier', supplier: 'SUP-A', boxNo: 'TP-01' },
+  { id: 'fg-1012', fgCode: 'FG-1012', partName: 'Drive Shaft Flange Set', supplier: 'SUP-B', boxNo: 'TP-02' },
+  { id: 'fg-1013', fgCode: 'FG-1013', partName: 'Door Hinge Sub-Assy', supplier: 'SUP-C', boxNo: 'TP-03' },
+  { id: 'fg-1014', fgCode: 'FG-1014', partName: 'Rear Lamp Harness Kit', supplier: 'SUP-C', boxNo: 'CB1-M' },
 ];
 
 function cloneRecords(records: readonly FgMasterRecord[]): FgMasterRecord[] {
@@ -45,17 +46,25 @@ export function loadFgMasters(): FgMasterRecord[] {
     if (!Array.isArray(parsed) || parsed.length === 0) {
       return cloneRecords(DEFAULT_FG_MASTERS);
     }
-    const valid = parsed.filter((entry): entry is FgMasterRecord => {
-      if (!entry || typeof entry !== 'object') return false;
-      const r = entry as Partial<FgMasterRecord>;
-      return (
-        typeof r.id === 'string' &&
-        typeof r.fgCode === 'string' &&
-        r.fgCode.trim().length > 0 &&
-        typeof r.partName === 'string' &&
-        typeof r.boxNo === 'string'
-      );
-    });
+    const valid = parsed
+      .filter((entry): entry is Partial<FgMasterRecord> & { id: string; fgCode: string; partName: string; boxNo: string } => {
+        if (!entry || typeof entry !== 'object') return false;
+        const r = entry as Partial<FgMasterRecord>;
+        return (
+          typeof r.id === 'string' &&
+          typeof r.fgCode === 'string' &&
+          r.fgCode.trim().length > 0 &&
+          typeof r.partName === 'string' &&
+          typeof r.boxNo === 'string'
+        );
+      })
+      .map((r) => ({
+        id: r.id,
+        fgCode: r.fgCode,
+        partName: r.partName,
+        supplier: typeof r.supplier === 'string' && r.supplier.trim() ? r.supplier.trim() : 'General',
+        boxNo: r.boxNo,
+      }));
     return valid.length > 0 ? cloneRecords(valid) : cloneRecords(DEFAULT_FG_MASTERS);
   } catch {
     return cloneRecords(DEFAULT_FG_MASTERS);
@@ -102,7 +111,7 @@ function isTpBoxType(boxType: string): boolean {
 
 /**
  * Resolve raw OrderRows against FG Master -> Box Master, applying any non-empty
- * yellow-column overrides from each OrderRow.
+ * yellow-column overrides and copying supplier, rimColor, and baseColor.
  */
 export function resolveOrderRows(
   orders: OrderRow[],
@@ -126,6 +135,7 @@ export function resolveOrderRows(
     const fgMatch = fgKey ? fgMap.get(fgKey) : undefined;
 
     const partName = order.partName.trim() || fgMatch?.partName || order.fgCode.trim();
+    const supplier = fgMatch?.supplier.trim() || 'General';
     const explicitBoxNo = order.boxNoOverride?.trim() ?? '';
     const boxNo = explicitBoxNo || fgMatch?.boxNo.trim() || '';
     const boxMatch = boxNo ? boxMap.get(boxNo.toUpperCase()) : undefined;
@@ -144,6 +154,8 @@ export function resolveOrderRows(
       : (boxMatch?.height ?? 0);
 
     const color = boxMatch?.color ?? inferDefaultColor(boxType);
+    const rimColor = boxMatch?.rimColor;
+    const baseColor = boxMatch?.baseColor;
 
     let noPalletStack: boolean;
     if (
@@ -185,6 +197,7 @@ export function resolveOrderRows(
       id: order.id,
       fgCode: order.fgCode.trim(),
       partName,
+      supplier,
       qtyBox: Math.max(0, Math.floor(order.qtyBox)),
       binTime,
       originalBinTime: binTime,
@@ -194,6 +207,8 @@ export function resolveOrderRows(
       length,
       height,
       color,
+      rimColor,
+      baseColor,
       noPalletStack,
       boxStackable,
       lookupStatus,

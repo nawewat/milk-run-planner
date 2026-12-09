@@ -9,6 +9,8 @@ import {
 
 export interface Box3DPreviewProps {
   color: string;
+  rimColor?: string;
+  baseColor?: string;
   boxNo: string;
   boxType: string;
   width: number;
@@ -16,6 +18,7 @@ export interface Box3DPreviewProps {
   height: number;
   noPalletStack?: boolean;
   heightClassName?: string;
+  darkMode?: boolean;
 }
 
 function createTurntableMatTexture(): THREE.CanvasTexture {
@@ -28,21 +31,21 @@ function createTurntableMatTexture(): THREE.CanvasTexture {
 
     ctx.beginPath();
     ctx.arc(256, 256, 224, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.30)';
     ctx.fill();
     ctx.lineWidth = 4;
-    ctx.strokeStyle = '#94a3b8';
+    ctx.strokeStyle = '#64748b';
     ctx.stroke();
 
     ctx.beginPath();
     ctx.arc(256, 256, 178, 0, Math.PI * 2);
     ctx.setLineDash([12, 10]);
     ctx.lineWidth = 2.5;
-    ctx.strokeStyle = '#cbd5e1';
+    ctx.strokeStyle = '#94a3b8';
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#4f46e5';
     ctx.font = 'bold 26px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -62,6 +65,8 @@ function createTurntableMatTexture(): THREE.CanvasTexture {
 
 export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
   color,
+  rimColor,
+  baseColor,
   boxNo,
   boxType,
   width,
@@ -69,11 +74,14 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
   height,
   noPalletStack = false,
   heightClassName = 'h-72',
+  darkMode = false,
 }) => {
   const [webglError, setWebglError] = useState<boolean>(false);
   const [autoSpin, setAutoSpin] = useState<boolean>(false);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const floorMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const boxGroupRef = useRef<THREE.Group | null>(null);
@@ -122,7 +130,8 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#f8fafc');
+    scene.background = new THREE.Color(darkMode ? '#0f172a' : '#f8fafc');
+    sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(35, w / h, 0.03, 25);
     camera.position.set(0.65, 0.72, 1.2);
@@ -159,9 +168,10 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
 
     const floorGeo = new THREE.PlaneGeometry(5, 5);
     const floorMat = new THREE.MeshStandardMaterial({
-      color: '#f1f5f9',
+      color: darkMode ? '#1e293b' : '#f1f5f9',
       roughness: 0.95,
     });
+    floorMatRef.current = floorMat;
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI * 0.5;
     floor.receiveShadow = true;
@@ -216,6 +226,8 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
       factoryRef.current = null;
       floorGeo.dispose();
       floorMat.dispose();
+      floorMatRef.current = null;
+      sceneRef.current = null;
       matGeo.dispose();
       matMaterial.dispose();
       matTex.dispose();
@@ -225,6 +237,18 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
       }
     };
   }, [webglError]);
+
+  // Dynamically switch canvas background/floor on darkMode toggle
+  useEffect(() => {
+    if (sceneRef.current) {
+      sceneRef.current.background = new THREE.Color(
+        darkMode ? '#0f172a' : '#f8fafc',
+      );
+    }
+    if (floorMatRef.current) {
+      floorMatRef.current.color.set(darkMode ? '#1e293b' : '#f1f5f9');
+    }
+  }, [darkMode]);
 
   useEffect(() => {
     const group = boxGroupRef.current;
@@ -241,6 +265,8 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     const geo = new THREE.BoxGeometry(safeW, safeH, safeL);
     const materials = factory.createBoxMaterials({
       color: color || '#3f434a',
+      rimColor,
+      baseColor,
       boxNo: boxNo || 'BOX',
       boxType: boxType || 'Custom',
       fgCode: boxType || 'PREVIEW',
@@ -265,6 +291,8 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     resetFrontCamera();
   }, [
     color,
+    rimColor,
+    baseColor,
     boxNo,
     boxType,
     noPalletStack,
@@ -279,13 +307,15 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     <div className="panel-card overflow-hidden">
       <div className="panel-header">
         <div className="flex items-center gap-1.5">
-          <Box className="h-3.5 w-3.5 text-indigo-600" />
-          <span className="font-mono font-semibold text-slate-800">{boxNo || 'BOX'}</span>
-          <span className="text-[11px] font-normal text-slate-500">
+          <Box className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+          <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
+            {boxNo || 'BOX'}
+          </span>
+          <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
             ({boxType})
           </span>
           {noPalletStack && (
-            <Lock className="h-3 w-3 text-amber-600" />
+            <Lock className="h-3 w-3 text-amber-600 dark:text-amber-400" />
           )}
         </div>
 
@@ -324,12 +354,17 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
         </div>
       </div>
 
-      <div className={`relative w-full bg-[#f8fafc] ${heightClassName}`}>
+      <div
+        className={`relative w-full bg-slate-50 dark:bg-slate-900 ${heightClassName}`}
+      >
         {webglError ? (
           <div className="flex h-full items-center justify-center p-4">
             <div
-              className="flex h-20 w-28 flex-col items-center justify-center border-2 text-white font-bold text-xs rounded-[3px]"
-              style={{ backgroundColor: color, borderColor: '#0f172a' }}
+              className="flex h-20 w-28 flex-col items-center justify-center border-2 text-white font-bold text-xs rounded-md"
+              style={{
+                backgroundColor: color,
+                borderColor: rimColor || '#0f172a',
+              }}
             >
               <span>{boxNo}</span>
               <span className="text-[10px] opacity-90">{boxType}</span>
@@ -342,7 +377,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
           />
         )}
 
-        <div className="pointer-events-none absolute bottom-2 left-2 border border-[#d0d7de] bg-white/95 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-700 rounded-[3px]">
+        <div className="pointer-events-none absolute bottom-2 left-2 border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-800/95 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-700 dark:text-slate-200 rounded-md">
           {safeW.toFixed(2)} × {safeL.toFixed(2)} × {safeH.toFixed(2)} m
         </div>
       </div>

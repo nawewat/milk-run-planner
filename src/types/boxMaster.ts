@@ -1,5 +1,5 @@
 /**
- * Box Master (unlimited user-defined Box No. & Box Type records)
+ * Box Master (unlimited user-defined Box No. & Box Type records with 3-color customization)
  */
 
 export interface BoxMasterRecord {
@@ -9,7 +9,9 @@ export interface BoxMasterRecord {
   width: number; // meters
   length: number; // meters
   height: number; // meters
-  color: string; // hex color
+  color: string; // Body hex color
+  rimColor?: string; // Top rim/edge hex color
+  baseColor?: string; // Bottom base hex color
   noPalletStack: boolean; // true => cannot have another pallet stacked on top (must sit on Upper Tier / top)
   boxStackable: boolean; // true => can stack multiple box layers within a pallet; false => max 1 layer
 }
@@ -25,6 +27,8 @@ export const DEFAULT_BOX_MASTERS: BoxMasterRecord[] = [
     length: 0.40,
     height: 0.25,
     color: '#3f434a',
+    rimColor: '#2b2e33',
+    baseColor: '#1a1b1f',
     noPalletStack: false,
     boxStackable: true,
   },
@@ -36,6 +40,8 @@ export const DEFAULT_BOX_MASTERS: BoxMasterRecord[] = [
     length: 0.60,
     height: 0.30,
     color: '#2d3138',
+    rimColor: '#2b2e33',
+    baseColor: '#1a1b1f',
     noPalletStack: false,
     boxStackable: true,
   },
@@ -47,6 +53,8 @@ export const DEFAULT_BOX_MASTERS: BoxMasterRecord[] = [
     length: 0.55,
     height: 0.22,
     color: '#4b5059',
+    rimColor: '#2b2e33',
+    baseColor: '#1a1b1f',
     noPalletStack: false,
     boxStackable: true,
   },
@@ -58,6 +66,8 @@ export const DEFAULT_BOX_MASTERS: BoxMasterRecord[] = [
     length: 0.55,
     height: 0.30,
     color: '#b98b4f',
+    rimColor: '#9a6f39',
+    baseColor: '#8c6230',
     noPalletStack: true,
     boxStackable: true,
   },
@@ -69,6 +79,8 @@ export const DEFAULT_BOX_MASTERS: BoxMasterRecord[] = [
     length: 0.60,
     height: 0.35,
     color: '#a87c42',
+    rimColor: '#9a6f39',
+    baseColor: '#8c6230',
     noPalletStack: true,
     boxStackable: true,
   },
@@ -80,6 +92,8 @@ export const DEFAULT_BOX_MASTERS: BoxMasterRecord[] = [
     length: 0.35,
     height: 0.21,
     color: '#5b1a7a',
+    rimColor: '#f2d01e',
+    baseColor: '#1a1b1f',
     noPalletStack: true,
     boxStackable: true,
   },
@@ -91,6 +105,8 @@ export const DEFAULT_BOX_MASTERS: BoxMasterRecord[] = [
     length: 0.35,
     height: 0.21,
     color: '#c978cc',
+    rimColor: '#f2d01e',
+    baseColor: '#1a1b1f',
     noPalletStack: true,
     boxStackable: true,
   },
@@ -102,6 +118,8 @@ export const DEFAULT_BOX_MASTERS: BoxMasterRecord[] = [
     length: 0.27,
     height: 0.21,
     color: '#b842b4',
+    rimColor: '#f2d01e',
+    baseColor: '#1a1b1f',
     noPalletStack: true,
     boxStackable: true,
   },
@@ -113,6 +131,8 @@ export const DEFAULT_BOX_MASTERS: BoxMasterRecord[] = [
     length: 0.54,
     height: 0.21,
     color: '#e62e9c',
+    rimColor: '#f2d01e',
+    baseColor: '#1a1b1f',
     noPalletStack: true,
     boxStackable: true,
   },
@@ -124,6 +144,8 @@ export const DEFAULT_BOX_MASTERS: BoxMasterRecord[] = [
     length: 0.28,
     height: 0.09,
     color: '#eab308',
+    rimColor: '#eab308',
+    baseColor: '#1c1d20',
     noPalletStack: true,
     boxStackable: true,
   },
@@ -147,22 +169,34 @@ export function loadBoxMasters(): BoxMasterRecord[] {
     if (!Array.isArray(parsed) || parsed.length === 0) {
       return cloneRecords(DEFAULT_BOX_MASTERS);
     }
-    const valid = parsed.filter((entry): entry is BoxMasterRecord => {
-      if (!entry || typeof entry !== 'object') return false;
-      const r = entry as Partial<BoxMasterRecord>;
-      return (
-        typeof r.id === 'string' &&
-        typeof r.boxNo === 'string' &&
-        r.boxNo.trim().length > 0 &&
-        typeof r.boxType === 'string' &&
-        typeof r.width === 'number' &&
-        typeof r.length === 'number' &&
-        typeof r.height === 'number' &&
-        typeof r.color === 'string' &&
-        typeof r.noPalletStack === 'boolean' &&
-        typeof r.boxStackable === 'boolean'
-      );
-    });
+    const defaultByBoxNo = new Map(
+      DEFAULT_BOX_MASTERS.map((d) => [d.boxNo.toUpperCase(), d]),
+    );
+    const valid = parsed
+      .filter((entry): entry is BoxMasterRecord => {
+        if (!entry || typeof entry !== 'object') return false;
+        const r = entry as Partial<BoxMasterRecord>;
+        return (
+          typeof r.id === 'string' &&
+          typeof r.boxNo === 'string' &&
+          r.boxNo.trim().length > 0 &&
+          typeof r.boxType === 'string' &&
+          typeof r.width === 'number' &&
+          typeof r.length === 'number' &&
+          typeof r.height === 'number' &&
+          typeof r.color === 'string' &&
+          typeof r.noPalletStack === 'boolean' &&
+          typeof r.boxStackable === 'boolean'
+        );
+      })
+      .map((r) => {
+        const def = defaultByBoxNo.get(r.boxNo.trim().toUpperCase());
+        return {
+          ...r,
+          rimColor: r.rimColor ?? def?.rimColor,
+          baseColor: r.baseColor ?? def?.baseColor,
+        };
+      });
     return valid.length > 0 ? cloneRecords(valid) : cloneRecords(DEFAULT_BOX_MASTERS);
   } catch {
     return cloneRecords(DEFAULT_BOX_MASTERS);

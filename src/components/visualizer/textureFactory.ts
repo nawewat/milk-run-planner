@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import type {
   LabelEdge,
+  PalletPlan,
   PalletSettings,
   PlacedBox,
 } from '../../types/milkrun';
 
 /**
  * ============================================================================
- * PHASE 4 THREE.JS COORDINATE & 6-FACE MAPPING CONTRACT
+ * PHASE 6 THREE.JS COORDINATE & 6-FACE MAPPING CONTRACT
  * ============================================================================
- * Pallet Engine Coordinates:
+ * Pallet / Floor-Zone Engine Coordinates:
  *   - pallet x ∈ [0, palletWidth]   -> left: x = 0,          right: x + width = palletWidth
  *   - pallet y ∈ [0, palletLength]  -> front: y = 0,         back: y + length = palletLength
  *   - pallet z ∈ [0, netHeight]     -> upright height above baseY (0.13m or 0m floor-load)
@@ -39,6 +40,29 @@ export interface PalletWorldPosition {
   x: number;
   y: number;
   z: number;
+}
+
+/**
+ * Returns the effective PalletSettings for a specific PalletPlan:
+ * for 4W direct floor-load plans (isFloorZone === true), maps to truck4W dims with 0m base.
+ */
+export function getEffectiveSettingsForPlan(
+  pallet: PalletPlan | null | undefined,
+  settings: PalletSettings,
+): PalletSettings {
+  if (pallet?.isFloorZone || settings.vehicleType === '4w') {
+    return {
+      ...settings,
+      palletWidth: settings.truck4W.width,
+      palletLength: settings.truck4W.length,
+      palletMaxTotalHeight: settings.truck4W.height,
+      usePalletBase: false,
+      palletBaseHeight: 0,
+      floorBays: 1,
+      palletTiers: 1,
+    };
+  }
+  return settings;
 }
 
 export function getEffectiveBaseHeight(settings: PalletSettings): number {
@@ -93,10 +117,6 @@ export function getContrastTextColor(hex: string): string {
   return lum < 145 ? '#ffffff' : '#0f172a';
 }
 
-/**
- * Aspect-ratio-aware canvas resolution (~640 px/m) clamped to 96..768 px
- * so ribs, stickers, and text NEVER warp on flat (0.09m) or wide boxes.
- */
 function computeFacePixelSize(
   faceWidthM: number,
   faceHeightM: number,
@@ -202,6 +222,8 @@ function drawCartonFace(
   w: number,
   h: number,
   color: string,
+  rimColor: string | undefined,
+  baseColor: string | undefined,
   boxNo: string,
   fgCode: string,
   role: 'front' | 'side' | 'top',
@@ -221,11 +243,29 @@ function drawCartonFace(
     ctx.fillRect((i * 67) % w, (i * 113) % h, 2, 2);
   }
 
+  if (role !== 'top') {
+    if (rimColor) {
+      const topStrip = Math.max(8, Math.round(h * 0.09));
+      ctx.fillStyle = rimColor;
+      ctx.fillRect(0, 0, w, topStrip);
+    }
+    if (baseColor) {
+      const botStrip = Math.max(8, Math.round(h * 0.09));
+      ctx.fillStyle = baseColor;
+      ctx.fillRect(0, h - botStrip, w, botStrip);
+    }
+  }
+
   ctx.strokeStyle = shiftColor(color, -32);
   ctx.lineWidth = 4;
   ctx.strokeRect(2, 2, w - 4, h - 4);
 
   if (role === 'top') {
+    if (rimColor) {
+      ctx.strokeStyle = rimColor;
+      ctx.lineWidth = Math.max(6, Math.round(Math.min(w, h) * 0.04));
+      ctx.strokeRect(3, 3, w - 6, h - 6);
+    }
     const tapeH = Math.max(16, Math.round(h * 0.16));
     ctx.fillStyle = 'rgba(232, 206, 162, 0.56)';
     ctx.fillRect(0, (h - tapeH) * 0.5, w, tapeH);
@@ -239,14 +279,12 @@ function drawCartonFace(
     return;
   }
 
-  // Fold-over tape tab at top center
   const tabW = Math.max(20, Math.round(w * 0.16));
   const tabH = Math.max(10, Math.round(h * 0.13));
   ctx.fillStyle = 'rgba(232, 206, 162, 0.45)';
   ctx.fillRect((w - tabW) * 0.5, 0, tabW, tabH);
 
   if (role === 'front') {
-    // Dual white stickers: wide main barcode label + square QR sticker
     const mainW = w * 0.55;
     const mainH = Math.max(44, h * 0.46);
     const mainX = w * 0.07;
@@ -277,7 +315,6 @@ function drawCartonFace(
       Math.max(10, mainH - fontPx * 2 - 15),
     );
 
-    // Upper-right QR sticker
     const qrSize = Math.max(32, Math.min(w * 0.24, h * 0.36));
     const qrX = w - qrSize - w * 0.07;
     const qrY = h * 0.17;
@@ -300,17 +337,18 @@ function drawReturnablePlasticFace(
   w: number,
   h: number,
   color: string,
+  rimColor: string | undefined,
+  baseColor: string | undefined,
   boxNo: string,
   fgCode: string,
   role: 'front' | 'side' | 'top',
   isMoved: boolean,
 ): void {
-  const rim = shiftColor(color, 16);
-  const dark = shiftColor(color, -24);
+  const rim = rimColor || shiftColor(color, 16);
+  const dark = baseColor || shiftColor(color, -24);
   const light = shiftColor(color, 20);
 
   if (role === 'top') {
-    // Open-top recessed dark interior
     ctx.fillStyle = rim;
     ctx.fillRect(0, 0, w, h);
 
@@ -354,17 +392,16 @@ function drawReturnablePlasticFace(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  const rimH = Math.max(10, Math.round(h * 0.12));
+  const rimH = Math.max(10, Math.round(h * 0.13));
   ctx.fillStyle = rim;
   ctx.fillRect(0, 0, w, rimH);
   ctx.fillStyle = 'rgba(0,0,0,0.36)';
   ctx.fillRect(0, rimH, w, Math.max(3, Math.round(h * 0.025)));
 
-  const botH = Math.max(8, Math.round(h * 0.08));
+  const botH = Math.max(9, Math.round(h * 0.11));
   ctx.fillStyle = dark;
   ctx.fillRect(0, h - botH, w, botH);
 
-  // Molded vertical + horizontal ribs
   const ribCols = Math.max(5, Math.min(10, Math.round(w / 46)));
   const colStep = w / ribCols;
   for (let i = 1; i < ribCols; i++) {
@@ -380,7 +417,6 @@ function drawReturnablePlasticFace(
   ctx.fillStyle = 'rgba(0,0,0,0.3)';
   ctx.fillRect(6, midY + 1, w - 12, 4);
 
-  // Handhold recess near top center
   const slotW = w * 0.28;
   const slotH = Math.max(9, h * 0.11);
   const sx = (w - slotW) * 0.5;
@@ -415,7 +451,7 @@ function drawReturnablePlasticFace(
     ctx.fillText(boxNo.slice(0, 10), lx + 6, ly + 4);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = isMoved ? '#b45309' : '#1d4ed8';
+    ctx.fillStyle = isMoved ? '#b45309' : '#4f46e5';
     ctx.fillText(fgCode.slice(0, 11), lx + lw - 6, ly + 4);
 
     drawBarcodeStripes(
@@ -435,23 +471,24 @@ function drawColoredCrateFace(
   w: number,
   h: number,
   color: string,
+  rimColor: string | undefined,
+  baseColor: string | undefined,
   boxNo: string,
   fgCode: string,
   role: 'front' | 'side' | 'top',
   isLabelAxisFace: boolean,
   isMoved: boolean,
 ): void {
-  const baseColor = '#1a1b1f';
-  const rimAccent = '#f2d01e';
-  const sideRimAccent = boxNo.toUpperCase().startsWith('FZ')
-    ? '#1e1f24'
-    : rimAccent;
+  const base = baseColor || '#1a1b1f';
+  const rimAccent = rimColor || '#f2d01e';
+  const sideRimAccent =
+    !rimColor && boxNo.toUpperCase().startsWith('FZ') ? '#1e1f24' : rimAccent;
 
   if (role === 'top') {
     const railT = Math.max(10, Math.round(Math.min(w, h) * 0.075));
     const innerWallT = Math.max(11, Math.round(Math.min(w, h) * 0.095));
 
-    ctx.fillStyle = baseColor;
+    ctx.fillStyle = base;
     ctx.fillRect(0, 0, w, h);
 
     ctx.strokeStyle = 'rgba(255,255,255,0.08)';
@@ -504,17 +541,14 @@ function drawColoredCrateFace(
   ctx.fillStyle = grad;
   ctx.fillRect(0, rimH, w, h - rimH - baseH);
 
-  // Dark base trim
-  ctx.fillStyle = baseColor;
+  ctx.fillStyle = base;
   ctx.fillRect(0, h - baseH, w, baseH);
 
-  // Top rim accent
   ctx.fillStyle = activeRim;
   ctx.fillRect(0, 0, w, rimH);
   ctx.fillStyle = 'rgba(0,0,0,0.26)';
   ctx.fillRect(0, rimH - 2, w, 2);
 
-  // Corner pillars & vertical ribs
   const pillarW = Math.max(10, Math.round(w * 0.08));
   ctx.fillStyle = shiftColor(color, -18);
   ctx.fillRect(0, rimH, pillarW, h - rimH - baseH);
@@ -530,7 +564,6 @@ function drawColoredCrateFace(
     ctx.fillRect(rx, rimH + 4, 3, h - rimH - baseH - 8);
   }
 
-  // Frosted white barcode pocket on outward labelEdge face
   if (role === 'front') {
     const pw = Math.min(w * 0.58, Math.max(96, w * 0.5));
     const ph = Math.max(30, h * 0.46);
@@ -571,6 +604,8 @@ function drawColoredCrateFace(
 
 export interface BoxMaterialOptions {
   color: string;
+  rimColor?: string;
+  baseColor?: string;
   boxNo: string;
   boxType: string;
   fgCode: string;
@@ -620,6 +655,8 @@ export class BoxTextureFactory {
   ): THREE.MeshStandardMaterial[] {
     const {
       color,
+      rimColor,
+      baseColor,
       boxNo,
       boxType,
       fgCode,
@@ -650,6 +687,7 @@ export class BoxTextureFactory {
       metalness: styleKind === 'carton' ? 0.02 : 0.05,
       transparent: dimmed,
       opacity: dimmed ? 0.22 : 1,
+      depthWrite: !dimmed,
       emissive: highlighted
         ? new THREE.Color('#38bdf8')
         : isMoved
@@ -659,15 +697,15 @@ export class BoxTextureFactory {
     };
 
     const faceDims: Array<[number, number]> = [
-      [length, height], // 0: +X right
-      [length, height], // 1: -X left
-      [width, length], // 2: +Y top
-      [width, length], // 3: -Y bottom
-      [width, height], // 4: +Z front
-      [width, height], // 5: -Z back
+      [length, height],
+      [length, height],
+      [width, length],
+      [width, length],
+      [width, height],
+      [width, height],
     ];
 
-    const styleSig = `${styleKind}|${color}|${boxNo}|${isMoved ? 'm' : 'n'}`;
+    const styleSig = `${styleKind}|${color}|${rimColor ?? ''}|${baseColor ?? ''}|${boxNo}|${isMoved ? 'm' : 'n'}`;
 
     const buildFaceTexture = (faceIdx: number): THREE.CanvasTexture => {
       const [fw, fh] = faceDims[faceIdx];
@@ -685,13 +723,26 @@ export class BoxTextureFactory {
       const cacheKey = `${styleSig}|${role}|${isFront ? fgCode : ''}|${isLabelAxis ? 'la' : 'sa'}`;
       return this.getProceduralTexture(cacheKey, pxW, pxH, (ctx, cw, ch) => {
         if (styleKind === 'carton') {
-          drawCartonFace(ctx, cw, ch, color, boxNo, fgCode, role, isMoved);
+          drawCartonFace(
+            ctx,
+            cw,
+            ch,
+            color,
+            rimColor,
+            baseColor,
+            boxNo,
+            fgCode,
+            role,
+            isMoved,
+          );
         } else if (styleKind === 'returnable') {
           drawReturnablePlasticFace(
             ctx,
             cw,
             ch,
             color,
+            rimColor,
+            baseColor,
             boxNo,
             fgCode,
             role,
@@ -703,6 +754,8 @@ export class BoxTextureFactory {
             cw,
             ch,
             color,
+            rimColor,
+            baseColor,
             boxNo,
             fgCode,
             role,
@@ -715,7 +768,7 @@ export class BoxTextureFactory {
 
     const bottomMat = new THREE.MeshStandardMaterial({
       ...commonProps,
-      color: styleKind === 'crate' ? '#1a1b1f' : shiftColor(color, -28),
+      color: baseColor || (styleKind === 'crate' ? '#1a1b1f' : shiftColor(color, -28)),
     });
     this.materialPool.push(bottomMat);
 
@@ -741,6 +794,8 @@ export class BoxTextureFactory {
   ): THREE.MeshStandardMaterial[] {
     return this.createBoxMaterials({
       color: box.color,
+      rimColor: box.rimColor,
+      baseColor: box.baseColor,
       boxNo: box.boxNo,
       boxType: box.boxType,
       fgCode: box.fgCode,
@@ -755,10 +810,6 @@ export class BoxTextureFactory {
     });
   }
 
-  /**
-   * Build a 4-way wooden/composite industrial pallet base dynamically sized to
-   * settings.palletWidth × settings.palletBaseHeight × settings.palletLength.
-   */
   public createPalletBaseMesh(settings: PalletSettings): THREE.Group {
     const group = new THREE.Group();
     const baseH = getEffectiveBaseHeight(settings);
@@ -783,7 +834,6 @@ export class BoxTextureFactory {
     const runnerH = Math.min(0.022, baseH * 0.22);
     const blockH = Math.max(0.01, baseH - deckH - runnerH);
 
-    // 6 top deck planks along X
     const plankCount = 6;
     const plankDepth = Math.min(0.15, (pL / plankCount) * 0.78);
     const plankGeo = new THREE.BoxGeometry(pW, deckH, plankDepth);
@@ -799,7 +849,6 @@ export class BoxTextureFactory {
       group.add(plank);
     }
 
-    // 3 bottom runners along Z
     const runnerWidth = Math.min(0.13, pW * 0.13);
     const runnerGeo = new THREE.BoxGeometry(runnerWidth, runnerH, pL);
     const xPositions = [
@@ -815,7 +864,6 @@ export class BoxTextureFactory {
       group.add(runner);
     }
 
-    // 9 support blocks (4-way forklift pockets)
     const blockDepth = Math.min(0.14, pL * 0.13);
     const blockGeo = new THREE.BoxGeometry(runnerWidth, blockH, blockDepth);
     const zPositions = [

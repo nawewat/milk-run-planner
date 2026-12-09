@@ -1,6 +1,7 @@
 import type { BoxMasterRecord } from '../types/boxMaster';
 import { resolveOrderRows, type FgMasterRecord } from '../types/fgMaster';
 import {
+  DEFAULT_4W_SETTINGS,
   DEFAULT_TRUCK_SETTINGS,
   type MilkRunPlanResult,
   type OrderRow,
@@ -10,17 +11,13 @@ import { balanceBinTimeRounds } from './binTimeBalancer';
 import { partitionPlaceableOrders, round1 } from './palletizer';
 
 /**
- * Main client-side entry point for the Phase 4 Milk Run Load Planning & 3D Palletization Engine.
+ * Main client-side entry point for the Phase 6 Milk Run Load Planning & 3D Palletization Engine.
  *
- * Pipeline:
- * 1. Resolves raw OrderRows against FG Master -> Box Master (with optional yellow-column overrides).
- * 2. Routes missing master mappings or oversized/invalid dimensions into unplacedOrders.
- * 3. Packs each Bin Time round: 1 Box Type per pallet (multi-layer if boxStackable=true,
- *    strictly 1 layer if boxStackable=false), outward-facing perimeter 2D rotation, plus
- *    cross-type partial remainder consolidation inheriting noPalletStack.
- * 4. Places pallets on Floor Bays x Tiers trucks enforcing strict noPalletStack (zero pallets above).
- * 5. Sequentially balances Bin Time rounds (pull backward when under-full, spill forward when > 1 truck,
- *    flagging extraTruckRecommended on the final round if > 1 truck remains).
+ * Supports both:
+ * - 6W Pallet Truck ('6w'): Tightly touching centered outer-ring pallet packing (zero center gap),
+ *   1 Box Type per pallet + remainder consolidation, and 2-tier-first bay allocation.
+ * - 4W Closed Box Truck ('4w'): Direct floor loading inside truck4W (default 1.70x3.00x1.70m,
+ *   no pallets), zero air gaps, stacking noPalletStack=false bases below noPalletStack=true tops.
  */
 export function calculateMilkRunPlan(
   orders: OrderRow[],
@@ -28,7 +25,14 @@ export function calculateMilkRunPlan(
   boxMasters: BoxMasterRecord[],
   settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
 ): MilkRunPlanResult {
+  const t4 = settings.truck4W ?? DEFAULT_4W_SETTINGS;
   const normalizedSettings: PalletSettings = {
+    vehicleType: settings.vehicleType === '4w' ? '4w' : '6w',
+    truck4W: {
+      width: Math.max(0.3, t4.width),
+      length: Math.max(0.3, t4.length),
+      height: Math.max(0.3, t4.height),
+    },
     floorBays: Math.max(1, Math.floor(settings.floorBays)),
     palletTiers: Math.max(1, Math.floor(settings.palletTiers)),
     palletWidth: settings.palletWidth,
@@ -82,12 +86,14 @@ export function calculateMilkRunPlan(
 }
 
 export {
+  getEffectivePackingSettings,
   validateOrderItemFit,
   partitionPlaceableOrders,
   getSingleOrderLayerCapacity,
   getSingleOrderPalletCapacity,
   isBoxWithinPalletBounds,
   isTouchingOuterEdge,
+  isBoxOutwardFacing,
   boxesOverlap2D,
   buildPalletDraftsForRound,
 } from './palletizer';

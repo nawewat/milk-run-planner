@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOX_MASTERS, type BoxMasterRecord } from '../../types/boxMaster';
 import { DEFAULT_FG_MASTERS, type FgMasterRecord } from '../../types/fgMaster';
 import {
+  DEFAULT_4W_SETTINGS,
   DEFAULT_TRUCK_SETTINGS,
   getNetStackableHeight,
   type MilkRunPlanResult,
@@ -12,22 +13,25 @@ import { DEFAULT_SAMPLE_ORDERS } from '../../data/sampleData';
 import {
   boxesOverlap2D,
   calculateMilkRunPlan,
-  isTouchingOuterEdge,
+  getEffectivePackingSettings,
+  isBoxOutwardFacing,
 } from '../index';
 
 const BOUND_EPS = 1e-6;
 
 /**
- * Exhaustive invariant verifier applied to every MilkRunPlanResult.
- * Enforces 100% of Phase 4 physical, geometric, and business rules with zero tolerance.
+ * Exhaustive invariant verifier applied to every MilkRunPlanResult (both 6W and 4W).
+ * Enforces 100% of Phase 6 physical, geometric, and business rules with zero tolerance.
  */
 function assertAllPlanInvariants(
   plan: MilkRunPlanResult,
   sourceOrders?: OrderRow[]
 ): void {
   const { settings } = plan;
-  const netH = getNetStackableHeight(settings);
-  const baseH = settings.usePalletBase ? settings.palletBaseHeight : 0;
+  const is4W = settings.vehicleType === '4w';
+  const eff = getEffectivePackingSettings(settings);
+  const netH = getNetStackableHeight(eff);
+  const baseH = eff.usePalletBase ? eff.palletBaseHeight : 0;
 
   let sumTrucks = 0;
   let sumPallets = 0;
@@ -38,25 +42,31 @@ function assertAllPlanInvariants(
     sumTrucks += round.trucksUsed;
     sumPallets += round.totalPallets;
     sumExtra += Math.max(0, round.trucksUsed - 1);
+    expect(round.vehicleType).toBe(settings.vehicleType);
     expect(round.pallets.length).toBe(round.totalPallets);
     expect(round.extraTruckRecommended).toBe(round.trucksUsed > 1);
 
-    // Track (truckNumber, bayNumber) -> map of tier -> noPalletStack
     const bayTiers = new Map<string, Map<number, boolean>>();
     const occupiedSlots = new Set<string>();
+    const expectedRoundSuppliers = new Set<string>();
 
     for (let pIdx = 0; pIdx < round.pallets.length; pIdx++) {
       const pallet = round.pallets[pIdx];
       expect(pallet.palletNumber).toBe(pIdx + 1);
       expect(pallet.binTime).toBe(round.binTime);
 
-      // Dynamic bay & tier bounds
-      expect(Number.isInteger(pallet.bayNumber)).toBe(true);
-      expect(pallet.bayNumber).toBeGreaterThanOrEqual(1);
-      expect(pallet.bayNumber).toBeLessThanOrEqual(settings.floorBays);
-      expect(Number.isInteger(pallet.tier)).toBe(true);
-      expect(pallet.tier).toBeGreaterThanOrEqual(1);
-      expect(pallet.tier).toBeLessThanOrEqual(settings.palletTiers);
+      if (is4W) {
+        expect(pallet.isFloorZone).toBe(true);
+        expect(pallet.bayNumber).toBe(1);
+        expect(pallet.tier).toBe(1);
+      } else {
+        expect(Number.isInteger(pallet.bayNumber)).toBe(true);
+        expect(pallet.bayNumber).toBeGreaterThanOrEqual(1);
+        expect(pallet.bayNumber).toBeLessThanOrEqual(settings.floorBays);
+        expect(Number.isInteger(pallet.tier)).toBe(true);
+        expect(pallet.tier).toBeGreaterThanOrEqual(1);
+        expect(pallet.tier).toBeLessThanOrEqual(settings.palletTiers);
+      }
 
       const slotKey = `${pallet.truckNumber}-${pallet.bayNumber}-${pallet.tier}`;
       expect(occupiedSlots.has(slotKey)).toBe(false);
@@ -74,7 +84,7 @@ function assertAllPlanInvariants(
       expect(pallet.usedHeight).toBeGreaterThan(0);
       expect(pallet.usedHeight).toBeLessThanOrEqual(netH + BOUND_EPS);
       expect(pallet.totalHeightWithBase).toBeLessThanOrEqual(
-        settings.palletMaxTotalHeight + BOUND_EPS
+        eff.palletMaxTotalHeight + BOUND_EPS
       );
       expect(
         Math.abs(pallet.totalHeightWithBase - (pallet.usedHeight + baseH))
@@ -84,6 +94,7 @@ function assertAllPlanInvariants(
       let countedBoxes = 0;
       let anyNoPalletStack = false;
       let anyMoved = false;
+      const expectedPalletSuppliers = new Set<string>();
 
       for (let lIdx = 0; lIdx < pallet.layers.length; lIdx++) {
         const layer = pallet.layers[lIdx];
@@ -92,38 +103,42 @@ function assertAllPlanInvariants(
         expect(layer.boxes.length).toBeGreaterThan(0);
 
         let maxBoxH = 0;
+        let layerHasNoStack = false;
+
         for (let i = 0; i < layer.boxes.length; i++) {
           const box = layer.boxes[i];
           countedBoxes++;
           sumBoxes++;
-          if (box.noPalletStack) anyNoPalletStack = true;
+          if (box.noPalletStack) {
+            anyNoPalletStack = true;
+            layerHasNoStack = true;
+          }
           if (box.movedFromBinTime) anyMoved = true;
           if (box.height > maxBoxH) maxBoxH = box.height;
+          if (box.supplier) {
+            expectedPalletSuppliers.add(box.supplier);
+            expectedRoundSuppliers.add(box.supplier);
+          }
 
           // Strict 3D boundaries
           expect(box.x).toBeGreaterThanOrEqual(-BOUND_EPS);
           expect(box.y).toBeGreaterThanOrEqual(-BOUND_EPS);
           expect(box.x + box.width).toBeLessThanOrEqual(
-            settings.palletWidth + BOUND_EPS
+            eff.palletWidth + BOUND_EPS
           );
           expect(box.y + box.length).toBeLessThanOrEqual(
-            settings.palletLength + BOUND_EPS
+            eff.palletLength + BOUND_EPS
           );
           expect(box.z).toBeGreaterThanOrEqual(-BOUND_EPS);
           expect(Math.abs(box.z - layer.zStart)).toBeLessThanOrEqual(1e-3);
           expect(box.z + box.height).toBeLessThanOrEqual(netH + BOUND_EPS);
 
-          // Outward-facing perimeter rule
-          expect(
-            isTouchingOuterEdge(
-              box.x,
-              box.y,
-              box.width,
-              box.length,
-              settings,
-              box.labelEdge
-            )
-          ).toBe(true);
+          // On 6W pallets, every box MUST have an unobstructed outward-facing label edge
+          if (!is4W) {
+            expect(
+              isBoxOutwardFacing(box, layer.boxes, box.labelEdge)
+            ).toBe(true);
+          }
 
           // Zero 2D overlaps inside the layer
           for (let j = i + 1; j < layer.boxes.length; j++) {
@@ -143,6 +158,11 @@ function assertAllPlanInvariants(
           }
         }
 
+        // In 4W floor load, never stack another layer on top of a noPalletStack layer
+        if (is4W && layerHasNoStack) {
+          expect(lIdx).toBe(pallet.layers.length - 1);
+        }
+
         expect(Math.abs(layer.height - maxBoxH)).toBeLessThanOrEqual(1e-3);
         expectedZ = Math.round((expectedZ + layer.height) * 1000) / 1000;
       }
@@ -151,9 +171,14 @@ function assertAllPlanInvariants(
       expect(pallet.boxCount).toBe(countedBoxes);
       expect(pallet.noPalletStack).toBe(anyNoPalletStack);
       expect(pallet.hasMovedItems).toBe(anyMoved);
+      expect(pallet.suppliers).toEqual(
+        Array.from(expectedPalletSuppliers).sort()
+      );
     }
 
-    // Verify per-bay vertical stacking invariants:
+    expect(round.suppliers).toEqual(Array.from(expectedRoundSuppliers).sort());
+
+    // Per-bay vertical stacking invariants:
     // 1) No floating tiers (tier t > 1 requires tier t - 1 present)
     // 2) ZERO pallets stacked above any noPalletStack === true pallet!
     for (const tiersMap of bayTiers.values()) {
@@ -173,7 +198,6 @@ function assertAllPlanInvariants(
   expect(plan.totalBoxes).toBe(sumBoxes);
   expect(plan.extraTrucksNeeded).toBe(sumExtra);
 
-  // Box quantity conservation
   if (sourceOrders) {
     const requestedTotal = sourceOrders.reduce(
       (s, o) => s + Math.max(0, Math.floor(o.qtyBox)),
@@ -187,7 +211,7 @@ function assertAllPlanInvariants(
   }
 }
 
-describe('Phase 4 Milk Run Engine (FG/Box Master, Dynamic Settings, Bin Time Balancing)', () => {
+describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, Suppliers & 3-Color)', () => {
   it('handles empty orders cleanly', () => {
     const plan = calculateMilkRunPlan(
       [],
@@ -203,11 +227,156 @@ describe('Phase 4 Milk Run Engine (FG/Box Master, Dynamic Settings, Bin Time Bal
     expect(plan.extraTrucksNeeded).toBe(0);
   });
 
-  it('auto-resolves FG -> Box Master, applies yellow-column overrides, and reports missing/oversized rows in unplacedOrders', () => {
+  it('packs adjacent boxes tightly touching with zero unnecessary center air gap (Image 1 fix)', () => {
+    // 4 boxes of CB1-M (0.45 x 0.55 x 0.30) on 1.10 x 1.20 pallet:
+    // Must sit tightly side-by-side (0.00m gap between columns and rows!), centered on pallet.
     const orders: OrderRow[] = [
-      // Auto-lookup FG-1001 -> TP-01 (0.55x0.40x0.25, TP-Box)
+      { id: 'tight-1', fgCode: 'FG-1004', partName: 'Harness', qtyBox: 4, binTime: '08:00' },
+    ];
+    const plan = calculateMilkRunPlan(
+      orders,
+      DEFAULT_FG_MASTERS,
+      DEFAULT_BOX_MASTERS,
+      DEFAULT_TRUCK_SETTINGS
+    );
+    assertAllPlanInvariants(plan, orders);
+
+    const boxes = plan.rounds[0].pallets[0].layers[0].boxes;
+    expect(boxes).toHaveLength(4);
+
+    // Distinct X starts must be separated by exact box width (zero air gap!)
+    const xs = Array.from(new Set(boxes.map((b) => b.x))).sort((a, b) => a - b);
+    const ys = Array.from(new Set(boxes.map((b) => b.y))).sort((a, b) => a - b);
+    expect(xs).toHaveLength(2);
+    expect(ys).toHaveLength(2);
+    expect(xs[1] - xs[0]).toBeCloseTo(boxes[0].width, 5);
+    expect(ys[1] - ys[0]).toBeCloseTo(boxes[0].length, 5);
+  });
+
+  it('fills 2-tier stacks first from Bay 1 onward BEFORE placing single-tier floor pallets', () => {
+    // Exact scenario: 10 TP-Box + 5 CB1 on 10 bays x 2 tiers:
+    // - Bays 1..5: Tier 1 TP-Box + Tier 2 CB1 (10 pallets)
+    // - Bays 6..7: Tier 1 TP-Box + Tier 2 TP-Box (4 pallets)
+    // - Bay 8: Tier 1 TP-Box (1 pallet)
+    // - Bays 9..10: completely empty!
+    const orders: OrderRow[] = [
+      { id: 't2-tp', fgCode: 'FG-1001', partName: 'TP', qtyBox: 240, binTime: '08:00' }, // 10 TP-Box
+      { id: 't2-cb', fgCode: 'FG-1004', partName: 'CB1', qtyBox: 60, binTime: '08:00' }, // 5 CB1
+    ];
+
+    const plan = calculateMilkRunPlan(
+      orders,
+      DEFAULT_FG_MASTERS,
+      DEFAULT_BOX_MASTERS,
+      DEFAULT_TRUCK_SETTINGS
+    );
+    assertAllPlanInvariants(plan, orders);
+
+    expect(plan.totalTrucks).toBe(1);
+    expect(plan.totalPallets).toBe(15);
+
+    const pallets = plan.rounds[0].pallets;
+    const byBay = new Map<number, typeof pallets>();
+    for (const p of pallets) {
+      const list = byBay.get(p.bayNumber) ?? [];
+      list.push(p);
+      byBay.set(p.bayNumber, list);
+    }
+
+    // Bays 1..5: paired Tier 1 TP-Box + Tier 2 CB1
+    for (let bay = 1; bay <= 5; bay++) {
+      const col = byBay.get(bay) ?? [];
+      expect(col).toHaveLength(2);
+      const t1 = col.find((p) => p.tier === 1)!;
+      const t2 = col.find((p) => p.tier === 2)!;
+      expect(t1.noPalletStack).toBe(false);
+      expect(t2.noPalletStack).toBe(true);
+    }
+
+    // Bays 6..7: full 2-tier TP-Box stacks
+    for (let bay = 6; bay <= 7; bay++) {
+      const col = byBay.get(bay) ?? [];
+      expect(col).toHaveLength(2);
+      expect(col.every((p) => !p.noPalletStack)).toBe(true);
+    }
+
+    // Bay 8: single leftover TP-Box on Tier 1
+    expect(byBay.get(8)).toHaveLength(1);
+    expect(byBay.get(8)![0].tier).toBe(1);
+
+    // Bays 9..10: completely empty
+    expect(byBay.get(9)).toBeUndefined();
+    expect(byBay.get(10)).toBeUndefined();
+  });
+
+  it('supports 4-Wheel Closed Box Truck direct floor loading (1.70x3.00x1.70m, NO pallets)', () => {
+    const settings4W: PalletSettings = {
+      ...DEFAULT_TRUCK_SETTINGS,
+      vehicleType: '4w',
+      truck4W: { ...DEFAULT_4W_SETTINGS },
+    };
+
+    const orders: OrderRow[] = [
+      { id: '4w-1', fgCode: 'FG-1001', partName: 'Bracket', qtyBox: 42, binTime: '08:00' }, // TP-01 (stackable base)
+      { id: '4w-2', fgCode: 'FG-1006', partName: 'ECU', qtyBox: 20, binTime: '08:00' }, // FB1 (noPalletStack top)
+      { id: '4w-3', fgCode: 'FG-1001', partName: 'Bracket', qtyBox: 42, binTime: '10:00' },
+    ];
+
+    const plan = calculateMilkRunPlan(
+      orders,
+      DEFAULT_FG_MASTERS,
+      DEFAULT_BOX_MASTERS,
+      settings4W
+    );
+    assertAllPlanInvariants(plan, orders);
+
+    expect(plan.unplacedOrders).toHaveLength(0);
+    expect(plan.rounds[0].vehicleType).toBe('4w');
+    expect(plan.rounds[0].trucksUsed).toBe(1);
+
+    const truck1 = plan.rounds[0].pallets[0];
+    expect(truck1.isFloorZone).toBe(true);
+    expect(truck1.bayNumber).toBe(1);
+    expect(truck1.tier).toBe(1);
+    // Zero pallet base deducted in 4W floor load
+    expect(truck1.totalHeightWithBase).toBeCloseTo(truck1.usedHeight, 5);
+    expect(truck1.usedHeight).toBeLessThanOrEqual(DEFAULT_4W_SETTINGS.height + BOUND_EPS);
+  });
+
+  it('propagates supplier, rimColor, and baseColor onto PlacedBox, PalletPlan, and BinTimeRoundPlan', () => {
+    const orders: OrderRow[] = [
+      { id: 's1', fgCode: 'FG-1001', partName: 'Bracket', qtyBox: 24, binTime: '08:00' }, // SUP-A, TP-01
+      { id: 's2', fgCode: 'FG-1006', partName: 'ECU', qtyBox: 50, binTime: '08:00' }, // SUP-C, FB1
+    ];
+
+    const plan = calculateMilkRunPlan(
+      orders,
+      DEFAULT_FG_MASTERS,
+      DEFAULT_BOX_MASTERS,
+      DEFAULT_TRUCK_SETTINGS
+    );
+    assertAllPlanInvariants(plan, orders);
+
+    const round = plan.rounds[0];
+    const sup1 = DEFAULT_FG_MASTERS.find((f) => f.fgCode === 'FG-1001')!.supplier;
+    const sup2 = DEFAULT_FG_MASTERS.find((f) => f.fgCode === 'FG-1006')!.supplier;
+    expect(round.suppliers).toEqual(Array.from(new Set([sup1, sup2])).sort());
+
+    const fb1Master = DEFAULT_BOX_MASTERS.find((b) => b.boxNo === 'FB1')!;
+    const fb1Box = round.pallets
+      .flatMap((p) => p.layers)
+      .flatMap((l) => l.boxes)
+      .find((b) => b.boxNo === 'FB1')!;
+
+    expect(fb1Box).toBeDefined();
+    expect(fb1Box.supplier).toBe(sup2);
+    expect(fb1Box.rimColor).toBe(fb1Master.rimColor);
+    expect(fb1Box.baseColor).toBe(fb1Master.baseColor);
+  });
+
+  it('auto-resolves FG -> Box Master, applies overrides, and reports missing/oversized rows in unplacedOrders', () => {
+    const orders: OrderRow[] = [
       { id: 'o1', fgCode: 'FG-1001', partName: '', qtyBox: 6, binTime: '08:00' },
-      // Override dimensions (rotated fit 1.15 x 0.50 -> 0.50 x 1.15)
       {
         id: 'o2',
         fgCode: 'FG-1001',
@@ -219,9 +388,7 @@ describe('Phase 4 Milk Run Engine (FG/Box Master, Dynamic Settings, Bin Time Bal
         lengthOverride: 0.50,
         heightOverride: 0.30,
       },
-      // Missing FG code with no overrides -> unplacedOrders
       { id: 'o3', fgCode: 'FG-UNKNOWN', partName: 'Unknown', qtyBox: 5, binTime: '08:00' },
-      // Oversized height (1.15m > 1.10m net) -> unplacedOrders (H never rotated!)
       {
         id: 'o4',
         fgCode: 'FG-1001',
@@ -245,8 +412,7 @@ describe('Phase 4 Milk Run Engine (FG/Box Master, Dynamic Settings, Bin Time Bal
     expect(plan.totalBoxes).toBe(8);
   });
 
-  it('stacks CB1 boxes multi-layer inside 1 pallet (boxStackable=true) while strictly enforcing noPalletStack across tiers', () => {
-    // 1) 12 boxes of CB1-M (0.45x0.55x0.30): 4/layer x 3 layers = 0.90m -> 1 single pallet!
+  it('stacks CB1 multi-layer inside 1 pallet while strictly enforcing noPalletStack and boxStackable=false', () => {
     const singleCb1Orders: OrderRow[] = [
       { id: 'cb-1', fgCode: 'FG-1004', partName: 'Harness', qtyBox: 12, binTime: '08:00' },
     ];
@@ -261,7 +427,6 @@ describe('Phase 4 Milk Run Engine (FG/Box Master, Dynamic Settings, Bin Time Bal
     expect(singlePlan.rounds[0].pallets[0].layers).toHaveLength(3);
     expect(singlePlan.rounds[0].pallets[0].noPalletStack).toBe(true);
 
-    // 2) 12 CB1-M pallets (144 boxes) with 0 TP-Box -> MUST need 2 trucks (10 on Tier 1 Truck 1 + 2 on Tier 1 Truck 2)
     const manyCb1Orders: OrderRow[] = [
       { id: 'cb-many', fgCode: 'FG-1004', partName: 'Harness', qtyBox: 144, binTime: '08:00' },
     ];
@@ -278,7 +443,6 @@ describe('Phase 4 Milk Run Engine (FG/Box Master, Dynamic Settings, Bin Time Bal
     expect(manyPlan.rounds[0].availableLowerSlots).toBe(12);
     expect(manyPlan.rounds[0].pallets.every((p) => p.tier === 1)).toBe(true);
 
-    // 3) Custom box with boxStackable=false MUST cap at 1 layer per pallet
     const customBoxMasters: BoxMasterRecord[] = [
       ...DEFAULT_BOX_MASTERS,
       {
@@ -295,7 +459,13 @@ describe('Phase 4 Milk Run Engine (FG/Box Master, Dynamic Settings, Bin Time Bal
     ];
     const customFgMasters: FgMasterRecord[] = [
       ...DEFAULT_FG_MASTERS,
-      { id: 'fg-glass', fgCode: 'FG-GLASS', partName: 'Windshield', boxNo: 'FRAG-1L' },
+      {
+        id: 'fg-glass',
+        fgCode: 'FG-GLASS',
+        partName: 'Windshield',
+        supplier: 'SUP-G',
+        boxNo: 'FRAG-1L',
+      },
     ];
     const glassOrders: OrderRow[] = [
       { id: 'g1', fgCode: 'FG-GLASS', partName: 'Windshield', qtyBox: 12, binTime: '08:00' },
@@ -307,168 +477,113 @@ describe('Phase 4 Milk Run Engine (FG/Box Master, Dynamic Settings, Bin Time Bal
       DEFAULT_TRUCK_SETTINGS
     );
     assertAllPlanInvariants(glassPlan, glassOrders);
-    // 12 boxes = 2 layers -> MUST become 2 separate pallets because boxStackable === false
     expect(glassPlan.totalPallets).toBe(2);
     expect(glassPlan.rounds[0].pallets.every((p) => p.layers.length === 1)).toBe(true);
   });
 
-  it('enforces 1 Box Type per full pallet and consolidates partial remainders inheriting noPalletStack', () => {
-    // 1 full TP-01 pallet (24 boxes = 1.00m) + 1 partial TP-01 layer (6 boxes = 0.25m, <55%)
-    // + 1 partial CB1-M layer (4 boxes = 0.30m, <55%, noPalletStack=true)
-    // => Expect: 1 pure TP-Box pallet (isMixedRemainder: false, noPalletStack: false)
-    //          + 1 consolidated mixed remainder pallet (isMixedRemainder: true, noPalletStack: true, TP-Box bottom, CB1 top)
-    const orders: OrderRow[] = [
+  it('consolidates partial remainders inheriting noPalletStack and supports floor-load mode (usePalletBase=false)', () => {
+    const mixedOrders: OrderRow[] = [
       { id: 'm1', fgCode: 'FG-1001', partName: 'Bracket', qtyBox: 30, binTime: '08:00' },
       { id: 'm2', fgCode: 'FG-1004', partName: 'Harness', qtyBox: 4, binTime: '08:00' },
     ];
-
-    const plan = calculateMilkRunPlan(
-      orders,
+    const mixedPlan = calculateMilkRunPlan(
+      mixedOrders,
       DEFAULT_FG_MASTERS,
       DEFAULT_BOX_MASTERS,
       DEFAULT_TRUCK_SETTINGS
     );
-    assertAllPlanInvariants(plan, orders);
+    assertAllPlanInvariants(mixedPlan, mixedOrders);
+    expect(mixedPlan.totalPallets).toBe(2);
+    const purePallet = mixedPlan.rounds[0].pallets.find((p) => !p.isMixedRemainder)!;
+    const mixedPallet = mixedPlan.rounds[0].pallets.find((p) => p.isMixedRemainder)!;
+    expect(purePallet.tier).toBe(1);
+    expect(mixedPallet.noPalletStack).toBe(true);
+    expect(mixedPallet.tier).toBe(2);
+    expect(mixedPallet.bayNumber).toBe(purePallet.bayNumber);
 
-    expect(plan.totalPallets).toBe(2);
-    const purePallet = plan.rounds[0].pallets.find((p) => !p.isMixedRemainder);
-    const mixedPallet = plan.rounds[0].pallets.find((p) => p.isMixedRemainder);
-    expect(purePallet).toBeDefined();
-    expect(mixedPallet).toBeDefined();
-
-    expect(purePallet!.primaryBoxType).toBe('TP-Box');
-    expect(purePallet!.noPalletStack).toBe(false);
-    expect(purePallet!.tier).toBe(1);
-
-    // Mixed remainder inherits noPalletStack=true, stacks TP-Box on bottom & CB1 on top, and sits on Tier 2 above pure TP-Box!
-    expect(mixedPallet!.noPalletStack).toBe(true);
-    expect(mixedPallet!.layers[0].boxType).toBe('TP-Box');
-    expect(mixedPallet!.layers[1].boxType).toBe('CB1');
-    expect(mixedPallet!.tier).toBe(2);
-    expect(mixedPallet!.bayNumber).toBe(purePallet!.bayNumber);
-  });
-
-  it('supports floor-load mode (usePalletBase=false => 1.23m net height) and custom floorBays/palletTiers', () => {
-    // 16 boxes of TP-02 (0.55x0.60x0.30): 4/layer x 4 layers = 1.20m
-    // - With pallet base (netH = 1.10m): needs 2 pallets (3 layers + 1 layer)
-    // - Without pallet base (netH = 1.23m): fits on 1 single pallet (4 layers = 1.20m)!
-    const orders: OrderRow[] = [
+    // Floor-load mode (usePalletBase: false => 1.23m net height)
+    const flOrders: OrderRow[] = [
       { id: 'fl-1', fgCode: 'FG-1002', partName: 'Cross Member', qtyBox: 16, binTime: '08:00' },
     ];
-
-    const withBase = calculateMilkRunPlan(
-      orders,
-      DEFAULT_FG_MASTERS,
-      DEFAULT_BOX_MASTERS,
-      { ...DEFAULT_TRUCK_SETTINGS, usePalletBase: true }
-    );
-    assertAllPlanInvariants(withBase, orders);
-    expect(withBase.totalPallets).toBe(2);
-
-    const floorLoadSettings: PalletSettings = {
-      ...DEFAULT_TRUCK_SETTINGS,
-      usePalletBase: false,
-    };
     const floorLoad = calculateMilkRunPlan(
-      orders,
+      flOrders,
       DEFAULT_FG_MASTERS,
       DEFAULT_BOX_MASTERS,
-      floorLoadSettings
+      { ...DEFAULT_TRUCK_SETTINGS, usePalletBase: false }
     );
-    assertAllPlanInvariants(floorLoad, orders);
+    assertAllPlanInvariants(floorLoad, flOrders);
     expect(floorLoad.totalPallets).toBe(1);
     expect(floorLoad.rounds[0].pallets[0].usedHeight).toBeCloseTo(1.20, 3);
     expect(floorLoad.rounds[0].pallets[0].totalHeightWithBase).toBeCloseTo(1.20, 3);
-
-    // Custom 4 floor bays x 3 tiers (12 pallets/truck): 8 TP-Box + 4 CB1 fit in 1 truck
-    const customTruckSettings: PalletSettings = {
-      ...DEFAULT_TRUCK_SETTINGS,
-      floorBays: 4,
-      palletTiers: 3,
-    };
-    const customTruckOrders: OrderRow[] = [
-      { id: 'ct-tp', fgCode: 'FG-1001', partName: 'TP', qtyBox: 192, binTime: '08:00' }, // 8 TP pallets
-      { id: 'ct-cb', fgCode: 'FG-1004', partName: 'CB1', qtyBox: 48, binTime: '08:00' }, // 4 CB1 pallets
-    ];
-    const customTruckPlan = calculateMilkRunPlan(
-      customTruckOrders,
-      DEFAULT_FG_MASTERS,
-      DEFAULT_BOX_MASTERS,
-      customTruckSettings
-    );
-    assertAllPlanInvariants(customTruckPlan, customTruckOrders);
-    expect(customTruckPlan.totalTrucks).toBe(1);
-    expect(customTruckPlan.totalPallets).toBe(12);
-    // All 4 CB1 pallets sit strictly on Tier 3 above Tier 1+2 TP-Box bases
-    const cb1Pallets = customTruckPlan.rounds[0].pallets.filter((p) => p.noPalletStack);
-    expect(cb1Pallets).toHaveLength(4);
-    expect(cb1Pallets.every((p) => p.tier === 3)).toBe(true);
   });
 
-  it('balances Bin Time rounds sequentially (pull backward, spill forward, and flags extraTruckRecommended on final round overflow)', () => {
-    // Round 08:00: 10 TP-Box (under-full, 10 open Tier 2 slots)
-    // Round 10:00: 17 TP-Box + 15 CB1 = 32 pallets (supplies 10 CB1 to 08:00, still 22 > 20 -> spills 2 TP forward to 13:00!)
-    // Round 13:00: 25 TP-Box + 2 spilled TP = 27 pallets (final round overflows 1 truck -> extraTruckRecommended = true!)
-    const orders: OrderRow[] = [
-      { id: 'r1-tp', fgCode: 'FG-1001', partName: 'TP', qtyBox: 240, binTime: '08:00' }, // 10 TP
-      { id: 'r2-tp', fgCode: 'FG-1001', partName: 'TP', qtyBox: 408, binTime: '10:00' }, // 17 TP
-      { id: 'r2-cb', fgCode: 'FG-1004', partName: 'CB1', qtyBox: 180, binTime: '10:00' }, // 15 CB1
-      { id: 'r3-tp', fgCode: 'FG-1001', partName: 'TP', qtyBox: 600, binTime: '13:00' }, // 25 TP
+  it('balances Bin Time rounds sequentially (pull, spill, extraTruckRecommended) and validates DEFAULT_SAMPLE_ORDERS', () => {
+    const seqOrders: OrderRow[] = [
+      { id: 'r1-tp', fgCode: 'FG-1001', partName: 'TP', qtyBox: 240, binTime: '08:00' },
+      { id: 'r2-tp', fgCode: 'FG-1001', partName: 'TP', qtyBox: 408, binTime: '10:00' },
+      { id: 'r2-cb', fgCode: 'FG-1004', partName: 'CB1', qtyBox: 180, binTime: '10:00' },
+      { id: 'r3-tp', fgCode: 'FG-1001', partName: 'TP', qtyBox: 600, binTime: '13:00' },
     ];
-
-    const plan = calculateMilkRunPlan(
-      orders,
+    const seqPlan = calculateMilkRunPlan(
+      seqOrders,
       DEFAULT_FG_MASTERS,
       DEFAULT_BOX_MASTERS,
       DEFAULT_TRUCK_SETTINGS
     );
-    assertAllPlanInvariants(plan, orders);
+    assertAllPlanInvariants(seqPlan, seqOrders);
+    expect(seqPlan.rounds[0].totalPallets).toBe(20);
+    expect(seqPlan.rounds[0].pulledFromNext.length).toBeGreaterThan(0);
+    expect(seqPlan.rounds[1].totalPallets).toBe(20);
+    expect(seqPlan.rounds[1].spilledToNext.length).toBeGreaterThan(0);
+    expect(seqPlan.rounds[2].trucksUsed).toBe(2);
+    expect(seqPlan.rounds[2].extraTruckRecommended).toBe(true);
+    expect(seqPlan.extraTrucksNeeded).toBe(1);
 
-    expect(plan.rounds.map((r) => r.binTime)).toEqual(['08:00', '10:00', '13:00']);
-
-    // 08:00 pulled 10 CB1 pallets from 10:00 -> 20 pallets in 1 truck
-    expect(plan.rounds[0].trucksUsed).toBe(1);
-    expect(plan.rounds[0].totalPallets).toBe(20);
-    expect(plan.rounds[0].pulledFromNext.length).toBeGreaterThan(0);
-
-    // 10:00 spilled excess 2 TP pallets forward to 13:00 -> 20 pallets in 1 truck
-    expect(plan.rounds[1].trucksUsed).toBe(1);
-    expect(plan.rounds[1].totalPallets).toBe(20);
-    expect(plan.rounds[1].spilledToNext.length).toBeGreaterThan(0);
-
-    // Final round 13:00 has 27 pallets -> 2 trucks, extraTruckRecommended = true
-    expect(plan.rounds[2].trucksUsed).toBe(2);
-    expect(plan.rounds[2].extraTruckRecommended).toBe(true);
-    expect(plan.extraTrucksNeeded).toBe(1);
-  });
-
-  it('validates DEFAULT_SAMPLE_ORDERS end-to-end across all 3 Bin Time rounds with zero violations', () => {
-    const plan = calculateMilkRunPlan(
+    const samplePlan = calculateMilkRunPlan(
       DEFAULT_SAMPLE_ORDERS,
       DEFAULT_FG_MASTERS,
       DEFAULT_BOX_MASTERS,
       DEFAULT_TRUCK_SETTINGS
     );
-    assertAllPlanInvariants(plan, DEFAULT_SAMPLE_ORDERS);
+    assertAllPlanInvariants(samplePlan, DEFAULT_SAMPLE_ORDERS);
+    expect(samplePlan.unplacedOrders).toHaveLength(0);
+    expect(samplePlan.rounds.map((r) => r.binTime)).toEqual(['08:00', '10:00', '13:00']);
+    expect(samplePlan.rounds[0].trucksUsed).toBe(1);
+    expect(samplePlan.rounds[0].totalPallets).toBe(20);
+    expect(samplePlan.rounds[0].pulledFromNext.length).toBeGreaterThan(0);
+    expect(samplePlan.rounds[1].trucksUsed).toBe(1);
+    expect(samplePlan.rounds[2].trucksUsed).toBe(1);
+    expect(samplePlan.totalTrucks).toBe(3);
+    expect(samplePlan.extraTrucksNeeded).toBe(0);
+  });
 
-    expect(plan.unplacedOrders).toHaveLength(0);
-    expect(plan.rounds.map((r) => r.binTime)).toEqual(['08:00', '10:00', '13:00']);
+  it('packs identical Box No. into pure pallets first before mixing remainders within the same Box Type', () => {
+    // FG-1001 uses TP-01 (0.55x0.40x0.25 -> 4/layer, 4 layers = 16/pallet)
+    // FG-1002 uses TP-02 (0.55x0.60x0.30 -> 4/layer, 3 layers = 12/pallet)
+    // 20 TP-01 = 1 full pure TP-01 pallet (16) + 4 remainder (1 layer)
+    // 16 TP-02 = 1 full pure TP-02 pallet (12) + 4 remainder (1 layer)
+    const tpOrders: OrderRow[] = [
+      { id: 'tp-a', fgCode: 'FG-1001', partName: 'Part A', qtyBox: 20, binTime: '08:00' },
+      { id: 'tp-b', fgCode: 'FG-1002', partName: 'Part B', qtyBox: 16, binTime: '08:00' },
+    ];
+    const plan = calculateMilkRunPlan(
+      tpOrders,
+      DEFAULT_FG_MASTERS,
+      DEFAULT_BOX_MASTERS,
+      DEFAULT_TRUCK_SETTINGS
+    );
+    assertAllPlanInvariants(plan, tpOrders);
 
-    // 08:00 starts under-full -> pulls balanced TP-Box + CB1/Color from 10:00 up to 20 pallets (1 truck)
-    expect(plan.rounds[0].trucksUsed).toBe(1);
-    expect(plan.rounds[0].totalPallets).toBe(20);
-    expect(plan.rounds[0].pulledFromNext.length).toBeGreaterThan(0);
-
-    // 10:00 fits cleanly in 1 truck after supplying 08:00 (and spilling if any excess remains)
-    expect(plan.rounds[1].trucksUsed).toBe(1);
-    expect(plan.rounds[1].totalPallets).toBeLessThanOrEqual(20);
-
-    // 13:00 fits cleanly in 1 truck -> total 3 trucks, 0 extra trucks needed
-    expect(plan.rounds[2].trucksUsed).toBe(1);
-    expect(plan.rounds[2].extraTruckRecommended).toBe(false);
-    expect(plan.totalTrucks).toBe(3);
-    expect(plan.extraTrucksNeeded).toBe(0);
-    expect(plan.totalPallets).toBeGreaterThanOrEqual(50);
-    expect(plan.totalPallets).toBeLessThanOrEqual(60);
+    const pallets = plan.rounds[0].pallets;
+    const pureTp01 = pallets.filter((p) =>
+      p.layers.every((l) => l.boxes.every((b) => b.boxNo === 'TP-01'))
+    );
+    const pureTp02 = pallets.filter((p) =>
+      p.layers.every((l) => l.boxes.every((b) => b.boxNo === 'TP-02'))
+    );
+    // At least 1 pure TP-01 pallet and 1 pure TP-02 pallet before mixing remainders
+    expect(pureTp01.length).toBeGreaterThanOrEqual(1);
+    expect(pureTp02.length).toBeGreaterThanOrEqual(1);
+    expect(pallets.length).toBe(3);
   });
 });

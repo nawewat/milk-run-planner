@@ -11,6 +11,7 @@ import {
 } from '../types/milkrun';
 import {
   buildPalletDraftsForRound,
+  getEffectivePackingSettings,
   materializeLayerBoxes,
   round1,
   round3,
@@ -25,15 +26,17 @@ interface PositionedDraft {
 }
 
 /**
- * Allocate PalletDrafts across trucks of (floorBays x palletTiers) slots while strictly
- * enforcing noPalletStack:
- * - Stackable pallets (noPalletStack === false, e.g. TP-Box) fill Tier 1 first.
- * - Top-only pallets (noPalletStack === true, e.g. CB1, Color Box, mixed remainder with fragile)
- *   sit on upper tiers directly above stackable bases whenever available.
- * - Remaining stackable pallets stack on upper tiers above stackable bases (e.g. TP-Box x 2 tiers).
- * - Excess top-only pallets sit alone on empty Tier 1 bays with upper tiers strictly empty,
- *   incrementing availableLowerSlots (since a stackable TP-Box pallet could slide underneath).
- * - ZERO noPalletStack pallet ever has another pallet stacked at tier > itsTier in the same bay.
+ * Allocate PalletDrafts across trucks while strictly enforcing:
+ * - For '4w' (Closed Box Truck, Direct Floor Load): each draft is 1 4W truck (bay 1, tier 1, isFloorZone: true).
+ * - For '6w' (Pallet Truck, floorBays x palletTiers):
+ *   2-TIER-FIRST FILLING ORDER from Bay 1 onward:
+ *   1) Form complete T-tier stacks pairing (T-1) stackable bases + 1 topOnly pallet on top (Bays 1..k).
+ *   2) While >= T stackables remain, form complete T-tier all-stackable stacks (TP-Box x T) in next bays
+ *      BEFORE placing any single-tier floor pallets!
+ *   3) Place any < T leftover stackables on Tier 1..m of the next bay (pairing 1 topOnly above if available).
+ *   4) Place any remaining topOnly pallets alone on empty Tier 1 bays (upper tiers strictly blocked;
+ *      increments availableLowerSlots when T >= 2).
+ *   ZERO noPalletStack pallet ever has another pallet stacked at tier > itsTier in the same bay.
  */
 export function allocatePalletsToTrucks(
   drafts: PalletDraft[],
@@ -48,11 +51,13 @@ export function allocatePalletsToTrucks(
     return { pallets: [], trucksUsed: 0, availableLowerSlots: 0 };
   }
 
-  const floorBays = Math.max(1, Math.floor(settings.floorBays));
-  const palletTiers = Math.max(1, Math.floor(settings.palletTiers));
-  const netH = getNetStackableHeight(settings);
-  const baseH = settings.usePalletBase ? settings.palletBaseHeight : 0;
-  const palletNetVolume = settings.palletWidth * settings.palletLength * netH;
+  const is4W = settings.vehicleType === '4w';
+  const eff = getEffectivePackingSettings(settings);
+  const floorBays = Math.max(1, Math.floor(eff.floorBays));
+  const palletTiers = Math.max(1, Math.floor(eff.palletTiers));
+  const netH = getNetStackableHeight(eff);
+  const baseH = eff.usePalletBase ? eff.palletBaseHeight : 0;
+  const deckNetVolume = eff.palletWidth * eff.palletLength * netH;
 
   const sortDrafts = (list: PalletDraft[]): PalletDraft[] =>
     [...list].sort((a, b) => {
@@ -65,92 +70,105 @@ export function allocatePalletsToTrucks(
       return b.layers.length - a.layers.length;
     });
 
-  const stackables = sortDrafts(drafts.filter((d) => !d.noPalletStack));
-  const topOnlys = sortDrafts(drafts.filter((d) => d.noPalletStack));
-
   const positioned: PositionedDraft[] = [];
   let truckNumber = 0;
   let availableLowerSlots = 0;
 
-  while (stackables.length > 0 || topOnlys.length > 0) {
-    truckNumber++;
-    const bayColumns: PalletDraft[][] = Array.from(
-      { length: floorBays },
-      () => []
-    );
-
-    // Step 1: Fill Tier 1 (floor) bays with stackable pallets (TP-Box)
-    for (let b = 0; b < floorBays; b++) {
-      if (stackables.length === 0) break;
-      bayColumns[b].push(stackables.shift()!);
+  if (is4W) {
+    const sorted = sortDrafts(drafts);
+    for (let i = 0; i < sorted.length; i++) {
+      truckNumber = i + 1;
+      positioned.push({
+        truckNumber,
+        bayNumber: 1,
+        tier: 1,
+        draft: sorted[i],
+      });
     }
+  } else {
+    const stackables = sortDrafts(drafts.filter((d) => !d.noPalletStack));
+    const topOnlys = sortDrafts(drafts.filter((d) => d.noPalletStack));
 
-    // Step 2: For 3+ tier trucks, fill intermediate tiers (2 .. palletTiers - 1) with stackables
-    for (let tierIdx = 1; tierIdx < palletTiers - 1; tierIdx++) {
-      for (let b = 0; b < floorBays; b++) {
-        if (stackables.length === 0) break;
-        const col = bayColumns[b];
-        if (col.length === tierIdx && !col[tierIdx - 1].noPalletStack) {
-          col.push(stackables.shift()!);
+    while (stackables.length > 0 || topOnlys.length > 0) {
+      truckNumber++;
+      const bayColumns: PalletDraft[][] = Array.from(
+        { length: floorBays },
+        () => []
+      );
+      let bay = 0;
+
+      if (palletTiers === 1) {
+        // Single-tier truck: fill stackables then topOnlys sequentially from Bay 1
+        while (bay < floorBays && stackables.length > 0) {
+          bayColumns[bay].push(stackables.shift()!);
+          bay++;
         }
-      }
-    }
+        while (bay < floorBays && topOnlys.length > 0) {
+          bayColumns[bay].push(topOnlys.shift()!);
+          bay++;
+        }
+      } else {
+        // Multi-tier truck (T >= 2): ALWAYS fill full T-tier stacks first from Bay 1 onward!
 
-    // Step 3: Place topOnly (noPalletStack) pallets on upper tier directly above stackable bases
-    if (palletTiers >= 2) {
-      for (let b = 0; b < floorBays; b++) {
-        if (topOnlys.length === 0) break;
-        const col = bayColumns[b];
-        if (
-          col.length >= 1 &&
-          col.length < palletTiers &&
-          !col[col.length - 1].noPalletStack
+        // Step 1: Pair (T - 1) stackables underneath 1 topOnly pallet
+        const basesPerTop = palletTiers - 1;
+        while (
+          bay < floorBays &&
+          topOnlys.length > 0 &&
+          stackables.length >= basesPerTop
         ) {
-          col.push(topOnlys.shift()!);
+          for (let t = 0; t < basesPerTop; t++) {
+            bayColumns[bay].push(stackables.shift()!);
+          }
+          bayColumns[bay].push(topOnlys.shift()!);
+          bay++;
         }
-      }
-    }
 
-    // Step 4: Stack remaining stackable pallets onto open upper tiers above stackable bases
-    for (let tierIdx = 1; tierIdx < palletTiers; tierIdx++) {
-      for (let b = 0; b < floorBays; b++) {
-        if (stackables.length === 0) break;
-        const col = bayColumns[b];
-        if (col.length === tierIdx && !col[tierIdx - 1].noPalletStack) {
-          col.push(stackables.shift()!);
+        // Step 2: Form complete T-tier all-stackable stacks (e.g. TP-Box Tier 1 + Tier 2)
+        while (bay < floorBays && stackables.length >= palletTiers) {
+          for (let t = 0; t < palletTiers; t++) {
+            bayColumns[bay].push(stackables.shift()!);
+          }
+          bay++;
         }
-      }
-    }
 
-    // Step 5: Place any remaining topOnly pallets alone on empty Tier 1 bays (upper tiers strictly empty)
-    for (let b = 0; b < floorBays; b++) {
-      if (topOnlys.length === 0) break;
-      const col = bayColumns[b];
-      if (col.length === 0) {
-        col.push(topOnlys.shift()!);
-        if (palletTiers >= 2) {
+        // Step 3: Place leftover (< T) stackables into the next bay (and pair 1 topOnly on top if available)
+        if (bay < floorBays && stackables.length > 0) {
+          while (stackables.length > 0 && bayColumns[bay].length < palletTiers) {
+            bayColumns[bay].push(stackables.shift()!);
+          }
+          if (topOnlys.length > 0 && bayColumns[bay].length < palletTiers) {
+            bayColumns[bay].push(topOnlys.shift()!);
+          }
+          bay++;
+        }
+
+        // Step 4: Place any remaining topOnly pallets alone on empty Tier 1 bays (upper tiers strictly empty)
+        while (bay < floorBays && topOnlys.length > 0) {
+          bayColumns[bay].push(topOnlys.shift()!);
           availableLowerSlots++;
+          bay++;
         }
       }
-    }
 
-    // Collect positioned drafts ordered by tier asc, bayNumber asc
-    for (let tierIdx = 0; tierIdx < palletTiers; tierIdx++) {
-      for (let b = 0; b < floorBays; b++) {
-        const draft = bayColumns[b][tierIdx];
-        if (draft) {
-          positioned.push({
-            truckNumber,
-            bayNumber: b + 1,
-            tier: tierIdx + 1,
-            draft,
-          });
+      // Emit positioned drafts ordered by tier asc, bayNumber asc (consistent pallet numbering)
+      for (let tierIdx = 0; tierIdx < palletTiers; tierIdx++) {
+        for (let b = 0; b < floorBays; b++) {
+          const draft = bayColumns[b][tierIdx];
+          if (draft) {
+            positioned.push({
+              truckNumber,
+              bayNumber: b + 1,
+              tier: tierIdx + 1,
+              draft,
+            });
+          }
         }
       }
     }
   }
 
-  // Materialize PalletPlan objects with exact Z coordinates and utilization metrics
+  // Materialize PalletPlan objects with exact Z coordinates, suppliers, and utilization metrics
   const pallets: PalletPlan[] = positioned.map((entry, idx) => {
     const palletNumber = idx + 1;
     const { truckNumber: tNum, bayNumber, tier, draft } = entry;
@@ -161,6 +179,7 @@ export function allocatePalletsToTrucks(
     let boxCount = 0;
     let hasMovedItems = false;
     let noPalletStack = false;
+    const supplierSet = new Set<string>();
 
     for (let li = 0; li < draft.layers.length; li++) {
       const built = draft.layers[li];
@@ -177,6 +196,7 @@ export function allocatePalletsToTrucks(
         boxCount++;
         if (pb.movedFromBinTime) hasMovedItems = true;
         if (pb.noPalletStack) noPalletStack = true;
+        if (pb.supplier) supplierSet.add(pb.supplier);
       }
 
       layers.push({
@@ -196,8 +216,8 @@ export function allocatePalletsToTrucks(
     const heightUtilizationPct =
       netH > 0 ? Math.min(100, round1((usedHeight / netH) * 100)) : 0;
     const volumeUtilizationPct =
-      palletNetVolume > 0
-        ? Math.min(100, round1((totalBoxVolume / palletNetVolume) * 100))
+      deckNetVolume > 0
+        ? Math.min(100, round1((totalBoxVolume / deckNetVolume) * 100))
         : 0;
 
     return {
@@ -209,6 +229,8 @@ export function allocatePalletsToTrucks(
       primaryBoxType: draft.primaryBoxType,
       isMixedRemainder: draft.isMixedRemainder,
       noPalletStack,
+      ...(is4W || draft.isFloorZone ? { isFloorZone: true } : {}),
+      suppliers: Array.from(supplierSet).sort(),
       layers,
       usedHeight,
       totalHeightWithBase,
@@ -236,6 +258,8 @@ export function packBinTimeRound(
   pulledFromNext: MovedOrderSummary[] = [],
   spilledToNext: MovedOrderSummary[] = []
 ): BinTimeRoundPlan {
+  const is4W = settings.vehicleType === '4w';
+  const eff = getEffectivePackingSettings(settings);
   const drafts = buildPalletDraftsForRound(validOrders, settings);
   const { pallets, trucksUsed, availableLowerSlots } = allocatePalletsToTrucks(
     drafts,
@@ -244,14 +268,9 @@ export function packBinTimeRound(
   );
 
   const totalPallets = pallets.length;
-  const maxPerTruck = getMaxPalletsPerTruck(settings);
+  const maxPerTruck = getMaxPalletsPerTruck(eff);
   const truckCapacityPallets =
     trucksUsed > 0 ? trucksUsed * maxPerTruck : maxPerTruck;
-
-  const palletSlotUtilizationPct =
-    totalPallets === 0
-      ? 0
-      : Math.min(100, round1((totalPallets / truckCapacityPallets) * 100));
 
   const avgPalletHeightUtilizationPct =
     totalPallets === 0
@@ -261,19 +280,51 @@ export function packBinTimeRound(
             totalPallets
         );
 
+  const avgPalletVolumeUtilizationPct =
+    totalPallets === 0
+      ? 0
+      : round1(
+          pallets.reduce((sum, p) => sum + p.volumeUtilizationPct, 0) /
+            totalPallets
+        );
+
+  const palletSlotUtilizationPct =
+    totalPallets === 0
+      ? 0
+      : is4W
+        ? avgPalletVolumeUtilizationPct
+        : Math.min(100, round1((totalPallets / truckCapacityPallets) * 100));
+
   const overallUtilizationPct =
     totalPallets === 0
       ? 0
-      : Math.min(
-          100,
-          round1(
-            palletSlotUtilizationPct * 0.65 +
-              avgPalletHeightUtilizationPct * 0.35
+      : is4W
+        ? Math.min(
+            100,
+            round1(
+              avgPalletVolumeUtilizationPct * 0.6 +
+                avgPalletHeightUtilizationPct * 0.4
+            )
           )
-        );
+        : Math.min(
+            100,
+            round1(
+              palletSlotUtilizationPct * 0.65 +
+                avgPalletHeightUtilizationPct * 0.35
+            )
+          );
+
+  const roundSuppliers = new Set<string>();
+  for (const p of pallets) {
+    for (const sup of p.suppliers) {
+      roundSuppliers.add(sup);
+    }
+  }
 
   return {
     binTime,
+    vehicleType: settings.vehicleType,
+    suppliers: Array.from(roundSuppliers).sort(),
     trucksUsed,
     extraTruckRecommended: trucksUsed > 1,
     totalPallets,

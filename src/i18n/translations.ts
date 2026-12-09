@@ -19,7 +19,9 @@ export const TRANSLATIONS = {
     tabBoxMaster: 'ข้อมูลกล่อง',
     tabManual: 'คู่มือ',
 
-    // Quick Jumps
+    // Theme & Quick Jumps
+    darkMode: 'โหมดมืด',
+    lightMode: 'โหมดสว่าง',
     viewTruck3d: 'ดูรถ 3 มิติ',
     manageOrders: 'จัดการออเดอร์',
 
@@ -41,8 +43,26 @@ export const TRANSLATIONS = {
     search: 'ค้นหา...',
     clear: 'ล้าง',
     close: 'ปิด',
+    hideDetail: 'ซ่อนรายละเอียด',
     replaceMode: 'แทนที่ทั้งหมด',
     appendMode: 'เพิ่มต่อท้าย',
+
+    // Vehicle & Supplier
+    supplier: 'Supplier',
+    allSuppliers: 'ทุก Supplier',
+    vehicleType: 'ประเภทรถ',
+    vehicle6W: 'รถ 6 ล้อ (พาเลท)',
+    vehicle4W: 'รถ 4 ล้อตู้ทึบ (วางพื้น)',
+    truck4WDimensions: 'ขนาดตู้รถ 4 ล้อ (วางพื้นตรง)',
+    chooseVehicleBeforeUpload: 'เลือกประเภทรถก่อนอัปโหลดข้อมูล',
+    floorZone: 'พื้นที่วางพื้น',
+    openSideWall: 'เปิดผนังข้าง',
+    closeSideWall: 'ปิดผนังข้าง',
+
+    // 3-Color Box Customization
+    bodyColor: 'สีตัวกล่อง',
+    rimColor: 'สีขอบบน',
+    baseColor: 'สีฐานล่าง',
 
     // KPIs & Summary
     totalTrucks: 'รถทั้งหมด',
@@ -101,7 +121,7 @@ export const TRANSLATIONS = {
     palletBaseHeight: 'ความสูงฐานพาเลท (ม.)',
     netStackHeight: 'ความสูงวางกล่องสุทธิ (ม.)',
 
-    // Visualizer Controls
+    // Visualizer Controls & Simplified Labels
     view3DTruck: 'รถ 3 มิติ',
     view2DGrid: 'ผังพาเลท 2D',
     palletInspector: 'รายละเอียดพาเลท',
@@ -126,6 +146,11 @@ export const TRANSLATIONS = {
     bayLabel: 'Bay',
     tierLabel: 'Tier',
     selectPalletHint: 'คลิกพาเลทเพื่อดู 3D/2D',
+    clickPalletHint: 'คลิกที่พาเลทเพื่อดูรายละเอียด',
+    simpleLayer: 'ชั้น',
+    simpleBoxes: 'กล่อง',
+    simpleHeight: 'สูง',
+    simpleArea: 'พื้นที่',
 
     // Master Headers
     fgMasterTitle: 'ข้อมูล FG',
@@ -137,18 +162,18 @@ export const TRANSLATIONS = {
     // Concise Step 1-5 Manual
     manualTitle: 'คู่มือการใช้งาน (5 ขั้นตอน)',
     step1Title: '1. ตั้งค่าข้อมูลกล่อง (Box Master)',
-    step1Desc: 'กำหนด Box No., ประเภทกล่อง, ขนาด ก×ย×ส (ม.), สี และกฎห้ามวางพาเลททับ',
+    step1Desc: 'กำหนด Box No., ประเภทกล่อง, ขนาด ก×ย×ส (ม.), สีตัว/ขอบ/ฐาน และกฎห้ามวางพาเลททับ',
     step2Title: '2. ผูกข้อมูล FG (FG Master)',
-    step2Desc: 'ผูก FG Code กับชื่อชิ้นส่วนและ Box No. (เพิ่มเองหรืออัปโหลด Excel/CSV)',
-    step3Title: '3. นำเข้าออเดอร์ตาม Bin Time',
-    step3Desc: 'อัปโหลดไฟล์ Order (.xlsx/.csv) ระบุ FG Code, Qty_Box, Bin Time ระบบดึงขนาดให้อัตโนมัติ',
+    step2Desc: 'ผูก FG Code กับชื่อชิ้นส่วน, Supplier และ Box No. (เพิ่มเองหรืออัปโหลด Excel/CSV)',
+    step3Title: '3. เลือกรถ 6 ล้อ/4 ล้อ และนำเข้าออเดอร์',
+    step3Desc: 'เลือกรถ 6 ล้อ (พาเลท) หรือ 4 ล้อตู้ทึบ (วางพื้น) แล้วอัปโหลด Order (.xlsx/.csv) ระบบดึงขนาดให้อัตโนมัติ',
     step4Title: '4. ตรวจสอบสมดุลรอบเวลาในหน้าภาพรวม',
-    step4Desc: 'ระบบดึง-เลื่อนออเดอร์ข้ามรอบเวลาและคำนวณรถเสริมอัตโนมัติ ปรับช่องรถได้ที่เมนูตั้งค่ารถ',
+    step4Desc: 'คลิกรอบ Bin Time เพื่อเปิดป๊อปอัป 3D และกรองไฮไลต์ตาม Supplier ได้ทันที',
     step5Title: '5. ตรวจภาพรถ 3 มิติ และส่งออก Excel',
-    step5Desc: 'เปิด-ปิดปีกนกรถ 3D, คลิกพาเลทดูผัง 2D/3D (ฉลากหันออกนอกทุกใบ) แล้วส่งออก Excel',
+    step5Desc: 'คลิกพาเลทเพื่อตรวจผัง 2D/3D (ฉลากหันออกนอกทุกใบ) แล้วส่งออกแผน Excel',
     manualRulesTitle: 'กฎการจัดเรียงมาตรฐาน',
-    rulePalletDim: 'พาเลทมาตรฐาน: 1.10 × 1.20 × 1.23 ม. (ฐาน 0.13 ม. / วางกล่องสุทธิ 1.10 ม.) ปรับได้ที่เมนูตั้งค่ารถ',
-    ruleTruckLayout: 'ผังรถ: 10 Bay × 2 Tier = 20 พาเลท/คัน (TP-Box วางชั้นล่าง / พาเลทห้ามซ้อนอยู่ชั้นบน)',
+    rulePalletDim: 'รถ 6 ล้อ: พาเลท 1.10 × 1.20 × 1.23 ม. (ฐาน 0.13 ม.) | รถ 4 ล้อตู้ทึบ: วางพื้นตรง 1.70 × 3.00 × 1.70 ม.',
+    ruleTruckLayout: 'รถ 6 ล้อ: 10 Bay × 2 Tier = 20 พาเลท/คัน (TP-Box วางชั้นล่าง / พาเลทห้ามซ้อนอยู่ชั้นบน)',
     ruleOutwardLabel: 'กฎฉลาก: หมุนเฉพาะแนวราบ (X-Y) ไม่พลิกความสูง และทุกกล่องต้องชิดขอบนอกพาเลท',
   },
   en: {
@@ -169,7 +194,9 @@ export const TRANSLATIONS = {
     tabBoxMaster: 'Box Master',
     tabManual: 'Manual',
 
-    // Quick Jumps
+    // Theme & Quick Jumps
+    darkMode: 'Dark',
+    lightMode: 'Light',
     viewTruck3d: 'View 3D Truck',
     manageOrders: 'Manage Orders',
 
@@ -191,8 +218,26 @@ export const TRANSLATIONS = {
     search: 'Search...',
     clear: 'Clear',
     close: 'Close',
+    hideDetail: 'Hide Detail',
     replaceMode: 'Replace All',
     appendMode: 'Append',
+
+    // Vehicle & Supplier
+    supplier: 'Supplier',
+    allSuppliers: 'All Suppliers',
+    vehicleType: 'Vehicle Type',
+    vehicle6W: '6W Truck (Pallet)',
+    vehicle4W: '4W Box Truck (Floor)',
+    truck4WDimensions: '4W Box Truck Dimensions (Floor)',
+    chooseVehicleBeforeUpload: 'Select vehicle type before upload',
+    floorZone: 'Floor Load',
+    openSideWall: 'Open Side Wall',
+    closeSideWall: 'Close Side Wall',
+
+    // 3-Color Box Customization
+    bodyColor: 'Body Color',
+    rimColor: 'Rim Color',
+    baseColor: 'Base Color',
 
     // KPIs & Summary
     totalTrucks: 'Total Trucks',
@@ -251,7 +296,7 @@ export const TRANSLATIONS = {
     palletBaseHeight: 'Pallet Base Height (m)',
     netStackHeight: 'Net Stack Height (m)',
 
-    // Visualizer Controls
+    // Visualizer Controls & Simplified Labels
     view3DTruck: '3D Truck',
     view2DGrid: '2D Grid',
     palletInspector: 'Pallet Inspector',
@@ -276,6 +321,11 @@ export const TRANSLATIONS = {
     bayLabel: 'Bay',
     tierLabel: 'Tier',
     selectPalletHint: 'Click a pallet to inspect 3D/2D',
+    clickPalletHint: 'Click a pallet to inspect',
+    simpleLayer: 'Layer',
+    simpleBoxes: 'Boxes',
+    simpleHeight: 'Height',
+    simpleArea: 'Area',
 
     // Master Headers
     fgMasterTitle: 'FG Master',
@@ -287,18 +337,18 @@ export const TRANSLATIONS = {
     // Concise Step 1-5 Manual
     manualTitle: 'Quick Guide (5 Steps)',
     step1Title: '1. Configure Box Master',
-    step1Desc: 'Define Box No., Box Type, W×L×H (m), color, and No Pallet Stack flag.',
+    step1Desc: 'Define Box No., Box Type, W×L×H (m), body/rim/base colors, and No Pallet Stack flag.',
     step2Title: '2. Map FG Master',
-    step2Desc: 'Map FG Code to Part Name and Box No. via inline edit or Excel/CSV upload.',
-    step3Title: '3. Import Orders by Bin Time',
-    step3Desc: 'Upload Order (.xlsx/.csv) with FG Code, Qty_Box, Bin Time; dimensions auto-fill.',
-    step4Title: '4. Review Bin Time Balance',
-    step4Desc: 'Dashboard balances pulls/spills across rounds; adjust truck bays/tiers in Settings.',
-    step5Title: '5. Inspect 3D Truck & Export',
-    step5Desc: 'Toggle 3D side wings, inspect 2D/3D outward labels per pallet, and export Excel.',
+    step2Desc: 'Map FG Code to Part Name, Supplier, and Box No. via inline edit or Excel/CSV.',
+    step3Title: '3. Select 6W/4W Vehicle & Import Orders',
+    step3Desc: 'Pick 6W Pallet Truck or 4W Floor Box Truck, then upload Order (.xlsx/.csv) by Bin Time.',
+    step4Title: '4. Review Bin Time Balance in Dashboard',
+    step4Desc: 'Click any Bin Time row to open the 3D popup modal and highlight boxes by Supplier.',
+    step5Title: '5. Inspect 3D & Export Excel',
+    step5Desc: 'Click any pallet to inspect 2D/3D outward labels and export the full Excel plan.',
     manualRulesTitle: 'Core Packing Rules',
-    rulePalletDim: 'Default Pallet: 1.10 × 1.20 × 1.23 m (0.13 m base / 1.10 m net), configurable in Settings.',
-    ruleTruckLayout: 'Truck Layout: 10 Bays × 2 Tiers = 20 Pallets/Truck (TP-Box on Tier 1; No-Stack on Tier 2).',
+    rulePalletDim: '6W Pallet: 1.10 × 1.20 × 1.23 m (0.13 m base) | 4W Box Truck: 1.70 × 3.00 × 1.70 m direct floor.',
+    ruleTruckLayout: '6W Truck: 10 Bays × 2 Tiers = 20 Pallets/Truck (TP-Box on Tier 1; No-Stack on Tier 2).',
     ruleOutwardLabel: 'Label Rule: 2D X-Y rotation only (upright height); every box sits flush on an outer edge.',
   },
 } as const;

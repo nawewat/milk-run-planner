@@ -3,25 +3,26 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   Camera,
-  ChevronLeft,
-  ChevronRight,
   ChevronsUpDown,
   Eye,
-  FastForward,
   Layers,
   Lock,
-  Pause,
-  Play,
+  PanelRightOpen,
   RotateCcw,
   Truck,
 } from 'lucide-react';
 import type { Lang } from '../../i18n/translations';
 import { createT } from '../../i18n/translations';
-import type { PalletPlan, PalletSettings } from '../../types/milkrun';
+import type {
+  PalletPlan,
+  PalletSettings,
+  Truck4WSettings,
+} from '../../types/milkrun';
 import { getMaxPalletsPerTruck } from '../../types/milkrun';
 import {
   BoxTextureFactory,
   disposeObjectGeometries,
+  getEffectiveSettingsForPlan,
   placedBoxToThreeCenter,
 } from './textureFactory';
 import { TruckLayoutView } from './TruckLayoutView';
@@ -33,12 +34,15 @@ export interface Truck3DViewProps {
   selectedPalletNumber: number | null;
   onSelectPallet: (palletNumber: number) => void;
   lang: Lang;
+  highlightedSupplier?: string | null;
+  darkMode?: boolean;
 }
 
 type CameraPresetKey = 'side' | 'iso' | 'top' | 'rear';
 
-const DECK_Y = 1.04;
-const OPEN_WING_ANGLE = (80 * Math.PI) / 180; // ~80 deg gull-wing open for Forklift
+const DECK_Y_6W = 1.04;
+const DECK_Y_4W = 0.78;
+const OPEN_WING_ANGLE = (80 * Math.PI) / 180;
 
 interface TruckGeometryMetrics {
   bayCols: number;
@@ -48,9 +52,26 @@ interface TruckGeometryMetrics {
   cargoWidth: number;
   tierStepY: number;
   cargoHeight: number;
+  deckY: number;
 }
 
 function computeTruckMetrics(settings: PalletSettings): TruckGeometryMetrics {
+  if (settings.vehicleType === '4w') {
+    const w = Math.max(1.0, settings.truck4W.width);
+    const l = Math.max(1.5, settings.truck4W.length);
+    const h = Math.max(1.0, settings.truck4W.height);
+    return {
+      bayCols: 1,
+      bayStepX: l,
+      bayStepZ: w,
+      cargoLength: l + 0.14,
+      cargoWidth: w + 0.14,
+      tierStepY: h,
+      cargoHeight: h + 0.08,
+      deckY: DECK_Y_4W,
+    };
+  }
+
   const floorBays = Math.max(1, Math.floor(settings.floorBays));
   const tiers = Math.max(1, Math.floor(settings.palletTiers));
   const bayCols = Math.max(1, Math.ceil(floorBays / 2));
@@ -68,6 +89,7 @@ function computeTruckMetrics(settings: PalletSettings): TruckGeometryMetrics {
     cargoWidth,
     tierStepY,
     cargoHeight,
+    deckY: DECK_Y_6W,
   };
 }
 
@@ -78,7 +100,7 @@ function getBayCenter(
 ): { x: number; z: number } {
   const clamped = Math.max(1, Math.min(maxBays, bayNumber)) - 1;
   const col = Math.floor(clamped / 2);
-  const row = clamped % 2; // 0 = left (-Z), 1 = right (+Z)
+  const row = clamped % 2;
   const startX = -((metrics.bayCols - 1) * metrics.bayStepX) * 0.5;
   return {
     x: startX + col * metrics.bayStepX,
@@ -141,6 +163,52 @@ function createBayFloorTexture(
   return tex;
 }
 
+function create4WFloorTexture(truck4W: Truck4WSettings): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Subtle steel floor grid
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.14)';
+    ctx.lineWidth = 2;
+    for (let x = 0; x <= canvas.width; x += 64) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, canvas.height);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= canvas.height; y += 64) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(canvas.width, y);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(14, 14, canvas.width - 28, canvas.height - 28);
+
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.35)';
+    ctx.font = 'bold 40px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      `4W FLOOR ${truck4W.width.toFixed(2)} × ${truck4W.length.toFixed(2)} m`,
+      canvas.width * 0.5,
+      canvas.height * 0.5,
+    );
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 interface WingStrutBinding {
   mesh: THREE.Mesh;
   baseAnchor: THREE.Vector3;
@@ -148,24 +216,24 @@ interface WingStrutBinding {
   wingLocalAnchor: THREE.Vector3;
 }
 
-interface BuiltWingTruck {
+interface BuiltTruckShell {
   group: THREE.Group;
-  rightWingPivot: THREE.Group;
-  leftWingPivot: THREE.Group;
-  struts: WingStrutBinding[];
-  updateWingAngle: (angleRad: number) => void;
+  updateOpenRatio: (openRatio: number) => void;
   dispose: () => void;
 }
 
-function buildWingBodyTruck(
+/**
+ * 6-Wheel Forklift Wing-Body Truck (Left & Right roof-hinged wings + 4 hydraulic struts)
+ */
+function build6WWingBodyTruck(
   settings: PalletSettings,
   metrics: TruckGeometryMetrics,
-): BuiltWingTruck {
+): BuiltTruckShell {
   const group = new THREE.Group();
   const materials: THREE.Material[] = [];
   const textures: THREE.Texture[] = [];
 
-  const { cargoLength, cargoWidth, cargoHeight, bayCols } = metrics;
+  const { cargoLength, cargoWidth, cargoHeight, bayCols, deckY } = metrics;
 
   const chassisMat = new THREE.MeshStandardMaterial({
     color: '#1e293b',
@@ -263,16 +331,11 @@ function buildWingBodyTruck(
   );
 
   // Cargo deck platform
-  const deckGeo = new THREE.BoxGeometry(cargoLength, 0.16, cargoWidth);
-  const deckMesh = new THREE.Mesh(deckGeo, [
-    chassisMat,
-    chassisMat,
-    floorMat,
-    chassisMat,
-    chassisMat,
-    chassisMat,
-  ]);
-  deckMesh.position.set(0, DECK_Y - 0.08, 0);
+  const deckMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(cargoLength, 0.16, cargoWidth),
+    [chassisMat, chassisMat, floorMat, chassisMat, chassisMat, chassisMat],
+  );
+  deckMesh.position.set(0, deckY - 0.08, 0);
   deckMesh.receiveShadow = true;
   deckMesh.castShadow = true;
   group.add(deckMesh);
@@ -281,77 +344,78 @@ function buildWingBodyTruck(
   const beamGeo = new THREE.BoxGeometry(cargoLength + 2.25, 0.24, 0.14);
   for (const zOff of [-0.64, 0.64]) {
     const beam = new THREE.Mesh(beamGeo, chassisMat);
-    beam.position.set(-1.05, DECK_Y - 0.28, zOff);
+    beam.position.set(-1.05, deckY - 0.28, zOff);
     beam.castShadow = true;
     group.add(beam);
   }
 
-  // Front solid bulkhead (-X)
+  // Front bulkhead (-X)
   const bulkhead = new THREE.Mesh(
     new THREE.BoxGeometry(0.12, cargoHeight, cargoWidth),
     frameMat,
   );
   bulkhead.position.set(
     -cargoLength * 0.5 - 0.04,
-    DECK_Y + cargoHeight * 0.5,
+    deckY + cargoHeight * 0.5,
     0,
   );
   bulkhead.castShadow = true;
   group.add(bulkhead);
 
-  // Closed & framed Rear Doors (+X — side loading via Forklift!)
+  // Closed & framed Rear Doors (+X)
   const rearX = cargoLength * 0.5 + 0.04;
   const rearFrame = new THREE.Mesh(
     new THREE.BoxGeometry(0.1, cargoHeight, cargoWidth),
     rearDoorMat,
   );
-  rearFrame.position.set(rearX, DECK_Y + cargoHeight * 0.5, 0);
+  rearFrame.position.set(rearX, deckY + cargoHeight * 0.5, 0);
   rearFrame.castShadow = true;
   group.add(rearFrame);
 
-  // Rear door center seam + stainless cam-lock rods + bumper & taillights
-  const lockRodGeo = new THREE.CylinderGeometry(0.018, 0.018, cargoHeight - 0.18, 8);
+  const lockRodGeo = new THREE.CylinderGeometry(
+    0.018,
+    0.018,
+    cargoHeight - 0.18,
+    8,
+  );
   for (const rz of [-0.34, 0.34]) {
     const rod = new THREE.Mesh(lockRodGeo, frameMat);
-    rod.position.set(rearX + 0.06, DECK_Y + cargoHeight * 0.5, rz);
+    rod.position.set(rearX + 0.06, deckY + cargoHeight * 0.5, rz);
     group.add(rod);
   }
   const rearBumper = new THREE.Mesh(
     new THREE.BoxGeometry(0.18, 0.22, cargoWidth - 0.08),
     chassisMat,
   );
-  rearBumper.position.set(rearX + 0.04, DECK_Y - 0.24, 0);
+  rearBumper.position.set(rearX + 0.04, deckY - 0.24, 0);
   group.add(rearBumper);
 
   const tailGeo = new THREE.BoxGeometry(0.06, 0.14, 0.3);
   for (const tz of [-cargoWidth * 0.36, cargoWidth * 0.36]) {
     const tail = new THREE.Mesh(tailGeo, taillightMat);
-    tail.position.set(rearX + 0.11, DECK_Y - 0.24, tz);
+    tail.position.set(rearX + 0.11, deckY - 0.24, tz);
     group.add(tail);
   }
 
-  // Central roof spine beam (hinge rail for both wings)
+  // Central roof spine beam
   const spineW = 0.28;
   const spineBeam = new THREE.Mesh(
     new THREE.BoxGeometry(cargoLength + 0.16, 0.09, spineW),
     frameMat,
   );
-  spineBeam.position.set(0, DECK_Y + cargoHeight + 0.02, 0);
+  spineBeam.position.set(0, deckY + cargoHeight + 0.02, 0);
   spineBeam.castShadow = true;
   group.add(spineBeam);
 
-  // =========================================================================
-  // LEFT & RIGHT SIDE WINGS (Hinged at top roof spine for Forklift loading!)
-  // =========================================================================
+  // Left & Right Side Wings
   const halfSpanZ = cargoWidth * 0.5 - spineW * 0.5;
   const sideDropH = cargoHeight - 0.08;
   const wingThickness = 0.055;
 
   const buildWingAssembly = (sideSign: 1 | -1): THREE.Group => {
     const pivot = new THREE.Group();
-    pivot.position.set(0, DECK_Y + cargoHeight, sideSign * (spineW * 0.5));
+    pivot.position.set(0, deckY + cargoHeight, sideSign * (spineW * 0.5));
 
-    // Upper roof flap of L-shaped wing
     const roofPanel = new THREE.Mesh(
       new THREE.BoxGeometry(cargoLength - 0.04, wingThickness, halfSpanZ),
       wingOuterMat,
@@ -360,7 +424,6 @@ function buildWingBodyTruck(
     roofPanel.castShadow = true;
     pivot.add(roofPanel);
 
-    // Side wing door panel hanging down from outer roof edge
     const sidePanel = new THREE.Mesh(
       new THREE.BoxGeometry(cargoLength - 0.04, sideDropH, wingThickness),
       wingOuterMat,
@@ -373,7 +436,6 @@ function buildWingBodyTruck(
     sidePanel.castShadow = true;
     pivot.add(sidePanel);
 
-    // Horizontal aluminum corrugation ribs + blue logistics livery stripe on side panel
     const stripe = new THREE.Mesh(
       new THREE.BoxGeometry(cargoLength - 0.02, 0.24, wingThickness + 0.015),
       cabAccentMat,
@@ -400,20 +462,19 @@ function buildWingBodyTruck(
     return pivot;
   };
 
-  const rightWingPivot = buildWingAssembly(1); // +Z side
-  const leftWingPivot = buildWingAssembly(-1); // -Z side
+  const rightWingPivot = buildWingAssembly(1);
+  const leftWingPivot = buildWingAssembly(-1);
   group.add(rightWingPivot);
   group.add(leftWingPivot);
 
-  // 4 Hydraulic Lift Struts anchored flush to front bulkhead & rear door frame
+  // 4 Hydraulic Lift Struts flush-mounted with brackets
   const struts: WingStrutBinding[] = [];
   const strutGeo = new THREE.CylinderGeometry(0.024, 0.024, 1, 10);
   const bracketGeo = new THREE.BoxGeometry(0.06, 0.07, 0.07);
   const strutXPositions = [-cargoLength * 0.5 + 0.03, cargoLength * 0.5 - 0.02];
 
   for (const sx of strutXPositions) {
-    // Right wing strut (+Z)
-    const rBase = new THREE.Vector3(sx, DECK_Y + cargoHeight - 0.58, 0.24);
+    const rBase = new THREE.Vector3(sx, deckY + cargoHeight - 0.58, 0.24);
     const rWingLocal = new THREE.Vector3(
       sx,
       -wingThickness * 0.5,
@@ -436,8 +497,7 @@ function buildWingBodyTruck(
       wingLocalAnchor: rWingLocal,
     });
 
-    // Left wing strut (-Z)
-    const lBase = new THREE.Vector3(sx, DECK_Y + cargoHeight - 0.58, -0.24);
+    const lBase = new THREE.Vector3(sx, deckY + cargoHeight - 0.58, -0.24);
     const lWingLocal = new THREE.Vector3(
       sx,
       -wingThickness * 0.5,
@@ -466,10 +526,9 @@ function buildWingBodyTruck(
   const tmpDiff = new THREE.Vector3();
   const tmpMid = new THREE.Vector3();
 
-  const updateWingAngle = (angleRad: number) => {
-    // +Z right wing rotates negative around X to lift upward & outward
+  const updateOpenRatio = (openRatio: number) => {
+    const angleRad = openRatio * OPEN_WING_ANGLE;
     rightWingPivot.rotation.x = -angleRad;
-    // -Z left wing rotates positive around X to lift upward & outward
     leftWingPivot.rotation.x = angleRad;
 
     rightWingPivot.updateMatrix();
@@ -488,15 +547,13 @@ function buildWingBodyTruck(
     }
   };
 
-  updateWingAngle(OPEN_WING_ANGLE);
-
-  // Truck Cab (-X front)
+  // Truck Cab (-X)
   const cabCenterX = -cargoLength * 0.5 - 1.28;
   const cabMain = new THREE.Mesh(
     new THREE.BoxGeometry(2.12, 2.32, 2.36),
     cabBodyMat,
   );
-  cabMain.position.set(cabCenterX, DECK_Y + 0.78, 0);
+  cabMain.position.set(cabCenterX, deckY + 0.78, 0);
   cabMain.castShadow = true;
   cabMain.receiveShadow = true;
   group.add(cabMain);
@@ -505,27 +562,27 @@ function buildWingBodyTruck(
     new THREE.BoxGeometry(2.16, 0.34, 2.39),
     cabAccentMat,
   );
-  cabStripe.position.set(cabCenterX, DECK_Y + 0.24, 0);
+  cabStripe.position.set(cabCenterX, deckY + 0.24, 0);
   group.add(cabStripe);
 
   const fairing = new THREE.Mesh(
     new THREE.BoxGeometry(1.48, 0.52, 2.24),
     cabAccentMat,
   );
-  fairing.position.set(cabCenterX + 0.24, DECK_Y + 2.18, 0);
+  fairing.position.set(cabCenterX + 0.24, deckY + 2.18, 0);
   group.add(fairing);
 
   const windshield = new THREE.Mesh(
     new THREE.BoxGeometry(0.08, 0.88, 2.08),
     glassMat,
   );
-  windshield.position.set(cabCenterX - 1.06, DECK_Y + 1.2, 0);
+  windshield.position.set(cabCenterX - 1.06, deckY + 1.2, 0);
   group.add(windshield);
 
   const sideWinGeo = new THREE.BoxGeometry(0.95, 0.72, 0.06);
   for (const zSide of [-1.19, 1.19]) {
     const win = new THREE.Mesh(sideWinGeo, glassMat);
-    win.position.set(cabCenterX - 0.34, DECK_Y + 1.2, zSide);
+    win.position.set(cabCenterX - 0.34, deckY + 1.2, zSide);
     group.add(win);
   }
 
@@ -533,24 +590,24 @@ function buildWingBodyTruck(
     new THREE.BoxGeometry(0.24, 0.34, 2.44),
     chassisMat,
   );
-  bumper.position.set(cabCenterX - 1.12, DECK_Y - 0.34, 0);
+  bumper.position.set(cabCenterX - 1.12, deckY - 0.34, 0);
   group.add(bumper);
 
   const grille = new THREE.Mesh(
     new THREE.BoxGeometry(0.06, 0.46, 1.4),
     chassisMat,
   );
-  grille.position.set(cabCenterX - 1.07, DECK_Y + 0.22, 0);
+  grille.position.set(cabCenterX - 1.07, deckY + 0.22, 0);
   group.add(grille);
 
   const lampGeo = new THREE.BoxGeometry(0.08, 0.18, 0.32);
   for (const zLamp of [-0.9, 0.9]) {
     const lamp = new THREE.Mesh(lampGeo, headlightMat);
-    lamp.position.set(cabCenterX - 1.08, DECK_Y - 0.08, zLamp);
+    lamp.position.set(cabCenterX - 1.08, deckY - 0.08, zLamp);
     group.add(lamp);
   }
 
-  // Wheels
+  // 6W Wheels (Front axle + Dual rear tandem axles)
   const wheelGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.32, 24);
   wheelGeo.rotateX(Math.PI * 0.5);
   const hubGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.34, 16);
@@ -572,12 +629,305 @@ function buildWingBodyTruck(
     }
   }
 
+  updateOpenRatio(1);
+
   return {
     group,
-    rightWingPivot,
-    leftWingPivot,
-    struts,
-    updateWingAngle,
+    updateOpenRatio,
+    dispose: () => {
+      disposeObjectGeometries(group);
+      materials.forEach((m) => m.dispose());
+      textures.forEach((t) => t.dispose());
+    },
+  };
+}
+
+/**
+ * 4-Wheel Closed Box Delivery Truck (1.70m W × 3.00m L × 1.70m H direct floor load, 4 wheels)
+ * with openable +Z right side wall for unobstructed 3D cargo inspection.
+ */
+function build4WClosedBoxTruck(
+  truck4W: Truck4WSettings,
+  metrics: TruckGeometryMetrics,
+): BuiltTruckShell {
+  const group = new THREE.Group();
+  const materials: THREE.Material[] = [];
+  const textures: THREE.Texture[] = [];
+
+  const { cargoLength, cargoWidth, cargoHeight, deckY } = metrics;
+
+  const chassisMat = new THREE.MeshStandardMaterial({
+    color: '#1e293b',
+    roughness: 0.72,
+    metalness: 0.35,
+  });
+  const cabBodyMat = new THREE.MeshStandardMaterial({
+    color: '#f8fafc',
+    roughness: 0.35,
+    metalness: 0.12,
+  });
+  const cabAccentMat = new THREE.MeshStandardMaterial({
+    color: '#4f46e5',
+    roughness: 0.4,
+    metalness: 0.18,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: '#0c4a6e',
+    roughness: 0.15,
+    metalness: 0.65,
+    transparent: true,
+    opacity: 0.85,
+  });
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: '#0f172a',
+    roughness: 0.9,
+    metalness: 0.05,
+  });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: '#cbd5e1',
+    roughness: 0.35,
+    metalness: 0.7,
+  });
+  const boxWallMat = new THREE.MeshStandardMaterial({
+    color: '#f1f5f9',
+    roughness: 0.45,
+    metalness: 0.22,
+  });
+  const frameMat = new THREE.MeshStandardMaterial({
+    color: '#64748b',
+    roughness: 0.5,
+    metalness: 0.48,
+  });
+  const sideInspectWallMat = new THREE.MeshStandardMaterial({
+    color: '#e2e8f0',
+    roughness: 0.42,
+    metalness: 0.28,
+    transparent: true,
+    opacity: 0.96,
+  });
+  const headlightMat = new THREE.MeshStandardMaterial({
+    color: '#fef08a',
+    emissive: '#facc15',
+    emissiveIntensity: 0.7,
+  });
+  const taillightMat = new THREE.MeshStandardMaterial({
+    color: '#ef4444',
+    emissive: '#dc2626',
+    emissiveIntensity: 0.55,
+  });
+
+  const floorTex = create4WFloorTexture(truck4W);
+  textures.push(floorTex);
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: floorTex,
+    roughness: 0.84,
+    metalness: 0.08,
+  });
+
+  materials.push(
+    chassisMat,
+    cabBodyMat,
+    cabAccentMat,
+    glassMat,
+    tireMat,
+    rimMat,
+    boxWallMat,
+    frameMat,
+    sideInspectWallMat,
+    headlightMat,
+    taillightMat,
+    floorMat,
+  );
+
+  // Cargo Floor Platform
+  const deck = new THREE.Mesh(
+    new THREE.BoxGeometry(cargoLength, 0.14, cargoWidth),
+    [chassisMat, chassisMat, floorMat, chassisMat, chassisMat, chassisMat],
+  );
+  deck.position.set(0, deckY - 0.07, 0);
+  deck.receiveShadow = true;
+  deck.castShadow = true;
+  group.add(deck);
+
+  // Chassis rails
+  const railGeo = new THREE.BoxGeometry(cargoLength + 1.55, 0.18, 0.12);
+  for (const zOff of [-0.46, 0.46]) {
+    const rail = new THREE.Mesh(railGeo, chassisMat);
+    rail.position.set(-0.72, deckY - 0.22, zOff);
+    group.add(rail);
+  }
+
+  // Solid aluminum closed box walls: Front (-X), Left (-Z), Roof (+Y), Rear (+X)
+  const wallT = 0.06;
+  const frontWall = new THREE.Mesh(
+    new THREE.BoxGeometry(wallT, cargoHeight, cargoWidth),
+    boxWallMat,
+  );
+  frontWall.position.set(-cargoLength * 0.5, deckY + cargoHeight * 0.5, 0);
+  frontWall.castShadow = true;
+  group.add(frontWall);
+
+  const leftWall = new THREE.Mesh(
+    new THREE.BoxGeometry(cargoLength, cargoHeight, wallT),
+    boxWallMat,
+  );
+  leftWall.position.set(0, deckY + cargoHeight * 0.5, -cargoWidth * 0.5);
+  leftWall.castShadow = true;
+  group.add(leftWall);
+
+  const roofPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(cargoLength + 0.04, wallT, cargoWidth + 0.04),
+    boxWallMat,
+  );
+  roofPanel.position.set(0, deckY + cargoHeight + wallT * 0.5, 0);
+  roofPanel.castShadow = true;
+  group.add(roofPanel);
+
+  // Closed rear twin doors (+X) with vertical locks + rear bumper & taillights
+  const rearWall = new THREE.Mesh(
+    new THREE.BoxGeometry(wallT, cargoHeight, cargoWidth),
+    boxWallMat,
+  );
+  rearWall.position.set(cargoLength * 0.5, deckY + cargoHeight * 0.5, 0);
+  rearWall.castShadow = true;
+  group.add(rearWall);
+
+  const lockRodGeo = new THREE.CylinderGeometry(
+    0.015,
+    0.015,
+    cargoHeight - 0.14,
+    8,
+  );
+  for (const rz of [-0.24, 0.24]) {
+    const rod = new THREE.Mesh(lockRodGeo, frameMat);
+    rod.position.set(cargoLength * 0.5 + 0.04, deckY + cargoHeight * 0.5, rz);
+    group.add(rod);
+  }
+
+  const rearBumper = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.18, cargoWidth - 0.06),
+    chassisMat,
+  );
+  rearBumper.position.set(cargoLength * 0.5 + 0.02, deckY - 0.18, 0);
+  group.add(rearBumper);
+
+  const tailGeo = new THREE.BoxGeometry(0.05, 0.12, 0.24);
+  for (const tz of [-cargoWidth * 0.36, cargoWidth * 0.36]) {
+    const tail = new THREE.Mesh(tailGeo, taillightMat);
+    tail.position.set(cargoLength * 0.5 + 0.08, deckY - 0.18, tz);
+    group.add(tail);
+  }
+
+  // Openable +Z right inspection side wall (hinged along top +Z roof edge)
+  const rightSidePivot = new THREE.Group();
+  rightSidePivot.position.set(0, deckY + cargoHeight, cargoWidth * 0.5);
+
+  const rightSideWall = new THREE.Mesh(
+    new THREE.BoxGeometry(cargoLength - 0.04, cargoHeight - 0.02, wallT),
+    sideInspectWallMat,
+  );
+  rightSideWall.position.set(0, -cargoHeight * 0.5, 0);
+  rightSidePivot.add(rightSideWall);
+
+  const rightStripe = new THREE.Mesh(
+    new THREE.BoxGeometry(cargoLength - 0.02, 0.18, wallT + 0.01),
+    cabAccentMat,
+  );
+  rightStripe.position.set(0, -cargoHeight * 0.55, 0);
+  rightSidePivot.add(rightStripe);
+  group.add(rightSidePivot);
+
+  // Compact 4-Wheel Pickup / Delivery Cab (-X)
+  const cabCenterX = -cargoLength * 0.5 - 0.88;
+  const cabW = Math.min(1.76, cargoWidth);
+  const cabBody = new THREE.Mesh(
+    new THREE.BoxGeometry(1.55, 1.58, cabW),
+    cabBodyMat,
+  );
+  cabBody.position.set(cabCenterX, deckY + 0.45, 0);
+  cabBody.castShadow = true;
+  cabBody.receiveShadow = true;
+  group.add(cabBody);
+
+  // Aerodynamic nose hood
+  const hood = new THREE.Mesh(
+    new THREE.BoxGeometry(0.45, 0.84, cabW - 0.04),
+    cabBodyMat,
+  );
+  hood.position.set(cabCenterX - 0.9, deckY + 0.08, 0);
+  group.add(hood);
+
+  const cabStripe = new THREE.Mesh(
+    new THREE.BoxGeometry(1.58, 0.22, cabW + 0.02),
+    cabAccentMat,
+  );
+  cabStripe.position.set(cabCenterX, deckY + 0.06, 0);
+  group.add(cabStripe);
+
+  const windshield = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.68, cabW - 0.18),
+    glassMat,
+  );
+  windshield.position.set(cabCenterX - 0.78, deckY + 0.82, 0);
+  windshield.rotation.z = 0.22;
+  group.add(windshield);
+
+  const sideWinGeo = new THREE.BoxGeometry(0.75, 0.56, 0.05);
+  for (const zSide of [-cabW * 0.5 - 0.01, cabW * 0.5 + 0.01]) {
+    const win = new THREE.Mesh(sideWinGeo, glassMat);
+    win.position.set(cabCenterX - 0.2, deckY + 0.8, zSide);
+    group.add(win);
+  }
+
+  const frontBumper = new THREE.Mesh(
+    new THREE.BoxGeometry(0.2, 0.24, cabW + 0.06),
+    chassisMat,
+  );
+  frontBumper.position.set(cabCenterX - 1.12, deckY - 0.26, 0);
+  group.add(frontBumper);
+
+  const lampGeo = new THREE.BoxGeometry(0.06, 0.14, 0.26);
+  for (const zLamp of [-cabW * 0.36, cabW * 0.36]) {
+    const lamp = new THREE.Mesh(lampGeo, headlightMat);
+    lamp.position.set(cabCenterX - 1.13, deckY - 0.06, zLamp);
+    group.add(lamp);
+  }
+
+  // Exactly 4 Wheels (1 front steer axle + 1 rear axle)
+  const wheelR = 0.36;
+  const wheelGeo = new THREE.CylinderGeometry(wheelR, wheelR, 0.24, 24);
+  wheelGeo.rotateX(Math.PI * 0.5);
+  const hubGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.26, 16);
+  hubGeo.rotateX(Math.PI * 0.5);
+
+  const axleXs = [cabCenterX - 0.42, cargoLength * 0.5 - 0.78];
+  const wheelZ = Math.max(0.72, cargoWidth * 0.5 - 0.12);
+  for (const ax of axleXs) {
+    for (const wz of [-wheelZ, wheelZ]) {
+      const tire = new THREE.Mesh(wheelGeo, tireMat);
+      tire.position.set(ax, wheelR, wz);
+      tire.castShadow = true;
+      group.add(tire);
+
+      const hub = new THREE.Mesh(hubGeo, rimMat);
+      hub.position.set(ax, wheelR, wz);
+      group.add(hub);
+    }
+  }
+
+  const updateOpenRatio = (openRatio: number) => {
+    // Lift side wall upward out of the way and fade cleanly when open
+    rightSidePivot.rotation.x = -openRatio * ((86 * Math.PI) / 180);
+    const closedOpacity = Math.max(0.18, 1 - openRatio * 0.82);
+    sideInspectWallMat.opacity = closedOpacity;
+    rightSidePivot.visible = openRatio < 0.98;
+  };
+
+  updateOpenRatio(1);
+
+  return {
+    group,
+    updateOpenRatio,
     dispose: () => {
       disposeObjectGeometries(group);
       materials.forEach((m) => m.dispose());
@@ -593,18 +943,20 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
   selectedPalletNumber,
   onSelectPallet,
   lang,
+  highlightedSupplier = null,
+  darkMode = false,
 }) => {
   const t = useMemo(() => createT(lang), [lang]);
+  const is4W = settings.vehicleType === '4w';
   const truckCount = Math.max(1, trucksUsed);
-  const maxPalletsPerTruck = getMaxPalletsPerTruck(settings);
+  const maxPalletsPerTruck = is4W ? 1 : getMaxPalletsPerTruck(settings);
   const metrics = useMemo(() => computeTruckMetrics(settings), [settings]);
 
   const [activeTruck, setActiveTruck] = useState<number>(1);
   const [tierFilter, setTierFilter] = useState<'all' | number>('all');
-  const [wingsOpen, setWingsOpen] = useState<boolean>(true);
+  const [wallOpen, setWallOpen] = useState<boolean>(true);
   const [webglError, setWebglError] = useState<boolean>(false);
   const [activePreset, setActivePreset] = useState<CameraPresetKey>('side');
-  const [isPlaying, setIsPlaying] = useState<boolean>(false);
 
   const truckPallets = useMemo(
     () =>
@@ -618,8 +970,6 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
     [pallets, activeTruck],
   );
 
-  const [visibleCount, setVisibleCount] = useState<number>(truckPallets.length);
-
   useEffect(() => {
     if (activeTruck > truckCount) setActiveTruck(1);
   }, [activeTruck, truckCount]);
@@ -627,11 +977,11 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
   useEffect(() => {
     if (
       typeof tierFilter === 'number' &&
-      tierFilter > Math.max(1, Math.floor(settings.palletTiers))
+      (is4W || tierFilter > Math.max(1, Math.floor(settings.palletTiers)))
     ) {
       setTierFilter('all');
     }
-  }, [tierFilter, settings.palletTiers]);
+  }, [tierFilter, is4W, settings.palletTiers]);
 
   useEffect(() => {
     if (selectedPalletNumber !== null) {
@@ -642,90 +992,66 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
     }
   }, [selectedPalletNumber, pallets, activeTruck]);
 
-  useEffect(() => {
-    setVisibleCount(truckPallets.length);
-    setIsPlaying(false);
-  }, [activeTruck, truckPallets.length]);
-
-  useEffect(() => {
-    if (!isPlaying) return;
-    if (truckPallets.length === 0) {
-      setIsPlaying(false);
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setVisibleCount((prev) => {
-        if (prev >= truckPallets.length) {
-          setIsPlaying(false);
-          return prev;
-        }
-        return prev + 1;
-      });
-    }, 520);
-    return () => window.clearInterval(timer);
-  }, [isPlaying, truckPallets.length]);
-
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
+  const groundMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const gridRef = useRef<THREE.GridHelper | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
-  const truckShellRef = useRef<BuiltWingTruck | null>(null);
+  const truckShellRef = useRef<BuiltTruckShell | null>(null);
   const palletsRootRef = useRef<THREE.Group | null>(null);
   const palletEntriesRef = useRef<
     Map<
       number,
       {
-        orderIndex: number;
         tier: number;
         group: THREE.Group;
         selectionRing: THREE.LineSegments;
-        loadingRing: THREE.LineSegments;
       }
     >
   >(new Map());
   const textureFactoryRef = useRef<BoxTextureFactory | null>(null);
 
-  const wingsOpenRef = useRef<boolean>(wingsOpen);
-  wingsOpenRef.current = wingsOpen;
-  const currentWingAngleRef = useRef<number>(OPEN_WING_ANGLE);
+  const wallOpenRef = useRef<boolean>(wallOpen);
+  wallOpenRef.current = wallOpen;
+  const currentOpenRatioRef = useRef<number>(1);
   const onSelectPalletRef = useRef(onSelectPallet);
   onSelectPalletRef.current = onSelectPallet;
   const selectedPalletNumberRef = useRef(selectedPalletNumber);
   selectedPalletNumberRef.current = selectedPalletNumber;
-  const visibleCountRef = useRef(visibleCount);
-  visibleCountRef.current = visibleCount;
   const tierFilterRef = useRef<'all' | number>(tierFilter);
   tierFilterRef.current = tierFilter;
 
   const getCameraPresetCoords = useCallback(
-    (preset: CameraPresetKey): { pos: [number, number, number]; target: [number, number, number] } => {
-      const span = Math.max(6.5, metrics.cargoLength);
-      const midY = DECK_Y + metrics.cargoHeight * 0.45;
+    (
+      preset: CameraPresetKey,
+    ): { pos: [number, number, number]; target: [number, number, number] } => {
+      const span = Math.max(is4W ? 4.2 : 6.5, metrics.cargoLength);
+      const midY = metrics.deckY + metrics.cargoHeight * 0.45;
       switch (preset) {
         case 'side':
-          // Default 3/4 Forklift Side View looking straight into open +Z wing
           return {
-            pos: [span * 0.42, midY + 1.55, span * 1.18],
+            pos: [span * 0.42, midY + (is4W ? 1.05 : 1.55), span * 1.18],
             target: [-0.25, midY, 0],
           };
         case 'iso':
           return {
-            pos: [span * 1.02, midY + 3.1, span * 1.05],
-            target: [-0.35, midY, 0],
+            pos: [span * 1.02, midY + (is4W ? 2.1 : 3.1), span * 1.05],
+            target: [-0.3, midY, 0],
           };
         case 'top':
           return {
-            pos: [-0.25, DECK_Y + metrics.cargoHeight + span * 1.25, 0.01],
+            pos: [-0.25, metrics.deckY + metrics.cargoHeight + span * 1.25, 0.01],
             target: [-0.25, midY, 0],
           };
         case 'rear':
           return {
-            pos: [span * 1.32, midY + 1.1, 2.5],
-            target: [0.4, midY, 0],
+            pos: [span * 1.32, midY + 0.9, 2.2],
+            target: [0.3, midY, 0],
           };
       }
     },
-    [metrics],
+    [metrics, is4W],
   );
 
   const applyCameraPreset = useCallback(
@@ -769,7 +1095,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#f1f5f9');
+    scene.background = new THREE.Color(darkMode ? '#0f172a' : '#f1f5f9');
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(39, width / height, 0.1, 120);
@@ -779,10 +1105,10 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.minDistance = 3.2;
+    controls.minDistance = 2.4;
     controls.maxDistance = 28;
     controls.maxPolarAngle = Math.PI * 0.49;
-    controls.target.set(-0.25, 2.25, 0);
+    controls.target.set(-0.25, 2.0, 0);
     controls.update();
     controlsRef.current = controls;
 
@@ -810,18 +1136,25 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
 
     const groundGeo = new THREE.PlaneGeometry(50, 50);
     const groundMat = new THREE.MeshStandardMaterial({
-      color: '#e2e8f0',
+      color: darkMode ? '#1e293b' : '#e2e8f0',
       roughness: 0.95,
       metalness: 0.02,
     });
+    groundMatRef.current = groundMat;
     const ground = new THREE.Mesh(groundGeo, groundMat);
     ground.rotation.x = -Math.PI * 0.5;
     ground.receiveShadow = true;
     scene.add(ground);
 
-    const gridHelper = new THREE.GridHelper(28, 28, '#94a3b8', '#cbd5e1');
+    const gridHelper = new THREE.GridHelper(
+      28,
+      28,
+      darkMode ? '#334155' : '#94a3b8',
+      darkMode ? '#1e293b' : '#cbd5e1',
+    );
     gridHelper.position.y = 0.005;
     scene.add(gridHelper);
+    gridRef.current = gridHelper;
 
     const palletsRoot = new THREE.Group();
     scene.add(palletsRoot);
@@ -892,15 +1225,14 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
     const animate = () => {
       animId = window.requestAnimationFrame(animate);
 
-      // Smoothly animate side wing gull-wing doors open/closed
-      const targetAngle = wingsOpenRef.current ? OPEN_WING_ANGLE : 0;
-      const diff = targetAngle - currentWingAngleRef.current;
-      if (Math.abs(diff) > 0.002) {
-        currentWingAngleRef.current += diff * 0.14;
-        truckShellRef.current?.updateWingAngle(currentWingAngleRef.current);
-      } else if (currentWingAngleRef.current !== targetAngle) {
-        currentWingAngleRef.current = targetAngle;
-        truckShellRef.current?.updateWingAngle(targetAngle);
+      const targetRatio = wallOpenRef.current ? 1 : 0;
+      const diff = targetRatio - currentOpenRatioRef.current;
+      if (Math.abs(diff) > 0.004) {
+        currentOpenRatioRef.current += diff * 0.14;
+        truckShellRef.current?.updateOpenRatio(currentOpenRatioRef.current);
+      } else if (currentOpenRatioRef.current !== targetRatio) {
+        currentOpenRatioRef.current = targetRatio;
+        truckShellRef.current?.updateOpenRatio(targetRatio);
       }
 
       controls.update();
@@ -924,6 +1256,12 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
       textureFactoryRef.current = null;
       groundGeo.dispose();
       groundMat.dispose();
+      groundMatRef.current = null;
+      if (gridRef.current) {
+        gridRef.current.geometry.dispose();
+        gridRef.current = null;
+      }
+      sceneRef.current = null;
       renderer.dispose();
       if (renderer.domElement.parentElement === container) {
         container.removeChild(renderer.domElement);
@@ -931,7 +1269,30 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
     };
   }, [webglError]);
 
-  // Rebuild Wing-Body Truck shell dynamically when settings change
+  // Dynamically switch canvas background/ground/grid on darkMode toggle
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    scene.background = new THREE.Color(darkMode ? '#0f172a' : '#f1f5f9');
+    if (groundMatRef.current) {
+      groundMatRef.current.color.set(darkMode ? '#1e293b' : '#e2e8f0');
+    }
+    if (gridRef.current) {
+      scene.remove(gridRef.current);
+      gridRef.current.geometry.dispose();
+      const nextGrid = new THREE.GridHelper(
+        28,
+        28,
+        darkMode ? '#334155' : '#94a3b8',
+        darkMode ? '#1e293b' : '#cbd5e1',
+      );
+      nextGrid.position.y = 0.005;
+      scene.add(nextGrid);
+      gridRef.current = nextGrid;
+    }
+  }, [darkMode]);
+
+  // Rebuild Truck Shell (6W Wing-Body or 4W Closed Box) when settings change
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene || webglError) return;
@@ -941,15 +1302,18 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
       truckShellRef.current.dispose();
     }
 
-    const built = buildWingBodyTruck(settings, metrics);
-    built.updateWingAngle(currentWingAngleRef.current);
+    const built =
+      settings.vehicleType === '4w'
+        ? build4WClosedBoxTruck(settings.truck4W, metrics)
+        : build6WWingBodyTruck(settings, metrics);
+    built.updateOpenRatio(currentOpenRatioRef.current);
     scene.add(built.group);
     truckShellRef.current = built;
 
     applyCameraPreset('side');
   }, [settings, metrics, webglError, applyCameraPreset]);
 
-  // Rebuild 3D pallets when truckPallets or settings change
+  // Rebuild 3D pallets/cargo (with flush Tier-2 stacking & supplier highlight)
   useEffect(() => {
     const root = palletsRootRef.current;
     if (!root || webglError) return;
@@ -963,21 +1327,17 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
     textureFactoryRef.current = factory;
 
     const selLineMat = new THREE.LineBasicMaterial({ color: '#4f46e5' });
-    const loadLineMat = new THREE.LineBasicMaterial({ color: '#10b981' });
-
     const maxBays = Math.max(1, Math.floor(settings.floorBays));
-    const baseH = settings.usePalletBase ? Math.max(0, settings.palletBaseHeight) : 0;
+    const baseH6W = settings.usePalletBase
+      ? Math.max(0, settings.palletBaseHeight)
+      : 0;
 
-    // Group pallets by bayNumber sorted ascending by tier so every Tier 2+ pallet
-    // sits 100% flush directly on top of the Tier 1 boxes beneath it (ZERO air gap!)
+    // Group by bayNumber sorted ascending by tier so Tier 2+ sits 100% flush on Tier 1
     const palletsByBay = new Map<number, PalletPlan[]>();
     for (const pallet of truckPallets) {
       const list = palletsByBay.get(pallet.bayNumber);
-      if (list) {
-        list.push(pallet);
-      } else {
-        palletsByBay.set(pallet.bayNumber, [pallet]);
-      }
+      if (list) list.push(pallet);
+      else palletsByBay.set(pallet.bayNumber, [pallet]);
     }
 
     const palletYBaseMap = new Map<number, { yBase: number; actualH: number }>();
@@ -985,7 +1345,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
       bayList.sort((a, b) => a.tier - b.tier || a.palletNumber - b.palletNumber);
       let cumulativeHeight = 0;
       for (const p of bayList) {
-        // Compute exact top of rendered boxes + base height so zero gap can ever appear
+        const effBaseH = p.isFloorZone || is4W ? 0 : baseH6W;
         let maxBoxTop = 0;
         for (const layer of p.layers) {
           for (const box of layer.boxes) {
@@ -995,44 +1355,51 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
         }
         const renderedHeight =
           maxBoxTop > 0
-            ? baseH + maxBoxTop
+            ? effBaseH + maxBoxTop
             : p.totalHeightWithBase > 0
               ? p.totalHeightWithBase
-              : p.usedHeight + baseH;
+              : p.usedHeight + effBaseH;
 
         palletYBaseMap.set(p.palletNumber, {
-          yBase: DECK_Y + cumulativeHeight,
+          yBase: metrics.deckY + cumulativeHeight,
           actualH: renderedHeight,
         });
         cumulativeHeight += renderedHeight;
       }
     });
 
-    truckPallets.forEach((pallet, orderIdx) => {
-      const bay = getBayCenter(pallet.bayNumber, metrics, maxBays);
+    truckPallets.forEach((pallet) => {
+      const effSettings = getEffectiveSettingsForPlan(pallet, settings);
+      const isFloor = Boolean(pallet.isFloorZone || is4W);
+      const bay = isFloor
+        ? { x: 0, z: 0 }
+        : getBayCenter(pallet.bayNumber, metrics, maxBays);
       const posInfo = palletYBaseMap.get(pallet.palletNumber);
-      const yBase = posInfo ? posInfo.yBase : DECK_Y;
+      const yBase = posInfo ? posInfo.yBase : metrics.deckY;
       const actualH = posInfo ? posInfo.actualH : pallet.totalHeightWithBase;
 
       const palletGroup = new THREE.Group();
       palletGroup.position.set(bay.x, yBase, bay.z);
-      // Rotate 90 deg so palletLength aligns along truck X and palletWidth across truck Z
       palletGroup.rotation.y = Math.PI * 0.5;
       palletGroup.userData = { palletNumber: pallet.palletNumber };
 
-      // Render wooden pallet base ONLY when settings.usePalletBase === true
-      if (settings.usePalletBase) {
-        palletGroup.add(factory.createPalletBaseMesh(settings));
+      if (!isFloor && effSettings.usePalletBase) {
+        palletGroup.add(factory.createPalletBaseMesh(effSettings));
       }
 
       for (const layer of pallet.layers) {
         for (const box of layer.boxes) {
+          const isDimmedBySupplier = Boolean(
+            highlightedSupplier && box.supplier !== highlightedSupplier,
+          );
           const geo = new THREE.BoxGeometry(box.width, box.height, box.length);
-          const mats = factory.createMaterialsForPlacedBox(box);
+          const mats = factory.createMaterialsForPlacedBox(box, {
+            dimmed: isDimmedBySupplier,
+          });
           const mesh = new THREE.Mesh(geo, mats);
-          const center = placedBoxToThreeCenter(box, settings);
+          const center = placedBoxToThreeCenter(box, effSettings);
           mesh.position.set(center.x, center.y, center.z);
-          mesh.castShadow = true;
+          mesh.castShadow = !isDimmedBySupplier;
           mesh.receiveShadow = true;
           mesh.userData = { palletNumber: pallet.palletNumber, boxId: box.id };
           palletGroup.add(mesh);
@@ -1042,9 +1409,9 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
       const boxH = Math.max(0.2, actualH + 0.02);
       const selEdges = new THREE.EdgesGeometry(
         new THREE.BoxGeometry(
-          settings.palletWidth + 0.04,
+          effSettings.palletWidth + 0.04,
           boxH,
-          settings.palletLength + 0.04,
+          effSettings.palletLength + 0.04,
         ),
       );
       const selectionRing = new THREE.LineSegments(selEdges, selLineMat);
@@ -1053,54 +1420,35 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
         pallet.palletNumber === selectedPalletNumberRef.current;
       palletGroup.add(selectionRing);
 
-      const loadEdges = new THREE.EdgesGeometry(
-        new THREE.BoxGeometry(
-          settings.palletWidth + 0.06,
-          boxH + 0.02,
-          settings.palletLength + 0.06,
-        ),
-      );
-      const loadingRing = new THREE.LineSegments(loadEdges, loadLineMat);
-      loadingRing.position.set(0, boxH * 0.5, 0);
-      loadingRing.visible = false;
-      palletGroup.add(loadingRing);
-
       const matchesTier =
+        isFloor ||
         tierFilterRef.current === 'all' ||
         pallet.tier === tierFilterRef.current;
-      palletGroup.visible = orderIdx < visibleCountRef.current && matchesTier;
+      palletGroup.visible = matchesTier;
 
       root.add(palletGroup);
       palletEntriesRef.current.set(pallet.palletNumber, {
-        orderIndex: orderIdx,
         tier: pallet.tier,
         group: palletGroup,
         selectionRing,
-        loadingRing,
       });
     });
 
     return () => {
       selLineMat.dispose();
-      loadLineMat.dispose();
     };
-  }, [truckPallets, settings, metrics, webglError]);
+  }, [truckPallets, settings, metrics, is4W, highlightedSupplier, webglError]);
 
-  // Update visibility & highlights instantaneously
+  // Instant tier & selection updates
   useEffect(() => {
     palletEntriesRef.current.forEach((entry, palletNumber) => {
-      const matchesTier = tierFilter === 'all' || entry.tier === tierFilter;
-      const isVisible = entry.orderIndex < visibleCount && matchesTier;
-      entry.group.visible = isVisible;
+      const matchesTier =
+        is4W || tierFilter === 'all' || entry.tier === tierFilter;
+      entry.group.visible = matchesTier;
       entry.selectionRing.visible =
-        isVisible && palletNumber === selectedPalletNumber;
-      entry.loadingRing.visible =
-        isVisible &&
-        visibleCount > 0 &&
-        visibleCount < truckPallets.length &&
-        entry.orderIndex === visibleCount - 1;
+        matchesTier && palletNumber === selectedPalletNumber;
     });
-  }, [visibleCount, tierFilter, selectedPalletNumber, truckPallets.length]);
+  }, [tierFilter, selectedPalletNumber, is4W]);
 
   if (webglError) {
     return (
@@ -1111,54 +1459,55 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
         selectedPalletNumber={selectedPalletNumber}
         onSelectPallet={onSelectPallet}
         lang={lang}
+        highlightedSupplier={highlightedSupplier}
+        darkMode={darkMode}
       />
     );
   }
 
-  const tierList = Array.from(
-    { length: Math.max(1, Math.floor(settings.palletTiers)) },
-    (_, i) => i + 1,
-  );
+  const tierList = is4W
+    ? []
+    : Array.from(
+        { length: Math.max(1, Math.floor(settings.palletTiers)) },
+        (_, i) => i + 1,
+      );
   const selectedPalletObj =
     pallets.find((p) => p.palletNumber === selectedPalletNumber) ?? null;
 
-  const handleTogglePlay = () => {
-    if (isPlaying) {
-      setIsPlaying(false);
-      return;
-    }
-    if (visibleCount >= truckPallets.length) {
-      setVisibleCount(0);
-    }
-    setIsPlaying(true);
-  };
-
-  const wingsLabel = wingsOpen
-    ? lang === 'th'
-      ? 'ปิดปีกนก'
-      : 'Close Wings'
-    : lang === 'th'
-      ? 'เปิดปีกนก'
-      : 'Open Wings';
+  const wallToggleLabel = is4W
+    ? wallOpen
+      ? t('closeSideWall')
+      : t('openSideWall')
+    : wallOpen
+      ? lang === 'th'
+        ? 'ปิดปีกนก'
+        : 'Close Wings'
+      : lang === 'th'
+        ? 'เปิดปีกนก'
+        : 'Open Wings';
 
   return (
     <section className="panel-card overflow-hidden">
-      {/* Compact NexERP Toolbar */}
+      {/* Compact NexERP Toolbar (ZERO Play / Load Step controls!) */}
       <div className="panel-header flex-wrap gap-2">
         <div className="flex items-center gap-2">
-          <Truck className="h-4 w-4 text-indigo-600" />
-          <span className="font-semibold text-slate-800">
-            {t('view3DTruck')} ({truckPallets.length}/{maxPalletsPerTruck})
+          <Truck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+          <span className="font-semibold text-slate-800 dark:text-slate-100">
+            {is4W ? t('vehicle4W') : t('view3DTruck')} (
+            {is4W
+              ? `${settings.truck4W.width.toFixed(2)}×${settings.truck4W.length.toFixed(2)}×${settings.truck4W.height.toFixed(2)}m`
+              : `${truckPallets.length}/${maxPalletsPerTruck}`}
+            )
           </span>
-          {!settings.usePalletBase && (
-            <span className="border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600 rounded-md">
-              Floor Load (0m)
+          {!is4W && !settings.usePalletBase && (
+            <span className="border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300 rounded-md">
+              {t('floorZone')}
             </span>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Multi-truck tabs */}
+          {/* Multi-truck switcher */}
           {truckCount > 1 && (
             <div className="inline-flex items-center gap-1">
               {Array.from({ length: truckCount }, (_, i) => {
@@ -1169,36 +1518,42 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
                     key={tn}
                     type="button"
                     onClick={() => setActiveTruck(tn)}
-                    className={activeTruck === tn ? 'btn-primary py-1' : 'btn-flat py-1'}
+                    className={
+                      activeTruck === tn ? 'btn-primary py-1' : 'btn-flat py-1'
+                    }
                   >
-                    #{tn} ({cnt})
+                    #{tn} {!is4W ? `(${cnt})` : ''}
                   </button>
                 );
               })}
             </div>
           )}
 
-          {/* Open / Close Side Wings Toggle */}
+          {/* Open / Close Wings (6W) or Side Wall (4W) */}
           <button
             type="button"
-            onClick={() => setWingsOpen((v) => !v)}
-            className={wingsOpen ? 'btn-primary py-1' : 'btn-flat py-1'}
+            onClick={() => setWallOpen((v) => !v)}
+            className={wallOpen ? 'btn-primary py-1' : 'btn-flat py-1'}
           >
-            <ChevronsUpDown className="h-3.5 w-3.5" />
-            <span>{wingsLabel}</span>
+            {is4W ? (
+              <PanelRightOpen className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronsUpDown className="h-3.5 w-3.5" />
+            )}
+            <span>{wallToggleLabel}</span>
           </button>
 
-          {/* Dynamic Tier Filter */}
+          {/* Dynamic Tier Filter (6W multi-tier only) */}
           {tierList.length > 1 && (
-            <div className="inline-flex items-center gap-0.5 border border-slate-200 bg-slate-50 p-0.5 rounded-lg">
-              <Layers className="mx-1 h-3.5 w-3.5 text-slate-500" />
+            <div className="inline-flex items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg">
+              <Layers className="mx-1 h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
               <button
                 type="button"
                 onClick={() => setTierFilter('all')}
                 className={`px-2 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors ${
                   tierFilter === 'all'
                     ? 'bg-indigo-600 text-white'
-                    : 'text-slate-600 hover:bg-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
                 }`}
               >
                 {t('allTiers')}
@@ -1211,7 +1566,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
                   className={`px-2 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors ${
                     tierFilter === tierNum
                       ? 'bg-indigo-600 text-white'
-                      : 'text-slate-600 hover:bg-white'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
                   }`}
                 >
                   T{tierNum}
@@ -1221,8 +1576,8 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
           )}
 
           {/* Camera Presets */}
-          <div className="inline-flex items-center gap-0.5 border border-slate-200 bg-slate-50 p-0.5 rounded-lg">
-            <Camera className="mx-1 h-3.5 w-3.5 text-slate-500" />
+          <div className="inline-flex items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg">
+            <Camera className="mx-1 h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
             {(
               [
                 ['side', t('camSide')],
@@ -1238,7 +1593,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
                 className={`px-2 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors ${
                   activePreset === key
                     ? 'bg-indigo-600 text-white'
-                    : 'text-slate-600 hover:bg-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
                 }`}
               >
                 {label}
@@ -1247,7 +1602,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
             <button
               type="button"
               onClick={() => applyCameraPreset('side')}
-              className="p-1 text-slate-500 hover:bg-white rounded-md cursor-pointer"
+              className="p-1 text-slate-500 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-700 rounded-md cursor-pointer"
               title={t('resetView')}
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -1257,24 +1612,24 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
       </div>
 
       {/* 3D Viewport */}
-      <div className="relative h-[420px] w-full bg-[#f1f5f9] sm:h-[460px]">
+      <div className="relative h-[430px] w-full bg-slate-100 dark:bg-slate-900 sm:h-[470px]">
         <div ref={mountRef} className="h-full w-full" />
 
         {/* Selected Pallet Pill */}
         {selectedPalletObj && (
-          <div className="absolute right-3 top-3 flex items-center gap-2.5 border border-indigo-200 bg-white/95 px-3 py-2 text-[11px] rounded-xl shadow-sm">
+          <div className="absolute right-3 top-3 flex items-center gap-2.5 border border-indigo-200 dark:border-indigo-700 bg-white/95 dark:bg-slate-800/95 px-3 py-2 text-[11px] rounded-xl shadow-sm">
             <div>
-              <div className="flex items-center gap-1 font-bold text-slate-900">
-                P#{selectedPalletObj.palletNumber} • {t('bayLabel')} #
-                {selectedPalletObj.bayNumber} • {t('tierLabel')}{' '}
-                {selectedPalletObj.tier}
-                {selectedPalletObj.noPalletStack && (
-                  <Lock className="h-3 w-3 text-amber-600" />
+              <div className="flex items-center gap-1 font-bold text-slate-900 dark:text-slate-100">
+                {selectedPalletObj.isFloorZone
+                  ? `Truck #${selectedPalletObj.truckNumber} • ${t('floorZone')}`
+                  : `P#${selectedPalletObj.palletNumber} • ${t('bayLabel')} #${selectedPalletObj.bayNumber} • ${t('tierLabel')} ${selectedPalletObj.tier}`}
+                {selectedPalletObj.noPalletStack && !selectedPalletObj.isFloorZone && (
+                  <Lock className="h-3 w-3 text-amber-600 dark:text-amber-400" />
                 )}
               </div>
-              <div className="font-mono text-[10px] text-slate-500">
-                {selectedPalletObj.primaryBoxType} •{' '}
-                {selectedPalletObj.boxCount} {t('boxesUnit')} •{' '}
+              <div className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                {selectedPalletObj.boxCount} {t('simpleBoxes')} •{' '}
+                {t('simpleHeight')}{' '}
                 {selectedPalletObj.totalHeightWithBase.toFixed(2)}m
               </div>
             </div>
@@ -1288,87 +1643,6 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
             </button>
           </div>
         )}
-      </div>
-
-      {/* Step-by-Step Loading Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-4 py-2.5">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleTogglePlay}
-            disabled={truckPallets.length === 0}
-            className={isPlaying ? 'btn-flat py-1' : 'btn-primary py-1'}
-          >
-            {isPlaying ? (
-              <>
-                <Pause className="h-3.5 w-3.5" />
-                <span>{t('pause')}</span>
-              </>
-            ) : (
-              <>
-                <Play className="h-3.5 w-3.5" />
-                <span>{t('play')}</span>
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            disabled={visibleCount <= 0}
-            onClick={() => {
-              setIsPlaying(false);
-              setVisibleCount((c) => Math.max(0, c - 1));
-            }}
-            className="btn-flat px-2 py-1"
-          >
-            <ChevronLeft className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            disabled={visibleCount >= truckPallets.length}
-            onClick={() => {
-              setIsPlaying(false);
-              setVisibleCount((c) => Math.min(truckPallets.length, c + 1));
-            }}
-            className="btn-flat px-2 py-1"
-          >
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            disabled={visibleCount === truckPallets.length}
-            onClick={() => {
-              setIsPlaying(false);
-              setVisibleCount(truckPallets.length);
-            }}
-            className="btn-flat py-1"
-          >
-            <FastForward className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div className="flex flex-1 min-w-[180px] items-center gap-2.5">
-          <span className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
-            {t('loadStep')}:
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={truckPallets.length}
-            value={visibleCount}
-            onChange={(e) => {
-              setIsPlaying(false);
-              setVisibleCount(Number(e.target.value));
-            }}
-            aria-label={t('loadStep')}
-            className="h-1.5 flex-1 cursor-pointer accent-indigo-600"
-          />
-          <span className="min-w-[88px] text-right font-mono text-[11px] font-bold text-slate-800">
-            {visibleCount}/{truckPallets.length}
-          </span>
-        </div>
       </div>
     </section>
   );

@@ -33,10 +33,11 @@ import {
   saveFgMasters,
   type FgMasterRecord,
 } from './types/fgMaster';
-import type { OrderRow, PalletSettings } from './types/milkrun';
+import type { OrderRow, PalletSettings, VehicleType } from './types/milkrun';
 import { exportPlanToExcel } from './utils/excelIO';
 
 const LANG_STORAGE_KEY = 'milkrun-lang-v1';
+const DARK_MODE_STORAGE_KEY = 'milkrun-darkmode-v1';
 
 function loadInitialLang(): Lang {
   if (typeof window === 'undefined' || !window.localStorage) return 'th';
@@ -48,10 +49,20 @@ function loadInitialLang(): Lang {
   }
 }
 
+function loadInitialDarkMode(): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return false;
+  try {
+    return window.localStorage.getItem(DARK_MODE_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export function App() {
   const [activePage, setActivePage] = useState<AppPageId>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [lang, setLang] = useState<Lang>(() => loadInitialLang());
+  const [darkMode, setDarkMode] = useState<boolean>(() => loadInitialDarkMode());
   const [boxMasters, setBoxMasters] = useState<BoxMasterRecord[]>(() =>
     loadBoxMasters()
   );
@@ -61,6 +72,24 @@ export function App() {
   const [orders, setOrders] = useState<OrderRow[]>(() => loadOrders());
   const [settings, setSettings] = useState<PalletSettings>(() => loadSettings());
   const [selectedBinTime, setSelectedBinTime] = useState<string>('08:00');
+
+  // Sync Tailwind dark class on <html>
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', darkMode);
+    }
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.setItem(DARK_MODE_STORAGE_KEY, String(darkMode));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [darkMode]);
+
+  const handleToggleDarkMode = useCallback(() => {
+    setDarkMode((prev) => !prev);
+  }, []);
 
   const handleChangeLang = useCallback((nextLang: Lang) => {
     setLang(nextLang);
@@ -81,6 +110,13 @@ export function App() {
       return next;
     });
   }, []);
+
+  const handleChangeVehicleType = useCallback(
+    (vehicleType: VehicleType) => {
+      handleUpdateSettings({ vehicleType });
+    },
+    [handleUpdateSettings]
+  );
 
   const handleResetSettings = useCallback(() => {
     setSettings(resetSettings());
@@ -248,7 +284,6 @@ export function App() {
     [orders, fgMasters, boxMasters, settings]
   );
 
-  // Keep selectedBinTime synced to an available round
   useEffect(() => {
     if (plan.rounds.length === 0) {
       setSelectedBinTime('');
@@ -269,14 +304,16 @@ export function App() {
   }, []);
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-800">
-      {/* Clean White NexERP Left Sidebar */}
+    <div className="flex min-h-screen bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
+      {/* Clean NexERP Left Sidebar */}
       <Sidebar
         activePage={activePage}
         lang={lang}
+        darkMode={darkMode}
         mobileOpen={mobileMenuOpen}
         onSelectPage={setActivePage}
         onChangeLang={handleChangeLang}
+        onToggleDarkMode={handleToggleDarkMode}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
@@ -285,7 +322,9 @@ export function App() {
         <Header
           activePage={activePage}
           lang={lang}
+          darkMode={darkMode}
           onChangeLang={handleChangeLang}
+          onToggleDarkMode={handleToggleDarkMode}
           onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
           onExportExcel={handleExportExcel}
         />
@@ -294,9 +333,12 @@ export function App() {
           {activePage === 'dashboard' && (
             <DashboardView
               plan={plan}
+              settings={settings}
               selectedBinTime={selectedBinTime}
               lang={lang}
+              darkMode={darkMode}
               onSelectBinTime={setSelectedBinTime}
+              onChangeVehicleType={handleChangeVehicleType}
               onOpenTruck3D={handleOpenTruck3D}
               onOpenOrders={() => setActivePage('orders')}
               onLoadSample={handleResetSample}
@@ -310,6 +352,7 @@ export function App() {
               settings={settings}
               selectedBinTime={selectedBinTime}
               lang={lang}
+              darkMode={darkMode}
               onSelectBinTime={setSelectedBinTime}
             />
           )}
@@ -319,8 +362,10 @@ export function App() {
               orders={orders}
               fgMasters={fgMasters}
               boxMasters={boxMasters}
+              settings={settings}
               plan={plan}
               lang={lang}
+              onChangeVehicleType={handleChangeVehicleType}
               onAddOrder={handleAddOrder}
               onUpdateOrder={handleUpdateOrder}
               onDeleteOrder={handleDeleteOrder}
@@ -347,6 +392,7 @@ export function App() {
             <BoxMasterManager
               boxMasters={boxMasters}
               lang={lang}
+              darkMode={darkMode}
               onAddBox={handleAddBox}
               onUpdateBox={handleUpdateBox}
               onDeleteBox={handleDeleteBox}

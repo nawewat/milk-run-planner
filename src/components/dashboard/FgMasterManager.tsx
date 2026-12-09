@@ -35,6 +35,7 @@ interface FgFormState {
   id: string | null;
   fgCode: string;
   partName: string;
+  supplier: string;
   boxNo: string;
 }
 
@@ -59,6 +60,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
     id: null,
     fgCode: '',
     partName: '',
+    supplier: 'SUP-A',
     boxNo: boxMasters[0]?.boxNo ?? '',
   });
   const [formError, setFormError] = useState<string | null>(null);
@@ -71,12 +73,21 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
     return map;
   }, [boxMasters]);
 
+  const supplierSuggestions = useMemo(() => {
+    const set = new Set<string>(['SUP-A', 'SUP-B', 'SUP-C']);
+    for (const r of fgMasters) {
+      if (r.supplier.trim()) set.add(r.supplier.trim());
+    }
+    return Array.from(set).sort();
+  }, [fgMasters]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return fgMasters;
     return fgMasters.filter((r) => {
       const box = boxByCode.get(r.boxNo.trim().toUpperCase());
-      const hay = `${r.fgCode} ${r.partName} ${r.boxNo} ${box?.boxType ?? ''}`.toLowerCase();
+      const hay =
+        `${r.fgCode} ${r.partName} ${r.supplier} ${r.boxNo} ${box?.boxType ?? ''}`.toLowerCase();
       return hay.includes(q);
     });
   }, [fgMasters, search, boxByCode]);
@@ -86,6 +97,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
       id: null,
       fgCode: '',
       partName: '',
+      supplier: 'SUP-A',
       boxNo: boxMasters[0]?.boxNo ?? '',
     });
     setFormError(null);
@@ -97,6 +109,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
       id: rec.id,
       fgCode: rec.fgCode,
       partName: rec.partName,
+      supplier: rec.supplier,
       boxNo: rec.boxNo,
     });
     setFormError(null);
@@ -107,6 +120,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
     e.preventDefault();
     const fgCode = form.fgCode.trim();
     const partName = form.partName.trim();
+    const supplier = form.supplier.trim() || 'General';
     const boxNo = form.boxNo.trim();
     if (!fgCode) {
       setFormError('FG Code is required');
@@ -120,6 +134,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
     const payload = {
       fgCode,
       partName: partName || fgCode,
+      supplier,
       boxNo,
     };
 
@@ -141,22 +156,22 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
   };
 
   return (
-    <section className="space-y-3">
+    <section className="space-y-4">
       {/* Toolbar */}
       <div className="panel-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="text-xs font-bold text-slate-900">
+            <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
               {t('fgMasterTitle')} ({fgMasters.length})
             </span>
             <div className="relative w-52">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t('search')}
-                className="input-compact pl-8"
+                className="input-compact pl-9"
               />
             </div>
           </div>
@@ -181,7 +196,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
               onClick={() => fileInputRef.current?.click()}
               className="btn-flat"
             >
-              <Upload className="h-3.5 w-3.5 text-indigo-600" />
+              <Upload className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>{t('uploadExcel')}</span>
             </button>
             <input
@@ -209,7 +224,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
               onClick={() => exportFgMastersToExcel(fgMasters)}
               className="btn-flat"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>{t('exportExcel')}</span>
             </button>
 
@@ -226,7 +241,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
         </div>
 
         {uploadErrors.length > 0 && (
-          <div className="mt-2 rounded-[3px] border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-800">
+          <div className="mt-2.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1 font-bold">
                 <AlertTriangle className="h-3.5 w-3.5" />
@@ -235,7 +250,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setUploadErrors([])}
-                className="text-rose-600 hover:text-rose-900"
+                className="text-rose-600 hover:text-rose-900 dark:text-rose-400"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -252,16 +267,17 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
       {/* Dense FG Table */}
       <div className="panel-card overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="data-table min-w-[740px]">
+          <table className="data-table min-w-[820px]">
             <thead>
               <tr>
                 <th>{t('colFgCode')}</th>
                 <th>{t('colPartName')}</th>
+                <th>{t('supplier')}</th>
                 <th>{t('colBoxNo')}</th>
                 <th>{t('colBoxType')}</th>
                 <th>{t('colSize')}</th>
                 <th className="w-[64px] text-center">{t('colColor')}</th>
-                <th className="no-print w-[120px] text-right">
+                <th className="no-print w-[100px] text-right">
                   {t('colAction')}
                 </th>
               </tr>
@@ -270,8 +286,8 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
               {filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
-                    className="py-8 text-center text-xs text-slate-400"
+                    colSpan={8}
+                    className="py-10 text-center text-xs text-slate-400"
                   >
                     —
                   </td>
@@ -281,25 +297,32 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                   const box = boxByCode.get(rec.boxNo.trim().toUpperCase());
                   return (
                     <tr key={rec.id}>
-                      <td className="font-mono font-bold text-slate-900">
+                      <td className="font-mono font-bold text-slate-900 dark:text-slate-100">
                         {rec.fgCode}
                       </td>
-                      <td className="text-slate-800">{rec.partName}</td>
-                      <td className="font-mono font-semibold text-indigo-600">
+                      <td className="text-slate-800 dark:text-slate-200">
+                        {rec.partName}
+                      </td>
+                      <td>
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {rec.supplier}
+                        </span>
+                      </td>
+                      <td className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
                         {rec.boxNo}
                       </td>
                       <td>
                         {box ? (
-                          <span className="rounded-[2px] border border-slate-300 bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800">
+                          <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                             {box.boxType}
                           </span>
                         ) : (
-                          <span className="rounded-[2px] border border-rose-300 bg-rose-50 px-1.5 py-0.5 text-[11px] font-bold text-rose-700">
+                          <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800">
                             {t('statusMissingBox')}
                           </span>
                         )}
                       </td>
-                      <td className="font-mono text-slate-700">
+                      <td className="font-mono text-slate-700 dark:text-slate-300">
                         {box
                           ? `${box.width.toFixed(2)}×${box.length.toFixed(2)}×${box.height.toFixed(2)}`
                           : '—'}
@@ -307,7 +330,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                       <td className="text-center">
                         {box ? (
                           <span
-                            className="inline-block h-4 w-6 rounded-[2px] border border-black/20"
+                            className="inline-block h-4 w-6 rounded-xs border border-black/20"
                             style={{ backgroundColor: box.color }}
                             title={box.color}
                           />
@@ -320,15 +343,15 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                           <button
                             type="button"
                             onClick={() => openEdit(rec)}
-                            className="btn-flat px-1.5 py-0.5"
+                            className="btn-flat px-2 py-1"
                             title={t('edit')}
                           >
-                            <Pencil className="h-3 w-3 text-indigo-600" />
+                            <Pencil className="h-3 w-3 text-indigo-600 dark:text-indigo-400" />
                           </button>
                           <button
                             type="button"
                             onClick={() => onDeleteFg(rec.id)}
-                            className="btn-flat px-1.5 py-0.5 text-rose-600"
+                            className="btn-flat px-2 py-1 text-rose-600 dark:text-rose-400"
                             title={t('delete')}
                           >
                             <Trash2 className="h-3 w-3" />
@@ -347,45 +370,70 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
       {/* Add / Edit FG Modal */}
       {modalOpen && (
         <div
-          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-3"
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]"
           role="dialog"
           aria-modal="true"
           onClick={() => setModalOpen(false)}
         >
           <div
-            className="panel-card w-full max-w-md overflow-hidden shadow-lg"
+            className="panel-card w-full max-w-md overflow-hidden shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="panel-header">
-              <span>{form.id ? t('edit') : t('addRow')} — FG Master</span>
+              <span>
+                {form.id ? t('edit') : t('addRow')} — {t('fgMasterTitle')}
+              </span>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="text-slate-500 hover:text-slate-900"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-3 p-3.5 text-xs">
-              <div>
-                <label className="mb-1 block font-bold text-slate-700">
-                  {t('colFgCode')} *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={form.fgCode}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, fgCode: e.target.value }))
-                  }
-                  placeholder="FG-1015"
-                  className="input-compact w-full font-mono font-bold"
-                />
+            <form onSubmit={handleSubmit} className="space-y-3.5 p-4 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
+                    {t('colFgCode')} *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={form.fgCode}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, fgCode: e.target.value }))
+                    }
+                    placeholder="FG-1015"
+                    className="input-compact font-mono font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
+                    {t('supplier')}
+                  </label>
+                  <input
+                    type="text"
+                    list="supplier-datalist"
+                    value={form.supplier}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, supplier: e.target.value }))
+                    }
+                    placeholder="SUP-A"
+                    className="input-compact font-mono font-semibold"
+                  />
+                  <datalist id="supplier-datalist">
+                    {supplierSuggestions.map((s) => (
+                      <option key={s} value={s} />
+                    ))}
+                  </datalist>
+                </div>
               </div>
 
               <div>
-                <label className="mb-1 block font-bold text-slate-700">
+                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                   {t('colPartName')}
                 </label>
                 <input
@@ -395,12 +443,12 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                     setForm((prev) => ({ ...prev, partName: e.target.value }))
                   }
                   placeholder="Part Name"
-                  className="input-compact w-full"
+                  className="input-compact"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block font-bold text-slate-700">
+                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                   {t('colBoxNo')} *
                 </label>
                 <select
@@ -408,7 +456,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, boxNo: e.target.value }))
                   }
-                  className="input-compact w-full"
+                  className="input-compact"
                 >
                   <option value="">-- Select Box No. --</option>
                   {boxMasters.map((b) => (
@@ -421,12 +469,12 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
               </div>
 
               {formError && (
-                <div className="rounded-[3px] border border-rose-300 bg-rose-50 px-2.5 py-1.5 font-bold text-rose-700">
+                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 font-semibold text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
                   {formError}
                 </div>
               )}
 
-              <div className="flex justify-end gap-1.5 border-t border-slate-200 pt-2.5">
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}

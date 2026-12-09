@@ -5,6 +5,7 @@ import {
   getMaxPalletsPerTruck,
   getNetStackableHeight,
   type PalletSettings,
+  type VehicleType,
 } from '../../types/milkrun';
 
 export interface SettingsViewProps {
@@ -24,8 +25,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const maxPallets = getMaxPalletsPerTruck(settings);
   const netHeight = getNetStackableHeight(settings);
 
+  const handleVehicleType = (vehicleType: VehicleType) => {
+    onUpdateSettings({ vehicleType });
+  };
+
   return (
     <div className="mx-auto max-w-2xl space-y-4">
+      {/* Vehicle Type Card (6W Pallet vs 4W Floor Box Truck) */}
       <div className="panel-card overflow-hidden">
         <div className="panel-header">
           <span>{t('settingsTitle')}</span>
@@ -39,19 +45,162 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </button>
         </div>
 
-        <div className="divide-y divide-slate-100">
-          {/* Section 1: Truck Layout */}
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {/* Vehicle Type Selector */}
+          <div className="space-y-3 p-5">
+            <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+              {t('vehicleType')}
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => handleVehicleType('6w')}
+                className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all ${
+                  settings.vehicleType === '6w'
+                    ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600 dark:bg-indigo-950/50'
+                    : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white">
+                  <Truck className="h-4 w-4" />
+                </span>
+                <div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    {t('vehicle6W')}
+                  </div>
+                  <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                    {settings.floorBays}B × {settings.palletTiers}T = {maxPallets}P
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleVehicleType('4w')}
+                className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all ${
+                  settings.vehicleType === '4w'
+                    ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600 dark:bg-indigo-950/50'
+                    : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
+                }`}
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-600 text-white">
+                  <Truck className="h-4 w-4" />
+                </span>
+                <div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                    {t('vehicle4W')}
+                  </div>
+                  <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                    {settings.truck4W.width.toFixed(2)} ×{' '}
+                    {settings.truck4W.length.toFixed(2)} ×{' '}
+                    {settings.truck4W.height.toFixed(2)} m
+                  </div>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* 4-Wheel Closed Box Truck Dimensions (No Pallet) */}
           <div className="space-y-3.5 p-5">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-50 text-indigo-600">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
+              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-sky-50 text-sky-600 dark:bg-sky-950 dark:text-sky-400">
                 <Truck className="h-3.5 w-3.5" />
               </span>
-              <span>{t('truckDimensions')}</span>
+              <span>{t('truck4WDimensions')}</span>
             </div>
 
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  {t('colWidth')}
+                </label>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="1.00"
+                  max="2.50"
+                  value={settings.truck4W.width}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (Number.isFinite(val) && val >= 1.0 && val <= 2.5) {
+                      onUpdateSettings({
+                        truck4W: {
+                          ...settings.truck4W,
+                          width: Math.round(val * 100) / 100,
+                        },
+                      });
+                    }
+                  }}
+                  className="input-compact font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  {t('colLength')}
+                </label>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="1.50"
+                  max="6.00"
+                  value={settings.truck4W.length}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (Number.isFinite(val) && val >= 1.5 && val <= 6.0) {
+                      onUpdateSettings({
+                        truck4W: {
+                          ...settings.truck4W,
+                          length: Math.round(val * 100) / 100,
+                        },
+                      });
+                    }
+                  }}
+                  className="input-compact font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  {t('colHeight')}
+                </label>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="1.00"
+                  max="2.50"
+                  value={settings.truck4W.height}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (Number.isFinite(val) && val >= 1.0 && val <= 2.5) {
+                      onUpdateSettings({
+                        truck4W: {
+                          ...settings.truck4W,
+                          height: Math.round(val * 100) / 100,
+                        },
+                      });
+                    }
+                  }}
+                  className="input-compact font-mono font-bold"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 6-Wheel Truck Layout */}
+          <div className="space-y-3.5 p-5">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
+              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400">
+                <Truck className="h-3.5 w-3.5" />
+              </span>
+              <span>
+                {t('truckDimensions')} ({t('vehicle6W')})
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
                   {t('floorBays')}
                 </label>
                 <input
@@ -70,7 +219,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
                   {t('palletTiers')}
                 </label>
                 <input
@@ -89,20 +238,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <div className="mb-1 text-xs font-medium text-slate-600">
+                <div className="mb-1 text-xs font-medium text-slate-600 dark:text-slate-400">
                   {t('maxPalletsPerTruck')}
                 </div>
-                <div className="flex h-[30px] items-center rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 font-mono text-xs font-bold text-indigo-700">
+                <div className="flex h-[30px] items-center rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 font-mono text-xs font-bold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
                   {maxPallets} {t('palletsUnit')}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Section 2: Pallet Dimensions & Floor Load Toggle */}
+          {/* 6-Wheel Pallet Dimensions & Base Toggle */}
           <div className="space-y-3.5 p-5">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
-              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-sky-50 text-sky-600">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
+              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400">
                 <Box className="h-3.5 w-3.5" />
               </span>
               <span>{t('palletDimensions')}</span>
@@ -110,7 +259,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
                   {t('palletWidth')}
                 </label>
                 <input
@@ -132,7 +281,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
                   {t('palletLength')}
                 </label>
                 <input
@@ -154,7 +303,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
                   {t('palletMaxHeight')}
                 </label>
                 <input
@@ -176,10 +325,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            {/* Use Pallet Base vs Floor Load */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/50">
               <div className="grid grid-cols-1 items-center gap-3.5 sm:grid-cols-3">
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
                   <input
                     type="checkbox"
                     checked={settings.usePalletBase}
@@ -196,7 +344,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </label>
 
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                  <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     {t('palletBaseHeight')}
                   </label>
                   <input
@@ -214,15 +362,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         });
                       }
                     }}
-                    className="input-compact font-mono font-bold disabled:bg-slate-100 disabled:text-slate-400"
+                    className="input-compact font-mono font-bold disabled:bg-slate-100 disabled:text-slate-400 dark:disabled:bg-slate-900 dark:disabled:text-slate-600"
                   />
                 </div>
 
                 <div>
-                  <div className="mb-1 text-[11px] font-medium text-slate-500">
+                  <div className="mb-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     {t('netStackHeight')}
                   </div>
-                  <div className="flex h-[30px] items-center rounded-lg border border-emerald-200 bg-emerald-50 px-3 font-mono text-xs font-bold text-emerald-700">
+                  <div className="flex h-[30px] items-center rounded-lg border border-emerald-200 bg-emerald-50 px-3 font-mono text-xs font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                     {netHeight.toFixed(2)} m
                   </div>
                 </div>

@@ -1,8 +1,24 @@
 /**
- * Phase 4 Milk Run Load Planning & 3D Palletization Core Types
+ * Phase 6 Milk Run Load Planning & 3D Palletization Core Types
  */
 
+export type VehicleType = '6w' | '4w';
+
+export interface Truck4WSettings {
+  width: number; // meters (default 1.70)
+  length: number; // meters (default 3.00)
+  height: number; // meters (default 1.70)
+}
+
+export const DEFAULT_4W_SETTINGS: Truck4WSettings = {
+  width: 1.70,
+  length: 3.00,
+  height: 1.70,
+};
+
 export interface PalletSettings {
+  vehicleType: VehicleType; // '6w' = 6W Pallet Truck, '4w' = 4W Closed Box Truck (Floor Load)
+  truck4W: Truck4WSettings;
   floorBays: number; // Floor bay positions per truck (default 10 = 2 rows x 5 cols)
   palletTiers: number; // Vertical stacking tiers inside truck (default 2 = Tier 1 lower + Tier 2 upper)
   palletWidth: number; // meters (X-axis, default 1.10)
@@ -13,6 +29,8 @@ export interface PalletSettings {
 }
 
 export const DEFAULT_TRUCK_SETTINGS: PalletSettings = {
+  vehicleType: '6w',
+  truck4W: { ...DEFAULT_4W_SETTINGS },
   floorBays: 10,
   palletTiers: 2,
   palletWidth: 1.10,
@@ -65,6 +83,7 @@ export interface ResolvedOrderItem {
   id: string;
   fgCode: string;
   partName: string;
+  supplier: string;
   qtyBox: number;
   binTime: string;
   originalBinTime: string;
@@ -74,6 +93,8 @@ export interface ResolvedOrderItem {
   length: number;
   height: number;
   color: string;
+  rimColor?: string;
+  baseColor?: string;
   noPalletStack: boolean;
   boxStackable: boolean;
   lookupStatus: LookupStatus;
@@ -95,9 +116,12 @@ export interface PlacedBox {
   orderId: string;
   fgCode: string;
   partName: string;
+  supplier: string;
   boxNo: string;
   boxType: string;
   color: string;
+  rimColor?: string;
+  baseColor?: string;
   noPalletStack: boolean;
   x: number;
   y: number;
@@ -122,12 +146,14 @@ export interface PalletLayer {
 export interface PalletPlan {
   palletNumber: number; // 1-based pallet number within its Bin Time round
   truckNumber: number; // 1-based truck number within its Bin Time round
-  bayNumber: number; // 1..settings.floorBays
+  bayNumber: number; // 1..settings.floorBays (or 1 for 4W floor zone)
   tier: number; // 1..settings.palletTiers (1 = Lower/Floor, 2 = Upper)
   binTime: string;
   primaryBoxType: string;
   isMixedRemainder: boolean;
   noPalletStack: boolean; // true => cannot support another pallet on top (Tier 2 / top-only)
+  isFloorZone?: boolean; // true => 4W closed box truck direct floor load (no pallet)
+  suppliers: string[]; // unique sorted suppliers present on this pallet/zone
   layers: PalletLayer[];
   usedHeight: number;
   totalHeightWithBase: number;
@@ -149,6 +175,8 @@ export interface MovedOrderSummary {
 
 export interface BinTimeRoundPlan {
   binTime: string;
+  vehicleType: VehicleType;
+  suppliers: string[]; // unique sorted suppliers across this Bin Time round
   trucksUsed: number;
   extraTruckRecommended: boolean;
   totalPallets: number;

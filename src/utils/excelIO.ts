@@ -49,7 +49,6 @@ function parseBooleanCell(raw: unknown, fallback: boolean): boolean {
  */
 function parseBinTimeCell(raw: unknown): string {
   if (typeof raw === 'number' && Number.isFinite(raw)) {
-    // Excel time fraction of a day (0 <= raw < 1)
     if (raw >= 0 && raw < 1) {
       const totalMinutes = Math.round(raw * 24 * 60);
       const hh = Math.floor(totalMinutes / 60) % 24;
@@ -107,12 +106,16 @@ function triggerCsvDownload(csvText: string, fileName: string): void {
   URL.revokeObjectURL(url);
 }
 
-function normalizeHexColor(raw: unknown, fallback: string): string {
+function normalizeOptionalHexColor(raw: unknown): string | undefined {
   const text = String(raw ?? '').trim();
   if (/^#[0-9a-fA-F]{3,8}$/.test(text)) {
     return text;
   }
-  return fallback;
+  return undefined;
+}
+
+function normalizeHexColor(raw: unknown, fallback: string): string {
+  return normalizeOptionalHexColor(raw) ?? fallback;
 }
 
 function defaultColorForType(boxType: string): string {
@@ -328,10 +331,11 @@ export function downloadOrderExcelTemplate(
   const fgRows = fgMasters.map((f) => ({
     'FG Code': f.fgCode,
     'Part Name': f.partName,
+    Supplier: f.supplier,
     'Box No.': f.boxNo,
   }));
   const fgSheet = XLSX.utils.json_to_sheet(fgRows);
-  fgSheet['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 12 }];
+  fgSheet['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 14 }, { wch: 12 }];
   XLSX.utils.book_append_sheet(wb, fgSheet, 'FG_Reference');
 
   const boxRows = boxMasters.map((b) => ({
@@ -341,6 +345,8 @@ export function downloadOrderExcelTemplate(
     Length_m: b.length,
     Height_m: b.height,
     Color: b.color,
+    Rim_Color: b.rimColor ?? '',
+    Base_Color: b.baseColor ?? '',
     No_Pallet_Stack: b.noPalletStack ? 'TRUE' : 'FALSE',
     Box_Stackable: b.boxStackable ? 'TRUE' : 'FALSE',
   }));
@@ -352,6 +358,8 @@ export function downloadOrderExcelTemplate(
     { wch: 10 },
     { wch: 10 },
     { wch: 10 },
+    { wch: 11 },
+    { wch: 11 },
     { wch: 16 },
     { wch: 14 },
   ];
@@ -399,9 +407,35 @@ export function exportPlanToExcel(
 ): void {
   const wb = XLSX.utils.book_new();
 
+  // Build supplier lookup from placed boxes and unplaced orders
+  const supplierByOrderId = new Map<string, string>();
+  const supplierByFgCode = new Map<string, string>();
+  for (const round of plan.rounds) {
+    for (const pallet of round.pallets) {
+      for (const layer of pallet.layers) {
+        for (const box of layer.boxes) {
+          if (box.supplier) {
+            supplierByOrderId.set(box.orderId, box.supplier);
+            supplierByFgCode.set(box.fgCode.toUpperCase(), box.supplier);
+          }
+        }
+      }
+    }
+  }
+  for (const u of plan.unplacedOrders) {
+    if (u.order.supplier) {
+      supplierByOrderId.set(u.order.id, u.order.supplier);
+      supplierByFgCode.set(u.order.fgCode.toUpperCase(), u.order.supplier);
+    }
+  }
+
   const orderRows = orders.map((o) => ({
     'FG Code': o.fgCode,
     'Part Name': o.partName,
+    Supplier:
+      supplierByOrderId.get(o.id) ??
+      supplierByFgCode.get(o.fgCode.trim().toUpperCase()) ??
+      '',
     Qty_Box: o.qtyBox,
     'Bin Time': o.binTime,
     'Box No.': o.boxNoOverride ?? '',
@@ -414,6 +448,7 @@ export function exportPlanToExcel(
   orderSheet['!cols'] = [
     { wch: 12 },
     { wch: 28 },
+    { wch: 14 },
     { wch: 10 },
     { wch: 11 },
     { wch: 11 },
@@ -426,6 +461,8 @@ export function exportPlanToExcel(
 
   const roundRows = plan.rounds.map((r) => ({
     'Bin Time': r.binTime,
+    Vehicle: r.vehicleType.toUpperCase(),
+    Suppliers: r.suppliers.join(', '),
     'Trucks Used': r.trucksUsed,
     'Extra Truck': r.extraTruckRecommended ? 'YES' : 'NO',
     Pallets: r.totalPallets,
@@ -439,6 +476,8 @@ export function exportPlanToExcel(
   const roundSheet = XLSX.utils.json_to_sheet(roundRows);
   roundSheet['!cols'] = [
     { wch: 11 },
+    { wch: 9 },
+    { wch: 22 },
     { wch: 12 },
     { wch: 12 },
     { wch: 9 },
@@ -458,6 +497,7 @@ export function exportPlanToExcel(
       'Pallet #': p.palletNumber,
       Bay: p.bayNumber,
       Tier: p.tier,
+      Supplier: p.suppliers.join(', '),
       'Primary Type': p.primaryBoxType,
       'Mixed Remainder': p.isMixedRemainder ? 'YES' : 'NO',
       'No Pallet Stack': p.noPalletStack ? 'YES' : 'NO',
@@ -477,6 +517,7 @@ export function exportPlanToExcel(
     { wch: 9 },
     { wch: 7 },
     { wch: 7 },
+    { wch: 20 },
     { wch: 14 },
     { wch: 15 },
     { wch: 15 },
@@ -509,6 +550,12 @@ const FG_HEADER_MAP: Record<string, string> = {
   description: 'Part Name',
   'ชื่อชิ้นส่วน': 'Part Name',
   'ชื่อสินค้า': 'Part Name',
+  supplier: 'Supplier',
+  vendor: 'Supplier',
+  suppliercode: 'Supplier',
+  'ซัพพลายเออร์': 'Supplier',
+  'ผู้ขาย': 'Supplier',
+  'ผู้ผลิต': 'Supplier',
   boxno: 'Box No.',
   boxcode: 'Box No.',
   'รหัสกล่อง': 'Box No.',
@@ -566,6 +613,7 @@ export async function parseFgMasterExcelOrCsv(
 
       const fgCode = String(getCell(row, 'FG Code') ?? '').trim();
       const partName = String(getCell(row, 'Part Name') ?? '').trim();
+      const supplier = String(getCell(row, 'Supplier') ?? '').trim() || 'General';
       const boxNo = String(getCell(row, 'Box No.') ?? '').trim();
 
       if (!fgCode) {
@@ -581,6 +629,7 @@ export async function parseFgMasterExcelOrCsv(
         id: `fg-imp-${ts}-${idx + 1}`,
         fgCode,
         partName: partName || fgCode,
+        supplier,
         boxNo,
       });
     });
@@ -604,10 +653,11 @@ export function downloadFgMasterExcelTemplate(): void {
   const rows = DEFAULT_FG_MASTERS.map((r) => ({
     'FG Code': r.fgCode,
     'Part Name': r.partName,
+    Supplier: r.supplier,
     'Box No.': r.boxNo,
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [{ wch: 12 }, { wch: 30 }, { wch: 12 }];
+  ws['!cols'] = [{ wch: 12 }, { wch: 30 }, { wch: 14 }, { wch: 12 }];
   XLSX.utils.book_append_sheet(wb, ws, 'FG_Master');
   XLSX.writeFile(wb, 'MilkRun_FG_Master_Template.xlsx');
 }
@@ -617,10 +667,11 @@ export function exportFgMastersToExcel(records: FgMasterRecord[]): void {
   const rows = records.map((r) => ({
     'FG Code': r.fgCode,
     'Part Name': r.partName,
+    Supplier: r.supplier,
     'Box No.': r.boxNo,
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [{ wch: 12 }, { wch: 30 }, { wch: 12 }];
+  ws['!cols'] = [{ wch: 12 }, { wch: 30 }, { wch: 14 }, { wch: 12 }];
   XLSX.utils.book_append_sheet(wb, ws, 'FG_Master');
   XLSX.writeFile(wb, 'MilkRun_FG_Master.xlsx');
 }
@@ -653,7 +704,16 @@ const BOX_HEADER_MAP: Record<string, string> = {
   'สูง': 'Height_m',
   color: 'Color',
   primarycolor: 'Color',
+  bodycolor: 'Color',
   'สี': 'Color',
+  'สีตัวกล่อง': 'Color',
+  rimcolor: 'Rim_Color',
+  edgecolor: 'Rim_Color',
+  'สีขอบ': 'Rim_Color',
+  'สีขอบบน': 'Rim_Color',
+  basecolor: 'Base_Color',
+  'สีฐาน': 'Base_Color',
+  'สีฐานล่าง': 'Base_Color',
   nopalletstack: 'No_Pallet_Stack',
   nostack: 'No_Pallet_Stack',
   'ห้ามวางพาเลททับ': 'No_Pallet_Stack',
@@ -746,6 +806,8 @@ export async function parseBoxMasterExcelOrCsv(
         getCell(row, 'Color'),
         defaultColorForType(boxType),
       );
+      const rimColor = normalizeOptionalHexColor(getCell(row, 'Rim_Color'));
+      const baseColor = normalizeOptionalHexColor(getCell(row, 'Base_Color'));
 
       records.push({
         id: `bm-imp-${ts}-${idx + 1}`,
@@ -755,6 +817,8 @@ export async function parseBoxMasterExcelOrCsv(
         length: Math.round(l * 1000) / 1000,
         height: Math.round(h * 1000) / 1000,
         color,
+        rimColor,
+        baseColor,
         noPalletStack,
         boxStackable,
       });
@@ -783,6 +847,8 @@ export function downloadBoxMasterExcelTemplate(): void {
     Length_m: b.length,
     Height_m: b.height,
     Color: b.color,
+    Rim_Color: b.rimColor ?? '',
+    Base_Color: b.baseColor ?? '',
     No_Pallet_Stack: b.noPalletStack ? 'TRUE' : 'FALSE',
     Box_Stackable: b.boxStackable ? 'TRUE' : 'FALSE',
   }));
@@ -794,6 +860,8 @@ export function downloadBoxMasterExcelTemplate(): void {
     { wch: 10 },
     { wch: 10 },
     { wch: 10 },
+    { wch: 11 },
+    { wch: 11 },
     { wch: 16 },
     { wch: 14 },
   ];
@@ -810,6 +878,8 @@ export function exportBoxMastersToExcel(records: BoxMasterRecord[]): void {
     Length_m: b.length,
     Height_m: b.height,
     Color: b.color,
+    Rim_Color: b.rimColor ?? '',
+    Base_Color: b.baseColor ?? '',
     No_Pallet_Stack: b.noPalletStack ? 'TRUE' : 'FALSE',
     Box_Stackable: b.boxStackable ? 'TRUE' : 'FALSE',
   }));
@@ -821,6 +891,8 @@ export function exportBoxMastersToExcel(records: BoxMasterRecord[]): void {
     { wch: 10 },
     { wch: 10 },
     { wch: 10 },
+    { wch: 11 },
+    { wch: 11 },
     { wch: 16 },
     { wch: 14 },
   ];
