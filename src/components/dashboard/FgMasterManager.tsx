@@ -27,6 +27,7 @@ export interface FgMasterManagerProps {
   onAddFg: (record: Omit<FgMasterRecord, 'id'>) => void;
   onUpdateFg: (record: FgMasterRecord) => void;
   onDeleteFg: (id: string) => void;
+  onDeleteAllFg: () => void;
   onImportFg: (records: FgMasterRecord[], mode: 'replace' | 'append') => void;
   onResetFg: () => void;
 }
@@ -46,6 +47,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
   onAddFg,
   onUpdateFg,
   onDeleteFg,
+  onDeleteAllFg,
   onImportFg,
   onResetFg,
 }) => {
@@ -233,6 +235,20 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
               <span>{t('resetDefault')}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => {
+                if (fgMasters.length > 0 && window.confirm(t('confirmDeleteAll'))) {
+                  onDeleteAllFg();
+                }
+              }}
+              disabled={fgMasters.length === 0}
+              className="btn-flat text-rose-600 hover:bg-rose-50 disabled:opacity-40 dark:text-rose-400 dark:hover:bg-rose-950/40"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{t('deleteAll')}</span>
+            </button>
+
             <button type="button" onClick={openAdd} className="btn-primary">
               <Plus className="h-3.5 w-3.5" />
               <span>{t('addRow')}</span>
@@ -304,9 +320,15 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                         {rec.partName}
                       </td>
                       <td>
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                          {rec.supplier}
-                        </span>
+                        <input
+                          type="text"
+                          value={rec.supplier}
+                          onChange={(e) =>
+                            onUpdateFg({ ...rec, supplier: e.target.value })
+                          }
+                          placeholder="Supplier..."
+                          className="input-compact w-28 font-mono text-[11px]"
+                        />
                       </td>
                       <td className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
                         {rec.boxNo}

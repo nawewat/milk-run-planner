@@ -343,13 +343,59 @@ function chooseOutwardLabelEdge(
   return null;
 }
 
+export interface Rect2DZone {
+  x: number;
+  y: number;
+  width: number;
+  length: number;
+}
+
+export const WHEEL_ARCH_HEIGHT_4W = 0.24;
+
+/**
+ * Inner wheel-arch exclusion zones for 4W Pickup Closed-Box Truck floor (z < 0.24 m).
+ * Boxes on Layer 1 cannot overlap these two rear wheel-arch footprints;
+ * boxes stacked above z >= 0.24 m may span over them.
+ */
+export function get4WWheelArchZones(
+  deckW: number,
+  deckL: number
+): Rect2DZone[] {
+  const archW = Math.min(0.22, roundCoord(deckW * 0.14));
+  const archL = Math.min(0.72, roundCoord(deckL * 0.26));
+  const archY = roundCoord(deckL * 0.56);
+  return [
+    { x: 0, y: archY, width: archW, length: archL },
+    { x: roundCoord(deckW - archW), y: archY, width: archW, length: archL },
+  ];
+}
+
+function overlapsZones(
+  x: number,
+  y: number,
+  w: number,
+  l: number,
+  zones?: readonly Rect2DZone[]
+): boolean {
+  if (!zones || zones.length === 0) return false;
+  for (let i = 0; i < zones.length; i++) {
+    const z = zones[i];
+    if (boxesOverlap2D(x, y, w, l, z.x, z.y, z.width, z.length)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function hasOverlap(
   placed: readonly LayerBoxPlacement[],
   x: number,
   y: number,
   w: number,
-  l: number
+  l: number,
+  blockedZones?: readonly Rect2DZone[]
 ): boolean {
+  if (overlapsZones(x, y, w, l, blockedZones)) return true;
   for (let i = 0; i < placed.length; i++) {
     const b = placed[i];
     if (boxesOverlap2D(x, y, w, l, b.x, b.y, b.width, b.length)) {
@@ -613,7 +659,8 @@ function findBestTightPlacement(
   placed: LayerBoxPlacement[],
   order: ResolvedOrderItem,
   settings: PalletSettings,
-  requireOutward: boolean
+  requireOutward: boolean,
+  blockedZones?: readonly Rect2DZone[]
 ): {
   x: number;
   y: number;
@@ -642,6 +689,14 @@ function findBestTightPlacement(
 
     const xAnchors = new Set<number>([0]);
     const yAnchors = new Set<number>([0]);
+    if (blockedZones) {
+      for (const bz of blockedZones) {
+        xAnchors.add(roundCoord(bz.x + bz.width));
+        xAnchors.add(roundCoord(bz.x - w));
+        yAnchors.add(roundCoord(bz.y + bz.length));
+        yAnchors.add(roundCoord(bz.y - l));
+      }
+    }
 
     for (let i = 0; i < placed.length; i++) {
       const b = placed[i];
@@ -663,7 +718,7 @@ function findBestTightPlacement(
     for (const y of sortedY) {
       for (const x of sortedX) {
         if (!isBoxWithinPalletBounds(x, y, w, l, settings)) continue;
-        if (hasOverlap(placed, x, y, w, l)) continue;
+        if (hasOverlap(placed, x, y, w, l, blockedZones)) continue;
 
         const candRect: Rect2D = { x, y, width: w, length: l };
         let chosenEdge: LabelEdge =
@@ -1153,6 +1208,18 @@ function makeDraftFromLayers(
     if (layerHasMoved(l)) hasMovedItems = true;
   }
 
+  // Level-top stability rule: if the top layer is partial/uneven compared to the layer below it
+  // (or a single sparse layer < 55% area), mark noPalletStack = true so upper pallets won't tip.
+  if (ordered.length > 1) {
+    const topL = ordered[ordered.length - 1];
+    const belowL = ordered[ordered.length - 2];
+    if (topL.areaUtilizationPct < belowL.areaUtilizationPct * 0.72 - EPS) {
+      noPalletStack = true;
+    }
+  } else if (ordered.length === 1 && ordered[0].areaUtilizationPct < 55 - EPS) {
+    noPalletStack = true;
+  }
+
   let primaryBoxType = fallbackBoxType ?? (ordered[0]?.boxType ?? 'Mixed');
   if (distinctTypes.size > 1) {
     let bestCount = -1;
@@ -1237,6 +1304,70 @@ function build4WFloorDraftsForRound(
   const netH = getNetStackableHeight(eff);
   if (netH <= EPS) return [];
 
+  const wheelArches = get4WWheelArchZones(eff.palletWidth, eff.palletLength);
+
+  // Build Layer 0 avoiding inner wheel arches using tight placement
+  const buildFloorAwareLayers = (
+    orders: ResolvedOrderItem[],
+    boxType: string,
+    boxStackable: boolean
+  ): BuiltLayer[] => {
+    if (orders.length === 0) return [];
+    const deckArea = eff.palletWidth * eff.palletLength;
+    const pools: OrderPool[] = orders.map((order, idx) => {
+      const fullCap = getSingleOrderLayerCapacity(order, settings);
+      const areaUsed = fullCap * order.width * order.length;
+      return {
+        poolId: idx,
+        order,
+        remaining: order.qtyBox,
+        layerCapacity: fullCap,
+        homogeneousAreaPct: Math.min(100, round1((areaUsed / deckArea) * 100)),
+      };
+    });
+
+    const layers: BuiltLayer[] = [];
+    // First floor layer (z = 0): strictly avoid left/right wheel-arch zones
+    const floorPlaced: LayerBoxPlacement[] = [];
+    for (const pool of pools) {
+      while (pool.remaining > 0) {
+        const cand = findBestTightPlacement(
+          floorPlaced,
+          pool.order,
+          eff,
+          false,
+          wheelArches
+        );
+        if (!cand) break;
+        floorPlaced.push({
+          order: pool.order,
+          x: cand.x,
+          y: cand.y,
+          width: cand.w,
+          length: cand.l,
+          height: roundCoord(pool.order.height),
+          rotated: cand.rotated,
+          labelEdge: cand.edge,
+        });
+        pool.remaining--;
+      }
+    }
+    if (floorPlaced.length > 0) {
+      layers.push(finalizeLayer(boxType, boxStackable, floorPlaced, deckArea));
+    }
+
+    // Upper layers (z >= wheelArchHeight): stack freely over full 4W cargo width
+    const remainingOrders = pools
+      .filter((p) => p.remaining > 0)
+      .map((p) => ({ ...p.order, qtyBox: p.remaining }));
+    if (remainingOrders.length > 0) {
+      layers.push(
+        ...buildLayersForBucket(remainingOrders, boxType, boxStackable, settings)
+      );
+    }
+    return layers;
+  };
+
   const baseOrders = validOrders.filter(
     (o) => !o.noPalletStack && o.boxStackable
   );
@@ -1244,11 +1375,122 @@ function build4WFloorDraftsForRound(
     (o) => o.noPalletStack || !o.boxStackable
   );
 
-  const baseLayers = buildLayersForBucket(baseOrders, 'Floor Base', true, settings);
-  const topLayers = buildLayersForBucket(topOrders, 'Floor Top', false, settings);
+  const baseLayers = buildFloorAwareLayers(baseOrders, 'Floor Base', true);
+  const topLayers =
+    baseLayers.length > 0
+      ? buildLayersForBucket(topOrders, 'Floor Top', false, settings)
+      : buildFloorAwareLayers(topOrders, 'Floor Top', false);
 
-  // Strictly cap topLayers as top-most (max 1 top layer per 4W truck, baseLayers underneath up to truck4W.height)
   return packLayersIntoDrafts(baseLayers, topLayers, netH, 'Floor Load', true);
+}
+
+/**
+ * Try to insert compatible smaller boxes from remainder layers into empty corners/gaps
+ * of an existing partial layer (e.g. L-shaped 3-box layer) so space is used cleanly.
+ */
+function fillPartialLayersWithSmallRemainders(
+  drafts: PalletDraft[],
+  remLayers: BuiltLayer[],
+  settings: PalletSettings
+): { drafts: PalletDraft[]; remainingLayers: BuiltLayer[] } {
+  if (drafts.length === 0 || remLayers.length === 0) {
+    return { drafts, remainingLayers: remLayers };
+  }
+  const deckArea = settings.palletWidth * settings.palletLength;
+  const remBoxes: { order: ResolvedOrderItem; qty: number }[] = [];
+  for (const rl of remLayers) {
+    for (const b of rl.boxes) {
+      const existing = remBoxes.find(
+        (rb) =>
+          rb.order.id === b.order.id &&
+          rb.order.boxNo === b.order.boxNo &&
+          rb.order.fgCode === b.order.fgCode
+      );
+      if (existing) existing.qty++;
+      else remBoxes.push({ order: b.order, qty: 1 });
+    }
+  }
+  if (remBoxes.length === 0) return { drafts, remainingLayers: remLayers };
+
+  const updatedDrafts = drafts.map((d) => ({
+    ...d,
+    layers: d.layers.map((l) => ({ ...l, boxes: [...l.boxes] })),
+  }));
+
+  for (const draft of updatedDrafts) {
+    for (let li = 0; li < draft.layers.length; li++) {
+      const layer = draft.layers[li];
+      if (layer.areaUtilizationPct >= 82) continue;
+
+      for (const rb of remBoxes) {
+        if (rb.qty <= 0) continue;
+        // Must fit within this layer's height so top remains flat
+        if (rb.order.height > layer.height + 0.015) continue;
+        if (rb.order.noPalletStack !== layer.noPalletStack && !layer.noPalletStack) {
+          continue;
+        }
+        while (rb.qty > 0) {
+          const cand = findBestTightPlacement(
+            layer.boxes,
+            rb.order,
+            settings,
+            true
+          );
+          if (!cand) break;
+          layer.boxes.push({
+            order: rb.order,
+            x: cand.x,
+            y: cand.y,
+            width: cand.w,
+            length: cand.l,
+            height: roundCoord(rb.order.height),
+            rotated: cand.rotated,
+            labelEdge: cand.edge,
+          });
+          rb.qty--;
+        }
+      }
+      draft.layers[li] = finalizeLayer(
+        layer.boxType,
+        layer.boxStackable,
+        layer.boxes,
+        deckArea
+      );
+    }
+  }
+
+  // Re-evaluate drafts cleanly with makeDraftFromLayers
+  const finalDrafts = updatedDrafts.map((d) =>
+    makeDraftFromLayers(d.layers, d.primaryBoxType, d.isFloorZone)
+  );
+
+  // Rebuild remaining unconsumed remainder layers
+  const unconsumedOrders: ResolvedOrderItem[] = remBoxes
+    .filter((rb) => rb.qty > 0)
+    .map((rb) => ({ ...rb.order, qtyBox: rb.qty }));
+
+  if (unconsumedOrders.length === 0) {
+    return { drafts: finalDrafts, remainingLayers: [] };
+  }
+
+  const stackableRem = unconsumedOrders.filter((o) => o.boxStackable);
+  const nonStackRem = unconsumedOrders.filter((o) => !o.boxStackable);
+  const rebuiltLayers = [
+    ...buildLayersForBucket(
+      stackableRem,
+      stackableRem[0]?.boxType ?? 'Mixed',
+      true,
+      settings
+    ),
+    ...buildLayersForBucket(
+      nonStackRem,
+      nonStackRem[0]?.boxType ?? 'Mixed',
+      false,
+      settings
+    ),
+  ];
+
+  return { drafts: finalDrafts, remainingLayers: rebuiltLayers };
 }
 
 /**
@@ -1305,6 +1547,11 @@ export function buildPalletDraftsForRound(
     const sameTypeRemStackable: BuiltLayer[] = [];
     const sameTypeRemCaps: BuiltLayer[] = [];
 
+    // First insert smaller remainder boxes into any partial L-shape gaps on same-type fullDrafts
+    let typeDraftsForThisGroup: PalletDraft[] = [];
+    const groupFullDrafts: PalletDraft[] = [];
+    const groupRemLayers: BuiltLayer[] = [];
+
     for (const boxNoOrders of boxNoGroups.values()) {
       const stackableOrders = boxNoOrders.filter((o) => o.boxStackable);
       const nonStackableOrders = boxNoOrders.filter((o) => !o.boxStackable);
@@ -1332,25 +1579,34 @@ export function buildPalletDraftsForRound(
       for (const draft of boxNoDrafts) {
         const heightFillRatio = draft.usedHeight / netH;
         if (heightFillRatio < 0.55 - EPS) {
-          for (const l of draft.layers) {
-            if (l.boxStackable) sameTypeRemStackable.push(l);
-            else sameTypeRemCaps.push(l);
-          }
+          groupRemLayers.push(...draft.layers);
         } else {
-          fullDrafts.push(draft);
+          groupFullDrafts.push(draft);
         }
       }
     }
 
+    const gapFilled = fillPartialLayersWithSmallRemainders(
+      groupFullDrafts,
+      groupRemLayers,
+      settings
+    );
+    fullDrafts.push(...gapFilled.drafts);
+
+    for (const l of gapFilled.remainingLayers) {
+      if (l.boxStackable) sameTypeRemStackable.push(l);
+      else sameTypeRemCaps.push(l);
+    }
+
     // Consolidate partial remainders across different Box No.s within the same Box Type
     if (sameTypeRemStackable.length > 0 || sameTypeRemCaps.length > 0) {
-      const sameTypeConsolidated = packLayersIntoDrafts(
+      typeDraftsForThisGroup = packLayersIntoDrafts(
         sameTypeRemStackable,
         sameTypeRemCaps,
         netH,
         displayType
       );
-      for (const draft of sameTypeConsolidated) {
+      for (const draft of typeDraftsForThisGroup) {
         const heightFillRatio = draft.usedHeight / netH;
         if (heightFillRatio < 0.55 - EPS) {
           remainderCandidates.push(draft);

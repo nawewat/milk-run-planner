@@ -837,71 +837,128 @@ function build4WClosedBoxTruck(
   rightSidePivot.add(rightStripe);
   group.add(rightSidePivot);
 
-  // Compact 4-Wheel Pickup / Delivery Cab (-X)
-  const cabCenterX = -cargoLength * 0.5 - 0.88;
-  const cabW = Math.min(1.76, cargoWidth);
+  // Lower pickup bed skirt + outer wheel-well fender arches (ซุ้มล้อด้านนอก)
+  const bedSideH = 0.44;
+  const bedSkirtMat = new THREE.MeshStandardMaterial({
+    color: '#e2e8f0',
+    roughness: 0.45,
+    metalness: 0.15,
+  });
+  const archMetalMat = new THREE.MeshStandardMaterial({
+    color: '#1e293b',
+    roughness: 0.65,
+    metalness: 0.25,
+  });
+
+  // Left & Right Pickup Bed Lower Sides
+  for (const zSide of [-cargoWidth * 0.5 - 0.01, cargoWidth * 0.5 + 0.01]) {
+    const skirt = new THREE.Mesh(
+      new THREE.BoxGeometry(cargoLength + 0.04, bedSideH, 0.05),
+      bedSkirtMat,
+    );
+    skirt.position.set(0, deckY + bedSideH * 0.35 - 0.12, zSide);
+    skirt.castShadow = true;
+    group.add(skirt);
+  }
+
+  // Inner Wheel Arches inside Cargo Bed (ซุ้มล้อด้านใน — match palletizer get4WWheelArchZones!)
+  const archW = Math.min(0.22, cargoWidth * 0.14);
+  const archL = Math.min(0.72, cargoLength * 0.26);
+  const archH = 0.24;
+  // Note: palletizer Y = [0..cargoLength] maps to Three X = [-cargoLength/2 .. +cargoLength/2]
+  const archStartX = -cargoLength * 0.5 + cargoLength * 0.56;
+  const archCenterX = archStartX + archL * 0.5;
+  const innerArchGeo = new THREE.BoxGeometry(archL, archH, archW);
+  for (const zSign of [-1, 1]) {
+    const innerArch = new THREE.Mesh(innerArchGeo, archMetalMat);
+    innerArch.position.set(
+      archCenterX,
+      deckY + archH * 0.5,
+      zSign * (cargoWidth * 0.5 - archW * 0.5),
+    );
+    innerArch.castShadow = true;
+    innerArch.receiveShadow = true;
+    group.add(innerArch);
+  }
+
+  // Pickup Cab (-X) with longer sloped pickup hood + front fender arches
+  const cabCenterX = -cargoLength * 0.5 - 0.78;
+  const cabW = Math.min(1.74, cargoWidth);
   const cabBody = new THREE.Mesh(
-    new THREE.BoxGeometry(1.55, 1.58, cabW),
+    new THREE.BoxGeometry(1.38, 1.38, cabW),
     cabBodyMat,
   );
-  cabBody.position.set(cabCenterX, deckY + 0.45, 0);
+  cabBody.position.set(cabCenterX, deckY + 0.36, 0);
   cabBody.castShadow = true;
   cabBody.receiveShadow = true;
   group.add(cabBody);
 
-  // Aerodynamic nose hood
+  // Distinct pickup front engine hood
   const hood = new THREE.Mesh(
-    new THREE.BoxGeometry(0.45, 0.84, cabW - 0.04),
+    new THREE.BoxGeometry(0.92, 0.72, cabW - 0.04),
     cabBodyMat,
   );
-  hood.position.set(cabCenterX - 0.9, deckY + 0.08, 0);
+  hood.position.set(cabCenterX - 1.05, deckY + 0.02, 0);
+  hood.castShadow = true;
   group.add(hood);
 
   const cabStripe = new THREE.Mesh(
-    new THREE.BoxGeometry(1.58, 0.22, cabW + 0.02),
+    new THREE.BoxGeometry(2.3, 0.18, cabW + 0.02),
     cabAccentMat,
   );
-  cabStripe.position.set(cabCenterX, deckY + 0.06, 0);
+  cabStripe.position.set(cabCenterX - 0.42, deckY - 0.04, 0);
   group.add(cabStripe);
 
   const windshield = new THREE.Mesh(
-    new THREE.BoxGeometry(0.08, 0.68, cabW - 0.18),
+    new THREE.BoxGeometry(0.08, 0.64, cabW - 0.18),
     glassMat,
   );
-  windshield.position.set(cabCenterX - 0.78, deckY + 0.82, 0);
-  windshield.rotation.z = 0.22;
+  windshield.position.set(cabCenterX - 0.64, deckY + 0.72, 0);
+  windshield.rotation.z = 0.36;
   group.add(windshield);
 
-  const sideWinGeo = new THREE.BoxGeometry(0.75, 0.56, 0.05);
+  const sideWinGeo = new THREE.BoxGeometry(0.72, 0.52, 0.05);
   for (const zSide of [-cabW * 0.5 - 0.01, cabW * 0.5 + 0.01]) {
     const win = new THREE.Mesh(sideWinGeo, glassMat);
-    win.position.set(cabCenterX - 0.2, deckY + 0.8, zSide);
+    win.position.set(cabCenterX - 0.12, deckY + 0.68, zSide);
     group.add(win);
   }
 
   const frontBumper = new THREE.Mesh(
-    new THREE.BoxGeometry(0.2, 0.24, cabW + 0.06),
+    new THREE.BoxGeometry(0.18, 0.22, cabW + 0.06),
     chassisMat,
   );
-  frontBumper.position.set(cabCenterX - 1.12, deckY - 0.26, 0);
+  frontBumper.position.set(cabCenterX - 1.52, deckY - 0.24, 0);
   group.add(frontBumper);
 
   const lampGeo = new THREE.BoxGeometry(0.06, 0.14, 0.26);
   for (const zLamp of [-cabW * 0.36, cabW * 0.36]) {
     const lamp = new THREE.Mesh(lampGeo, headlightMat);
-    lamp.position.set(cabCenterX - 1.13, deckY - 0.06, zLamp);
+    lamp.position.set(cabCenterX - 1.53, deckY - 0.04, zLamp);
     group.add(lamp);
   }
 
-  // Exactly 4 Wheels (1 front steer axle + 1 rear axle)
-  const wheelR = 0.36;
+  // Exactly 4 Wheels + Outer Wheel-Well Fender Flares (ซุ้มล้อหน้า-หลัง)
+  const wheelR = 0.35;
   const wheelGeo = new THREE.CylinderGeometry(wheelR, wheelR, 0.24, 24);
   wheelGeo.rotateX(Math.PI * 0.5);
   const hubGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.26, 16);
   hubGeo.rotateX(Math.PI * 0.5);
+  const outerFlareGeo = new THREE.CylinderGeometry(
+    wheelR + 0.11,
+    wheelR + 0.11,
+    0.1,
+    18,
+    1,
+    false,
+    0,
+    Math.PI,
+  );
+  outerFlareGeo.rotateX(Math.PI * 0.5);
+  outerFlareGeo.rotateZ(Math.PI * 0.5);
 
-  const axleXs = [cabCenterX - 0.42, cargoLength * 0.5 - 0.78];
-  const wheelZ = Math.max(0.72, cargoWidth * 0.5 - 0.12);
+  const axleXs = [cabCenterX - 0.92, archCenterX];
+  const wheelZ = Math.max(0.72, cargoWidth * 0.5 - 0.1);
   for (const ax of axleXs) {
     for (const wz of [-wheelZ, wheelZ]) {
       const tire = new THREE.Mesh(wheelGeo, tireMat);
@@ -912,6 +969,10 @@ function build4WClosedBoxTruck(
       const hub = new THREE.Mesh(hubGeo, rimMat);
       hub.position.set(ax, wheelR, wz);
       group.add(hub);
+
+      const flare = new THREE.Mesh(outerFlareGeo, archMetalMat);
+      flare.position.set(ax, wheelR + 0.06, wz + (wz > 0 ? 0.1 : -0.1));
+      group.add(flare);
     }
   }
 
@@ -983,13 +1044,18 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
     }
   }, [tierFilter, is4W, settings.palletTiers]);
 
+  const prevSelectedPalletRef = useRef<number | null>(selectedPalletNumber);
   useEffect(() => {
-    if (selectedPalletNumber !== null) {
+    if (
+      selectedPalletNumber !== null &&
+      selectedPalletNumber !== prevSelectedPalletRef.current
+    ) {
       const found = pallets.find((p) => p.palletNumber === selectedPalletNumber);
       if (found && found.truckNumber !== activeTruck) {
         setActiveTruck(found.truckNumber);
       }
     }
+    prevSelectedPalletRef.current = selectedPalletNumber;
   }, [selectedPalletNumber, pallets, activeTruck]);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -1170,6 +1236,15 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
       downY = e.clientY;
     };
 
+    const isChainVisible = (node: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = node;
+      while (cur && cur !== palletsRoot) {
+        if (!cur.visible) return false;
+        cur = cur.parent;
+      }
+      return true;
+    };
+
     const handlePointerUp = (e: PointerEvent) => {
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
       const rect = renderer.domElement.getBoundingClientRect();
@@ -1178,9 +1253,11 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObjects(palletsRoot.children, true);
       for (const hit of hits) {
+        if (!(hit.object instanceof THREE.Mesh)) continue;
+        if (!isChainVisible(hit.object)) continue;
         let obj: THREE.Object3D | null = hit.object;
         while (obj) {
-          if (typeof obj.userData?.palletNumber === 'number' && obj.visible) {
+          if (typeof obj.userData?.palletNumber === 'number') {
             onSelectPalletRef.current(obj.userData.palletNumber);
             return;
           }
@@ -1196,9 +1273,11 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObjects(palletsRoot.children, true);
       const hitVisible = hits.some((h) => {
+        if (!(h.object instanceof THREE.Mesh)) return false;
+        if (!isChainVisible(h.object)) return false;
         let obj: THREE.Object3D | null = h.object;
         while (obj) {
-          if (typeof obj.userData?.palletNumber === 'number' && obj.visible) {
+          if (typeof obj.userData?.palletNumber === 'number') {
             return true;
           }
           obj = obj.parent;

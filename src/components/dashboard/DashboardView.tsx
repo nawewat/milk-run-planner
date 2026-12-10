@@ -352,17 +352,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {r.trucksUsed}
                       </td>
                       <td className="text-center font-mono text-slate-700 dark:text-slate-300">
-                        <strong className="text-slate-900 dark:text-slate-100">
-                          {r.totalPallets}
-                        </strong>{' '}
-                        / {r.truckCapacityPallets}
+                        <div className="inline-flex flex-wrap items-center justify-center gap-1">
+                          <strong className="text-slate-900 dark:text-slate-100">
+                            {r.totalPallets}
+                          </strong>
+                          {settings.vehicleType !== '4w' && (() => {
+                            const perTruck = Math.max(
+                              1,
+                              Math.floor(settings.floorBays) *
+                                Math.floor(settings.palletTiers)
+                            );
+                            const diff = perTruck - r.totalPallets;
+                            if (diff > 0) {
+                              return (
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                  ({t('emptySlotsNote')} {diff})
+                                </span>
+                              );
+                            }
+                            if (diff < 0) {
+                              return (
+                                <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+                                  ({t('overCapacityNote')} {Math.abs(diff)})
+                                </span>
+                              );
+                            }
+                            return null;
+                          })()}
+                        </div>
                       </td>
                       <td className="text-center font-mono font-bold">
                         <span
                           className={
-                            r.overallUtilizationPct >= 85
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-amber-600 dark:text-amber-400'
+                            r.overallUtilizationPct > 100
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : r.overallUtilizationPct >= 85
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-amber-600 dark:text-amber-400'
                           }
                         >
                           {r.overallUtilizationPct.toFixed(1)}%
@@ -579,6 +605,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </button>
                   </div>
                   <PalletInspector
+                    key={modalSelectedPallet.palletNumber}
                     pallet={modalSelectedPallet}
                     allPallets={modalRound.pallets}
                     settings={settings}

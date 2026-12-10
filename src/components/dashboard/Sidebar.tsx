@@ -40,7 +40,6 @@ interface NavItem {
 
 const PRIMARY_NAV: readonly NavItem[] = [
   { id: 'dashboard', labelKey: 'navDashboard', icon: LayoutDashboard },
-  { id: 'truck3d', labelKey: 'navTruck3d', icon: Truck },
   { id: 'orders', labelKey: 'navOrders', icon: ClipboardList },
   { id: 'fg', labelKey: 'navFgMaster', icon: Database },
   { id: 'box', labelKey: 'navBoxMaster', icon: Box },

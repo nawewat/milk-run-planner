@@ -38,6 +38,7 @@ export interface OrdersViewProps {
   onAddOrder: (order: Omit<OrderRow, 'id'>) => void;
   onUpdateOrder: (order: OrderRow) => void;
   onDeleteOrder: (id: string) => void;
+  onDeleteAllOrders: () => void;
   onQuickQtyChange: (id: string, qtyBox: number) => void;
   onImportOrders: (orders: OrderRow[], mode: 'replace' | 'append') => void;
   onResetSample: () => void;
@@ -80,6 +81,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onAddOrder,
   onUpdateOrder,
   onDeleteOrder,
+  onDeleteAllOrders,
   onQuickQtyChange,
   onImportOrders,
   onResetSample,
@@ -368,6 +370,20 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             <button type="button" onClick={onResetSample} className="btn-flat">
               <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
               <span>{t('resetSample')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (orders.length > 0 && window.confirm(t('confirmDeleteAll'))) {
+                  onDeleteAllOrders();
+                }
+              }}
+              disabled={orders.length === 0}
+              className="btn-flat text-rose-600 hover:bg-rose-50 disabled:opacity-40 dark:text-rose-400 dark:hover:bg-rose-950/40"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{t('deleteAll')}</span>
             </button>
 
             <button

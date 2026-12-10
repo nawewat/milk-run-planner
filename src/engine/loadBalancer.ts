@@ -178,7 +178,7 @@ export function allocatePalletsToTrucks(
     let totalBoxVolume = 0;
     let boxCount = 0;
     let hasMovedItems = false;
-    let noPalletStack = false;
+    let noPalletStack = draft.noPalletStack;
     const supplierSet = new Set<string>();
 
     for (let li = 0; li < draft.layers.length; li++) {
@@ -288,31 +288,46 @@ export function packBinTimeRound(
             totalPallets
         );
 
+  // Calculate actual % utilization against 1 single truck capacity (allows > 100% on overflow!)
+  const singleTruckNetVol = Math.max(
+    0.01,
+    eff.palletWidth * eff.palletLength * getNetStackableHeight(eff)
+  );
+  const totalBoxVolumeAllPallets = pallets.reduce(
+    (sum, p) =>
+      sum +
+      p.layers.reduce(
+        (ls, l) =>
+          ls +
+          l.boxes.reduce((bs, b) => bs + b.width * b.length * b.height, 0),
+        0
+      ),
+    0
+  );
+
   const palletSlotUtilizationPct =
     totalPallets === 0
       ? 0
       : is4W
-        ? avgPalletVolumeUtilizationPct
-        : Math.min(100, round1((totalPallets / truckCapacityPallets) * 100));
+        ? round1((totalBoxVolumeAllPallets / singleTruckNetVol) * 100)
+        : round1((totalPallets / maxPerTruck) * 100);
 
   const overallUtilizationPct =
     totalPallets === 0
       ? 0
       : is4W
-        ? Math.min(
-            100,
-            round1(
+        ? trucksUsed > 1
+          ? round1((totalBoxVolumeAllPallets / singleTruckNetVol) * 100)
+          : round1(
               avgPalletVolumeUtilizationPct * 0.6 +
                 avgPalletHeightUtilizationPct * 0.4
             )
-          )
-        : Math.min(
-            100,
-            round1(
+        : totalPallets > maxPerTruck
+          ? round1((totalPallets / maxPerTruck) * 100)
+          : round1(
               palletSlotUtilizationPct * 0.65 +
                 avgPalletHeightUtilizationPct * 0.35
-            )
-          );
+            );
 
   const roundSuppliers = new Set<string>();
   for (const p of pallets) {

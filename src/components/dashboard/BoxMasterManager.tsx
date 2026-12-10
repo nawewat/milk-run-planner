@@ -28,6 +28,7 @@ export interface BoxMasterManagerProps {
   onAddBox: (record: Omit<BoxMasterRecord, 'id'>) => void;
   onUpdateBox: (record: BoxMasterRecord) => void;
   onDeleteBox: (id: string) => void;
+  onDeleteAllBoxes: () => void;
   onImportBox: (records: BoxMasterRecord[], mode: 'replace' | 'append') => void;
   onResetBox: () => void;
 }
@@ -82,6 +83,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
   onAddBox,
   onUpdateBox,
   onDeleteBox,
+  onDeleteAllBoxes,
   onImportBox,
   onResetBox,
 }) => {
@@ -295,6 +297,20 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
             <button type="button" onClick={onResetBox} className="btn-flat">
               <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
               <span>{t('resetDefault')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (boxMasters.length > 0 && window.confirm(t('confirmDeleteAll'))) {
+                  onDeleteAllBoxes();
+                }
+              }}
+              disabled={boxMasters.length === 0}
+              className="btn-flat text-rose-600 hover:bg-rose-50 disabled:opacity-40 dark:text-rose-400 dark:hover:bg-rose-950/40"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{t('deleteAll')}</span>
             </button>
 
             <button type="button" onClick={openAdd} className="btn-primary">
@@ -539,7 +555,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, boxType: e.target.value }))
                     }
-                    placeholder="TP-Box / CB1 / Custom"
+                    placeholder={t('boxModelName')}
                     className="input-compact"
                   />
                   <datalist id="box-type-suggestions">

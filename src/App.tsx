@@ -158,6 +158,10 @@ export function App() {
     [updateOrders]
   );
 
+  const handleDeleteAllOrders = useCallback(() => {
+    updateOrders(() => []);
+  }, [updateOrders]);
+
   const handleQuickQtyChange = useCallback(
     (id: string, qtyBox: number) => {
       updateOrders((prev) =>
@@ -216,6 +220,10 @@ export function App() {
     [updateFgMasters]
   );
 
+  const handleDeleteAllFg = useCallback(() => {
+    updateFgMasters(() => []);
+  }, [updateFgMasters]);
+
   const handleImportFg = useCallback(
     (records: FgMasterRecord[], mode: 'replace' | 'append') => {
       updateFgMasters((prev) =>
@@ -264,6 +272,10 @@ export function App() {
     },
     [updateBoxMasters]
   );
+
+  const handleDeleteAllBoxes = useCallback(() => {
+    updateBoxMasters(() => []);
+  }, [updateBoxMasters]);
 
   const handleImportBox = useCallback(
     (records: BoxMasterRecord[], mode: 'replace' | 'append') => {
@@ -369,6 +381,7 @@ export function App() {
               onAddOrder={handleAddOrder}
               onUpdateOrder={handleUpdateOrder}
               onDeleteOrder={handleDeleteOrder}
+              onDeleteAllOrders={handleDeleteAllOrders}
               onQuickQtyChange={handleQuickQtyChange}
               onImportOrders={handleImportOrders}
               onResetSample={handleResetSample}
@@ -383,6 +396,7 @@ export function App() {
               onAddFg={handleAddFg}
               onUpdateFg={handleUpdateFg}
               onDeleteFg={handleDeleteFg}
+              onDeleteAllFg={handleDeleteAllFg}
               onImportFg={handleImportFg}
               onResetFg={handleResetFg}
             />
@@ -396,6 +410,7 @@ export function App() {
               onAddBox={handleAddBox}
               onUpdateBox={handleUpdateBox}
               onDeleteBox={handleDeleteBox}
+              onDeleteAllBoxes={handleDeleteAllBoxes}
               onImportBox={handleImportBox}
               onResetBox={handleResetBox}
             />
