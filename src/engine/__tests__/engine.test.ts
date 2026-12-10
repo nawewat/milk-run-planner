@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOX_MASTERS, type BoxMasterRecord } from '../../types/boxMaster';
 import { DEFAULT_FG_MASTERS, type FgMasterRecord } from '../../types/fgMaster';
 import {
+  compute6WLayoutFromDims,
   DEFAULT_4W_SETTINGS,
   DEFAULT_TRUCK_SETTINGS,
   getNetStackableHeight,
@@ -592,5 +593,40 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
     expect(pureTp01.length).toBeGreaterThanOrEqual(1);
     expect(pureTp02.length).toBeGreaterThanOrEqual(1);
     expect(pallets.length).toBe(3);
+  });
+
+  it('separates 7D and 7E pallets strictly, mixes types within same delivery point, honors tagSide, and calculates 6W bays/tiers', () => {
+    const calc = compute6WLayoutFromDims(
+      { width: 2.30, length: 7.50, height: 2.30 },
+      1.10,
+      1.20,
+      1.23
+    );
+    expect(calc.floorBays).toBe(12);
+    expect(calc.palletTiers).toBe(1);
+
+    const dpOrders: OrderRow[] = [
+      { id: 'dp-7d-tp', fgCode: 'FG-1001', partName: 'Part 7D TP', qtyBox: 4, binTime: '08:00', deliveryPoint: '7D' },
+      { id: 'dp-7d-cb', fgCode: 'FG-1004', partName: 'Part 7D CB', qtyBox: 4, binTime: '08:00', deliveryPoint: '7D' },
+      { id: 'dp-7e-tp', fgCode: 'FG-1001', partName: 'Part 7E TP', qtyBox: 4, binTime: '08:00', deliveryPoint: '7E' },
+    ];
+    const customBoxes: BoxMasterRecord[] = DEFAULT_BOX_MASTERS.map((b) =>
+      b.boxNo === 'TP-01' ? { ...b, tagSide: 'front' } : b
+    );
+    const plan = calculateMilkRunPlan(
+      dpOrders,
+      DEFAULT_FG_MASTERS,
+      customBoxes,
+      DEFAULT_TRUCK_SETTINGS
+    );
+    assertAllPlanInvariants(plan, dpOrders);
+
+    for (const pallet of plan.rounds[0].pallets) {
+      const dps = new Set(
+        pallet.layers.flatMap((l) => l.boxes.map((b) => b.deliveryPoint))
+      );
+      expect(dps.size).toBe(1);
+    }
+    expect(plan.rounds[0].deliveryPoints).toEqual(['7D', '7E']);
   });
 });

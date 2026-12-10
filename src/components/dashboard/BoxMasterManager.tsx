@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
 import type { BoxMasterRecord } from '../../types/boxMaster';
+import type { LabelEdge } from '../../types/milkrun';
 import {
   downloadBoxMasterExcelTemplate,
   exportBoxMastersToExcel,
@@ -59,6 +60,7 @@ interface BoxFormState {
   color: string;
   rimColor: string;
   baseColor: string;
+  tagSide: LabelEdge;
   noPalletStack: boolean;
   boxStackable: boolean;
 }
@@ -74,6 +76,7 @@ const DEFAULT_BOX_FORM: BoxFormState = {
   color: '#3f434a',
   rimColor: '#2b2e33',
   baseColor: '#1a1b1f',
+  tagSide: 'front',
   noPalletStack: false,
   boxStackable: true,
 };
@@ -101,6 +104,9 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<BoxFormState>(DEFAULT_BOX_FORM);
   const [formError, setFormError] = useState<string | null>(null);
+  const [activeColorTarget, setActiveColorTarget] = useState<
+    'color' | 'rimColor' | 'baseColor'
+  >('color');
 
   useEffect(() => {
     if (boxMasters.length === 0) {
@@ -155,6 +161,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
       color: b.color,
       rimColor: b.rimColor ?? '#f2d01e',
       baseColor: b.baseColor ?? '#1a1b1f',
+      tagSide: b.tagSide ?? 'front',
       noPalletStack: b.noPalletStack,
       boxStackable: b.boxStackable,
     });
@@ -204,6 +211,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
       color: form.color || '#3f434a',
       rimColor: form.rimColor || undefined,
       baseColor: form.baseColor || undefined,
+      tagSide: form.tagSide,
       noPalletStack: form.noPalletStack,
       boxStackable: form.boxStackable,
     };
@@ -494,6 +502,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                 color={selectedBox.color}
                 rimColor={selectedBox.rimColor}
                 baseColor={selectedBox.baseColor}
+                tagSide={selectedBox.tagSide}
                 boxNo={selectedBox.boxNo}
                 boxType={selectedBox.boxType}
                 width={selectedBox.width}
@@ -643,83 +652,101 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                 </div>
               </div>
 
-              {/* 3-Color Customization: Body, Rim, Base */}
+              {/* Tag Side Selector */}
+              <div>
+                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
+                  {t('tagSide')}
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      ['front', 'tagFront'],
+                      ['back', 'tagBack'],
+                      ['left', 'tagLeft'],
+                      ['right', 'tagRight'],
+                    ] as const
+                  ).map(([side, labelKey]) => (
+                    <button
+                      key={side}
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({ ...prev, tagSide: side }))
+                      }
+                      className={`rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                        form.tagSide === side
+                          ? 'border-indigo-600 bg-indigo-600 text-white'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {t(labelKey)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 3-Color Customization: Body, Rim, Base (click any target + swatch!) */}
               <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/50">
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                      {t('bodyColor')}
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="color"
-                        value={form.color}
-                        onChange={(e) =>
-                          setForm((prev) => ({ ...prev, color: e.target.value }))
-                        }
-                        className="h-7 w-8 cursor-pointer rounded border border-slate-300 dark:border-slate-600"
-                      />
-                      <span className="font-mono text-[10px] uppercase text-slate-500 dark:text-slate-400">
-                        {form.color}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                      {t('rimColor')}
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="color"
-                        value={form.rimColor}
-                        onChange={(e) =>
-                          setForm((prev) => ({
-                            ...prev,
-                            rimColor: e.target.value,
-                          }))
-                        }
-                        className="h-7 w-8 cursor-pointer rounded border border-slate-300 dark:border-slate-600"
-                      />
-                      <span className="font-mono text-[10px] uppercase text-slate-500 dark:text-slate-400">
-                        {form.rimColor}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                      {t('baseColor')}
-                    </label>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="color"
-                        value={form.baseColor}
-                        onChange={(e) =>
-                          setForm((prev) => ({
-                            ...prev,
-                            baseColor: e.target.value,
-                          }))
-                        }
-                        className="h-7 w-8 cursor-pointer rounded border border-slate-300 dark:border-slate-600"
-                      />
-                      <span className="font-mono text-[10px] uppercase text-slate-500 dark:text-slate-400">
-                        {form.baseColor}
-                      </span>
-                    </div>
-                  </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      ['color', 'bodyColor'],
+                      ['rimColor', 'rimColor'],
+                      ['baseColor', 'baseColor'],
+                    ] as const
+                  ).map(([field, labelKey]) => {
+                    const isActive = activeColorTarget === field;
+                    return (
+                      <div
+                        key={field}
+                        onClick={() => setActiveColorTarget(field)}
+                        className={`cursor-pointer rounded-lg border p-2 transition-colors ${
+                          isActive
+                            ? 'border-indigo-500 bg-indigo-50/60 dark:border-indigo-400 dark:bg-indigo-950/40'
+                            : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900'
+                        }`}
+                      >
+                        <label className="mb-1 block cursor-pointer text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                          {t(labelKey)}
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="color"
+                            value={form[field]}
+                            onFocus={() => setActiveColorTarget(field)}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                [field]: e.target.value,
+                              }))
+                            }
+                            className="h-7 w-8 cursor-pointer rounded border border-slate-300 dark:border-slate-600"
+                          />
+                          <span className="font-mono text-[10px] uppercase text-slate-500 dark:text-slate-400">
+                            {form[field]}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
 
-                {/* Quick Body Swatches */}
-                <div className="flex flex-wrap gap-1 pt-0.5">
+                {/* Clickable Swatches applied to whichever color target is selected */}
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
                   {COLOR_SWATCHES.map((hex) => (
                     <button
                       key={hex}
                       type="button"
                       onClick={() =>
-                        setForm((prev) => ({ ...prev, color: hex }))
+                        setForm((prev) => ({
+                          ...prev,
+                          [activeColorTarget]: hex,
+                        }))
                       }
-                      className="h-5 w-5 rounded-xs border border-black/20"
+                      className={`h-6 w-6 rounded-md border transition-transform hover:scale-110 ${
+                        form[activeColorTarget].toLowerCase() === hex.toLowerCase()
+                          ? 'border-indigo-500 ring-2 ring-indigo-500/40'
+                          : 'border-black/20'
+                      }`}
                       style={{ backgroundColor: hex }}
                       aria-label={hex}
                     />

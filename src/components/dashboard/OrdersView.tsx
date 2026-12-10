@@ -50,6 +50,7 @@ interface OrderFormState {
   partName: string;
   qtyBox: string;
   binTime: string;
+  deliveryPoint: string;
   boxNoOverride: string;
   boxTypeOverride: string;
   widthOverride: string;
@@ -63,6 +64,7 @@ const DEFAULT_ORDER_FORM: OrderFormState = {
   partName: '',
   qtyBox: '24',
   binTime: '08:00',
+  deliveryPoint: '7D',
   boxNoOverride: '',
   boxTypeOverride: '',
   widthOverride: '',
@@ -176,6 +178,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       partName: o.partName,
       qtyBox: String(o.qtyBox),
       binTime: o.binTime,
+      deliveryPoint: o.deliveryPoint ?? '7D',
       boxNoOverride: o.boxNoOverride ?? '',
       boxTypeOverride: o.boxTypeOverride ?? '',
       widthOverride: o.widthOverride !== undefined ? String(o.widthOverride) : '',
@@ -211,6 +214,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     const fgCode = form.fgCode.trim();
     const qtyBox = Math.floor(Number(form.qtyBox));
     const binTime = form.binTime.trim() || '08:00';
+    const deliveryPoint = form.deliveryPoint.trim() || '7D';
 
     if (!fgCode) {
       setFormError('FG Code is required');
@@ -226,6 +230,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       partName: form.partName.trim() || fgCode,
       qtyBox,
       binTime,
+      deliveryPoint,
       boxNoOverride: form.boxNoOverride.trim() || undefined,
       boxTypeOverride: form.boxTypeOverride.trim() || undefined,
       widthOverride: parseOptionalPositive(form.widthOverride),
@@ -351,7 +356,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
             <button
               type="button"
-              onClick={() => downloadOrderExcelTemplate(fgMasters, boxMasters)}
+              onClick={() =>
+                downloadOrderExcelTemplate(fgMasters, boxMasters, orders)
+              }
               className="btn-flat"
             >
               <Download className="h-3.5 w-3.5 text-slate-500" />
@@ -431,6 +438,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 <th>{t('supplier')}</th>
                 <th className="w-[92px] text-center">{t('colQtyBox')}</th>
                 <th className="w-[84px] text-center">{t('colBinTime')}</th>
+                <th className="w-[74px] text-center">{t('colDeliveryPoint')}</th>
                 <th className="col-override">{t('colBoxNo')}</th>
                 <th className="col-override">{t('colBoxType')}</th>
                 <th className="col-override text-right">{t('colWidth')}</th>
@@ -446,7 +454,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               {filteredOrders.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={12}
+                    colSpan={13}
                     className="py-10 text-center text-xs text-slate-400"
                   >
                     —
@@ -489,6 +497,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       </td>
                       <td className="text-center font-mono font-semibold text-slate-700 dark:text-slate-300">
                         {o.binTime}
+                      </td>
+                      <td className="text-center">
+                        <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          {o.deliveryPoint || '7D'}
+                        </span>
                       </td>
                       <td
                         className={`col-override font-mono ${
@@ -793,6 +806,30 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     {binTimeList.map((bt) => (
                       <option key={bt} value={bt} />
                     ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
+                    {t('colDeliveryPoint')} *
+                  </label>
+                  <input
+                    type="text"
+                    list="delivery-point-datalist"
+                    required
+                    value={form.deliveryPoint}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        deliveryPoint: e.target.value,
+                      }))
+                    }
+                    placeholder="7D / 7E"
+                    className="input-compact font-mono font-bold"
+                  />
+                  <datalist id="delivery-point-datalist">
+                    <option value="7D" />
+                    <option value="7E" />
                   </datalist>
                 </div>
               </div>

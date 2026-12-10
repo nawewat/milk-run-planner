@@ -1,7 +1,16 @@
 import * as XLSX from 'xlsx';
 import { DEFAULT_BOX_MASTERS, type BoxMasterRecord } from '../types/boxMaster';
 import { DEFAULT_FG_MASTERS, type FgMasterRecord } from '../types/fgMaster';
-import type { MilkRunPlanResult, OrderRow } from '../types/milkrun';
+import type { LabelEdge, MilkRunPlanResult, OrderRow } from '../types/milkrun';
+
+function normalizeTagSide(raw: unknown): LabelEdge | undefined {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === 'front' || s === 'หน้า') return 'front';
+  if (s === 'back' || s === 'หลัง') return 'back';
+  if (s === 'left' || s === 'ซ้าย') return 'left';
+  if (s === 'right' || s === 'ขวา') return 'right';
+  return undefined;
+}
 
 const MIN_DIM_M = 0.05;
 const MAX_DIM_M = 2.5;
@@ -152,6 +161,12 @@ const ORDER_HEADER_MAP: Record<string, string> = {
   time: 'Bin Time',
   'รอบเวลา': 'Bin Time',
   'รอบจัดส่ง': 'Bin Time',
+  deliverypoint: 'Delivery Point',
+  delivery: 'Delivery Point',
+  dock: 'Delivery Point',
+  drop: 'Delivery Point',
+  point: 'Delivery Point',
+  'จุดส่ง': 'Delivery Point',
   boxno: 'Box No.',
   boxcode: 'Box No.',
   'รหัสกล่อง': 'Box No.',
@@ -227,6 +242,8 @@ export async function parseOrderExcelOrCsv(
       const partName = String(getCell(row, 'Part Name') ?? '').trim();
       const qtyRaw = parseNumber(getCell(row, 'Qty_Box'));
       const binTime = parseBinTimeCell(getCell(row, 'Bin Time'));
+      const deliveryPoint =
+        String(getCell(row, 'Delivery Point') ?? '').trim() || '7D';
 
       const boxNoOverride = String(getCell(row, 'Box No.') ?? '').trim() || undefined;
       const boxTypeOverride = String(getCell(row, 'Box Type') ?? '').trim() || undefined;
@@ -277,6 +294,7 @@ export async function parseOrderExcelOrCsv(
         partName,
         qtyBox: qtyRaw,
         binTime,
+        deliveryPoint,
         boxNoOverride,
         boxTypeOverride,
         widthOverride,
@@ -300,26 +318,44 @@ export async function parseOrderExcelOrCsv(
 }
 
 const ORDER_TEMPLATE_SAMPLE = [
-  { 'FG Code': 'FG-1001', 'Part Name': 'Engine Bracket Assembly', Qty_Box: 120, 'Bin Time': '08:00', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
-  { 'FG Code': 'FG-1004', 'Part Name': 'Main Wire Harness Set', Qty_Box: 24, 'Bin Time': '08:00', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
-  { 'FG Code': 'FG-1006', 'Part Name': 'ECU Sensor Unit', Qty_Box: 50, 'Bin Time': '08:00', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
-  { 'FG Code': 'FG-1002', 'Part Name': 'Chassis Cross Member', Qty_Box: 60, 'Bin Time': '10:00', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
-  { 'FG Code': 'FG-1007', 'Part Name': 'LED Headlamp Housing', Qty_Box: 60, 'Bin Time': '10:00', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
-  { 'FG Code': 'FG-1011', 'Part Name': 'Brake Caliper Carrier', Qty_Box: 96, 'Bin Time': '13:00', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
+  { 'FG Code': 'FG-1001', 'Part Name': 'Engine Bracket Assembly', Qty_Box: 120, 'Bin Time': '08:00', 'Delivery Point': '7D', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
+  { 'FG Code': 'FG-1004', 'Part Name': 'Main Wire Harness Set', Qty_Box: 24, 'Bin Time': '08:00', 'Delivery Point': '7E', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
+  { 'FG Code': 'FG-1006', 'Part Name': 'ECU Sensor Unit', Qty_Box: 50, 'Bin Time': '08:00', 'Delivery Point': '7D', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
+  { 'FG Code': 'FG-1002', 'Part Name': 'Chassis Cross Member', Qty_Box: 60, 'Bin Time': '10:00', 'Delivery Point': '7D', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
+  { 'FG Code': 'FG-1007', 'Part Name': 'LED Headlamp Housing', Qty_Box: 60, 'Bin Time': '10:00', 'Delivery Point': '7E', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
+  { 'FG Code': 'FG-1011', 'Part Name': 'Brake Caliper Carrier', Qty_Box: 96, 'Bin Time': '13:00', 'Delivery Point': '7D', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
 ];
 
 export function downloadOrderExcelTemplate(
   fgMasters: FgMasterRecord[],
   boxMasters: BoxMasterRecord[],
+  currentOrders?: OrderRow[],
 ): void {
   const wb = XLSX.utils.book_new();
 
-  const orderSheet = XLSX.utils.json_to_sheet(ORDER_TEMPLATE_SAMPLE);
+  const orderRows =
+    currentOrders && currentOrders.length > 0
+      ? currentOrders.map((o) => ({
+          'FG Code': o.fgCode,
+          'Part Name': o.partName,
+          Qty_Box: o.qtyBox,
+          'Bin Time': o.binTime,
+          'Delivery Point': o.deliveryPoint ?? '7D',
+          'Box No.': o.boxNoOverride ?? '',
+          'Box Type': o.boxTypeOverride ?? '',
+          Width_m: o.widthOverride ?? '',
+          Length_m: o.lengthOverride ?? '',
+          Height_m: o.heightOverride ?? '',
+        }))
+      : ORDER_TEMPLATE_SAMPLE;
+
+  const orderSheet = XLSX.utils.json_to_sheet(orderRows);
   orderSheet['!cols'] = [
     { wch: 12 },
     { wch: 28 },
     { wch: 10 },
     { wch: 11 },
+    { wch: 14 },
     { wch: 11 },
     { wch: 12 },
     { wch: 10 },
@@ -347,6 +383,7 @@ export function downloadOrderExcelTemplate(
     Color: b.color,
     Rim_Color: b.rimColor ?? '',
     Base_Color: b.baseColor ?? '',
+    Tag_Side: b.tagSide ?? 'front',
     No_Pallet_Stack: b.noPalletStack ? 'TRUE' : 'FALSE',
     Box_Stackable: b.boxStackable ? 'TRUE' : 'FALSE',
   }));
@@ -438,6 +475,7 @@ export function exportPlanToExcel(
       '',
     Qty_Box: o.qtyBox,
     'Bin Time': o.binTime,
+    'Delivery Point': o.deliveryPoint ?? '7D',
     'Box No.': o.boxNoOverride ?? '',
     'Box Type': o.boxTypeOverride ?? '',
     Width_m: o.widthOverride ?? '',
@@ -493,6 +531,7 @@ export function exportPlanToExcel(
   const palletRows = plan.rounds.flatMap((round) =>
     round.pallets.map((p) => ({
       'Bin Time': p.binTime,
+      'Delivery Point': p.deliveryPoint,
       'Truck #': p.truckNumber,
       'Pallet #': p.palletNumber,
       Bay: p.bayNumber,
@@ -727,6 +766,11 @@ const BOX_HEADER_MAP: Record<string, string> = {
   basecolor: 'Base_Color',
   'สีฐาน': 'Base_Color',
   'สีฐานล่าง': 'Base_Color',
+  tagside: 'Tag_Side',
+  labelside: 'Tag_Side',
+  tag: 'Tag_Side',
+  'ด้านติดtag': 'Tag_Side',
+  'จุดติดtag': 'Tag_Side',
   nopalletstack: 'No_Pallet_Stack',
   nostack: 'No_Pallet_Stack',
   'ห้ามวางพาเลททับ': 'No_Pallet_Stack',
@@ -831,6 +875,7 @@ export async function parseBoxMasterExcelOrCsv(
       );
       const rimColor = normalizeOptionalHexColor(getCell(row, 'Rim_Color'));
       const baseColor = normalizeOptionalHexColor(getCell(row, 'Base_Color'));
+      const tagSide = normalizeTagSide(getCell(row, 'Tag_Side'));
 
       records.push({
         id: `bm-imp-${ts}-${idx + 1}`,
@@ -843,6 +888,7 @@ export async function parseBoxMasterExcelOrCsv(
         color,
         rimColor,
         baseColor,
+        ...(tagSide ? { tagSide } : {}),
         noPalletStack,
         boxStackable,
       });
@@ -880,6 +926,7 @@ export function downloadBoxMasterExcelTemplate(
     Color: b.color,
     Rim_Color: b.rimColor ?? '',
     Base_Color: b.baseColor ?? '',
+    Tag_Side: b.tagSide ?? 'front',
     No_Pallet_Stack: b.noPalletStack ? 'TRUE' : 'FALSE',
     Box_Stackable: b.boxStackable ? 'TRUE' : 'FALSE',
   }));
@@ -913,6 +960,7 @@ export function exportBoxMastersToExcel(records: BoxMasterRecord[]): void {
     Color: b.color,
     Rim_Color: b.rimColor ?? '',
     Base_Color: b.baseColor ?? '',
+    Tag_Side: b.tagSide ?? 'front',
     No_Pallet_Stack: b.noPalletStack ? 'TRUE' : 'FALSE',
     Box_Stackable: b.boxStackable ? 'TRUE' : 'FALSE',
   }));

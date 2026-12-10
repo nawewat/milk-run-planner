@@ -226,6 +226,7 @@ export function allocatePalletsToTrucks(
       bayNumber,
       tier,
       binTime,
+      deliveryPoint: draft.deliveryPoint,
       primaryBoxType: draft.primaryBoxType,
       isMixedRemainder: draft.isMixedRemainder,
       noPalletStack,
@@ -330,9 +331,13 @@ export function packBinTimeRound(
             );
 
   const roundSuppliers = new Set<string>();
+  const roundDeliveryPoints = new Set<string>();
   for (const p of pallets) {
     for (const sup of p.suppliers) {
       roundSuppliers.add(sup);
+    }
+    if (p.deliveryPoint) {
+      roundDeliveryPoints.add(p.deliveryPoint);
     }
   }
 
@@ -340,6 +345,7 @@ export function packBinTimeRound(
     binTime,
     vehicleType: settings.vehicleType,
     suppliers: Array.from(roundSuppliers).sort(),
+    deliveryPoints: Array.from(roundDeliveryPoints).sort(),
     trucksUsed,
     extraTruckRecommended: trucksUsed > 1,
     totalPallets,

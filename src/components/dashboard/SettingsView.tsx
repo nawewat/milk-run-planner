@@ -2,6 +2,7 @@ import React from 'react';
 import { Box, RotateCcw, Truck } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
 import {
+  compute6WLayoutFromDims,
   getMaxPalletsPerTruck,
   getNetStackableHeight,
   type PalletSettings,
@@ -182,6 +183,123 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }
                   }}
                   className="input-compact font-mono font-bold"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 6-Wheel Truck Dimensions (Auto-calculates Bays & Tiers) */}
+          <div className="space-y-3.5 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
+                <span className="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400">
+                  <Truck className="h-3.5 w-3.5" />
+                </span>
+                <span>{t('truck6WDimensions')}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const calc = compute6WLayoutFromDims(
+                    settings.truck6W,
+                    settings.palletWidth,
+                    settings.palletLength,
+                    settings.palletMaxTotalHeight
+                  );
+                  onUpdateSettings({
+                    floorBays: calc.floorBays,
+                    palletTiers: calc.palletTiers,
+                  });
+                }}
+                className="btn-flat py-1 text-[11px] text-indigo-600 dark:text-indigo-400"
+              >
+                <span>{t('autoCalcBaysTiers')}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  {t('colWidth')}
+                </label>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="1.20"
+                  max="3.00"
+                  value={settings.truck6W.width}
+                  onChange={(e) => {
+                    const width = Math.max(1.2, Math.min(3.0, Number(e.target.value) || 2.3));
+                    const next6W = { ...settings.truck6W, width };
+                    const calc = compute6WLayoutFromDims(
+                      next6W,
+                      settings.palletWidth,
+                      settings.palletLength,
+                      settings.palletMaxTotalHeight
+                    );
+                    onUpdateSettings({
+                      truck6W: next6W,
+                      floorBays: calc.floorBays,
+                      palletTiers: calc.palletTiers,
+                    });
+                  }}
+                  className="input-compact font-mono font-semibold"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  {t('colLength')}
+                </label>
+                <input
+                  type="number"
+                  step="0.10"
+                  min="2.50"
+                  max="14.00"
+                  value={settings.truck6W.length}
+                  onChange={(e) => {
+                    const length = Math.max(2.5, Math.min(14.0, Number(e.target.value) || 7.5));
+                    const next6W = { ...settings.truck6W, length };
+                    const calc = compute6WLayoutFromDims(
+                      next6W,
+                      settings.palletWidth,
+                      settings.palletLength,
+                      settings.palletMaxTotalHeight
+                    );
+                    onUpdateSettings({
+                      truck6W: next6W,
+                      floorBays: calc.floorBays,
+                      palletTiers: calc.palletTiers,
+                    });
+                  }}
+                  className="input-compact font-mono font-semibold"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
+                  {t('colHeight')}
+                </label>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="1.20"
+                  max="3.50"
+                  value={settings.truck6W.height}
+                  onChange={(e) => {
+                    const height = Math.max(1.2, Math.min(3.5, Number(e.target.value) || 2.3));
+                    const next6W = { ...settings.truck6W, height };
+                    const calc = compute6WLayoutFromDims(
+                      next6W,
+                      settings.palletWidth,
+                      settings.palletLength,
+                      settings.palletMaxTotalHeight
+                    );
+                    onUpdateSettings({
+                      truck6W: next6W,
+                      floorBays: calc.floorBays,
+                      palletTiers: calc.palletTiers,
+                    });
+                  }}
+                  className="input-compact font-mono font-semibold"
                 />
               </div>
             </div>

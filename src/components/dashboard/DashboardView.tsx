@@ -57,6 +57,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     number | null
   >(null);
   const [modalSupplier, setModalSupplier] = useState<string | null>(null);
+  const [modalDeliveryPoint, setModalDeliveryPoint] = useState<string | null>(
+    null
+  );
 
   const activeRound =
     plan.rounds.find((r) => r.binTime === selectedBinTime) ??
@@ -85,12 +88,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setModalBinTime(binTime);
     setModalSelectedPalletNo(null);
     setModalSupplier(null);
+    setModalDeliveryPoint(null);
   };
 
   const close3DModal = () => {
     setModalBinTime(null);
     setModalSelectedPalletNo(null);
     setModalSupplier(null);
+    setModalDeliveryPoint(null);
   };
 
   const handleModalPalletClick = (palletNumber: number) => {
@@ -525,6 +530,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     : t('vehicle6W')}
                 </span>
 
+                {/* Delivery Point Filter Pills (7D / 7E) */}
+                {modalRound.deliveryPoints.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 border-l border-slate-200 pl-2 dark:border-slate-700">
+                    {modalRound.deliveryPoints.map((dp) => (
+                      <button
+                        key={dp}
+                        type="button"
+                        onClick={() =>
+                          setModalDeliveryPoint((prev) =>
+                            prev === dp ? null : dp
+                          )
+                        }
+                        className={`rounded-md px-2 py-1 font-mono text-[11px] font-bold transition-colors ${
+                          modalDeliveryPoint === dp
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {dp}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 {/* Supplier Filter Pills */}
                 {modalRound.suppliers.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1 border-l border-slate-200 pl-2 dark:border-slate-700">
@@ -576,6 +605,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 selectedPalletNumber={modalSelectedPalletNo}
                 onSelectPallet={handleModalPalletClick}
                 highlightedSupplier={modalSupplier}
+                highlightedDeliveryPoint={modalDeliveryPoint}
                 darkMode={darkMode}
                 lang={lang}
               />

@@ -1,9 +1,11 @@
 import {
   DEFAULT_4W_SETTINGS,
+  DEFAULT_6W_SETTINGS,
   DEFAULT_TRUCK_SETTINGS,
   type OrderRow,
   type PalletSettings,
   type Truck4WSettings,
+  type Truck6WSettings,
   type VehicleType,
 } from '../types/milkrun';
 
@@ -18,32 +20,32 @@ export const SETTINGS_STORAGE_KEY = 'milkrun-settings-v1';
  */
 export const DEFAULT_SAMPLE_ORDERS: OrderRow[] = [
   // Bin Time 08:00 (~13 pallets)
-  { id: 'ord-08-01', fgCode: 'FG-1001', partName: 'Engine Bracket Assembly', qtyBox: 120, binTime: '08:00' },
-  { id: 'ord-08-02', fgCode: 'FG-1002', partName: 'Chassis Cross Member', qtyBox: 36, binTime: '08:00' },
-  { id: 'ord-08-03', fgCode: 'FG-1004', partName: 'Main Wire Harness Set', qtyBox: 24, binTime: '08:00' },
-  { id: 'ord-08-04', fgCode: 'FG-1006', partName: 'ECU Sensor Unit', qtyBox: 50, binTime: '08:00' },
-  { id: 'ord-08-05', fgCode: 'FG-1007', partName: 'LED Headlamp Housing', qtyBox: 30, binTime: '08:00' },
-  { id: 'ord-08-06', fgCode: 'FG-1010', partName: 'Precision Pin & Fastener Kit', qtyBox: 120, binTime: '08:00' },
+  { id: 'ord-08-01', fgCode: 'FG-1001', partName: 'Engine Bracket Assembly', qtyBox: 120, binTime: '08:00', deliveryPoint: '7D' },
+  { id: 'ord-08-02', fgCode: 'FG-1002', partName: 'Chassis Cross Member', qtyBox: 36, binTime: '08:00', deliveryPoint: '7D' },
+  { id: 'ord-08-03', fgCode: 'FG-1004', partName: 'Main Wire Harness Set', qtyBox: 24, binTime: '08:00', deliveryPoint: '7E' },
+  { id: 'ord-08-04', fgCode: 'FG-1006', partName: 'ECU Sensor Unit', qtyBox: 50, binTime: '08:00', deliveryPoint: '7D' },
+  { id: 'ord-08-05', fgCode: 'FG-1007', partName: 'LED Headlamp Housing', qtyBox: 30, binTime: '08:00', deliveryPoint: '7E' },
+  { id: 'ord-08-06', fgCode: 'FG-1010', partName: 'Precision Pin & Fastener Kit', qtyBox: 120, binTime: '08:00', deliveryPoint: '7E' },
 
   // Bin Time 10:00 (~28 pallets: supplies pull to 08:00 + spills remainder to 13:00)
-  { id: 'ord-10-01', fgCode: 'FG-1001', partName: 'Engine Bracket Assembly', qtyBox: 168, binTime: '10:00' },
-  { id: 'ord-10-02', fgCode: 'FG-1002', partName: 'Chassis Cross Member', qtyBox: 60, binTime: '10:00' },
-  { id: 'ord-10-03', fgCode: 'FG-1003', partName: 'Suspension Mounting Clip', qtyBox: 120, binTime: '10:00' },
-  { id: 'ord-10-04', fgCode: 'FG-1004', partName: 'Main Wire Harness Set', qtyBox: 36, binTime: '10:00' },
-  { id: 'ord-10-05', fgCode: 'FG-1005', partName: 'Air Intake Duct Module', qtyBox: 24, binTime: '10:00' },
-  { id: 'ord-10-06', fgCode: 'FG-1006', partName: 'ECU Sensor Unit', qtyBox: 100, binTime: '10:00' },
-  { id: 'ord-10-07', fgCode: 'FG-1007', partName: 'LED Headlamp Housing', qtyBox: 60, binTime: '10:00' },
-  { id: 'ord-10-08', fgCode: 'FG-1008', partName: 'Side Mirror Actuator', qtyBox: 50, binTime: '10:00' },
-  { id: 'ord-10-09', fgCode: 'FG-1009', partName: 'Center Console Trim Panel', qtyBox: 60, binTime: '10:00' },
+  { id: 'ord-10-01', fgCode: 'FG-1001', partName: 'Engine Bracket Assembly', qtyBox: 168, binTime: '10:00', deliveryPoint: '7D' },
+  { id: 'ord-10-02', fgCode: 'FG-1002', partName: 'Chassis Cross Member', qtyBox: 60, binTime: '10:00', deliveryPoint: '7D' },
+  { id: 'ord-10-03', fgCode: 'FG-1003', partName: 'Suspension Mounting Clip', qtyBox: 120, binTime: '10:00', deliveryPoint: '7E' },
+  { id: 'ord-10-04', fgCode: 'FG-1004', partName: 'Main Wire Harness Set', qtyBox: 36, binTime: '10:00', deliveryPoint: '7D' },
+  { id: 'ord-10-05', fgCode: 'FG-1005', partName: 'Air Intake Duct Module', qtyBox: 24, binTime: '10:00', deliveryPoint: '7E' },
+  { id: 'ord-10-06', fgCode: 'FG-1006', partName: 'ECU Sensor Unit', qtyBox: 100, binTime: '10:00', deliveryPoint: '7D' },
+  { id: 'ord-10-07', fgCode: 'FG-1007', partName: 'LED Headlamp Housing', qtyBox: 60, binTime: '10:00', deliveryPoint: '7E' },
+  { id: 'ord-10-08', fgCode: 'FG-1008', partName: 'Side Mirror Actuator', qtyBox: 50, binTime: '10:00', deliveryPoint: '7D' },
+  { id: 'ord-10-09', fgCode: 'FG-1009', partName: 'Center Console Trim Panel', qtyBox: 60, binTime: '10:00', deliveryPoint: '7E' },
 
   // Bin Time 13:00 (~15 pallets: absorbs spill cleanly)
-  { id: 'ord-13-01', fgCode: 'FG-1011', partName: 'Brake Caliper Carrier', qtyBox: 120, binTime: '13:00' },
-  { id: 'ord-13-02', fgCode: 'FG-1012', partName: 'Drive Shaft Flange Set', qtyBox: 36, binTime: '13:00' },
-  { id: 'ord-13-03', fgCode: 'FG-1013', partName: 'Door Hinge Sub-Assy', qtyBox: 60, binTime: '13:00' },
-  { id: 'ord-13-04', fgCode: 'FG-1014', partName: 'Rear Lamp Harness Kit', qtyBox: 24, binTime: '13:00' },
-  { id: 'ord-13-05', fgCode: 'FG-1008', partName: 'Side Mirror Actuator', qtyBox: 50, binTime: '13:00' },
-  { id: 'ord-13-06', fgCode: 'FG-1009', partName: 'Center Console Trim Panel', qtyBox: 30, binTime: '13:00' },
-  { id: 'ord-13-07', fgCode: 'FG-1010', partName: 'Precision Pin & Fastener Kit', qtyBox: 120, binTime: '13:00' },
+  { id: 'ord-13-01', fgCode: 'FG-1011', partName: 'Brake Caliper Carrier', qtyBox: 120, binTime: '13:00', deliveryPoint: '7D' },
+  { id: 'ord-13-02', fgCode: 'FG-1012', partName: 'Drive Shaft Flange Set', qtyBox: 36, binTime: '13:00', deliveryPoint: '7D' },
+  { id: 'ord-13-03', fgCode: 'FG-1013', partName: 'Door Hinge Sub-Assy', qtyBox: 60, binTime: '13:00', deliveryPoint: '7E' },
+  { id: 'ord-13-04', fgCode: 'FG-1014', partName: 'Rear Lamp Harness Kit', qtyBox: 24, binTime: '13:00', deliveryPoint: '7E' },
+  { id: 'ord-13-05', fgCode: 'FG-1008', partName: 'Side Mirror Actuator', qtyBox: 50, binTime: '13:00', deliveryPoint: '7D' },
+  { id: 'ord-13-06', fgCode: 'FG-1009', partName: 'Center Console Trim Panel', qtyBox: 30, binTime: '13:00', deliveryPoint: '7E' },
+  { id: 'ord-13-07', fgCode: 'FG-1010', partName: 'Precision Pin & Fastener Kit', qtyBox: 120, binTime: '13:00', deliveryPoint: '7D' },
 ];
 
 function cloneOrders(orders: readonly OrderRow[]): OrderRow[] {
@@ -54,6 +56,7 @@ function cloneDefaultSettings(): PalletSettings {
   return {
     ...DEFAULT_TRUCK_SETTINGS,
     truck4W: { ...DEFAULT_4W_SETTINGS },
+    truck6W: { ...DEFAULT_6W_SETTINGS },
   };
 }
 
@@ -113,6 +116,7 @@ export function loadSettings(): PalletSettings {
     if (!parsed || typeof parsed !== 'object') return cloneDefaultSettings();
     const s = parsed as Partial<PalletSettings>;
     const raw4W = s.truck4W as Partial<Truck4WSettings> | undefined;
+    const raw6W = s.truck6W as Partial<Truck6WSettings> | undefined;
     const vehicleType: VehicleType =
       s.vehicleType === '4w' || s.vehicleType === '6w' ? s.vehicleType : '6w';
 
@@ -131,6 +135,20 @@ export function loadSettings(): PalletSettings {
           typeof raw4W?.height === 'number' && raw4W.height > 0.2
             ? raw4W.height
             : DEFAULT_4W_SETTINGS.height,
+      },
+      truck6W: {
+        width:
+          typeof raw6W?.width === 'number' && raw6W.width > 0.5
+            ? raw6W.width
+            : DEFAULT_6W_SETTINGS.width,
+        length:
+          typeof raw6W?.length === 'number' && raw6W.length > 0.5
+            ? raw6W.length
+            : DEFAULT_6W_SETTINGS.length,
+        height:
+          typeof raw6W?.height === 'number' && raw6W.height > 0.5
+            ? raw6W.height
+            : DEFAULT_6W_SETTINGS.height,
       },
       floorBays:
         typeof s.floorBays === 'number' && s.floorBays >= 1

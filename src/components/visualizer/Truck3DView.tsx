@@ -35,6 +35,7 @@ export interface Truck3DViewProps {
   onSelectPallet: (palletNumber: number) => void;
   lang: Lang;
   highlightedSupplier?: string | null;
+  highlightedDeliveryPoint?: string | null;
   darkMode?: boolean;
 }
 
@@ -1005,6 +1006,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
   onSelectPallet,
   lang,
   highlightedSupplier = null,
+  highlightedDeliveryPoint = null,
   darkMode = false,
 }) => {
   const t = useMemo(() => createT(lang), [lang]);
@@ -1468,17 +1470,19 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
 
       for (const layer of pallet.layers) {
         for (const box of layer.boxes) {
-          const isDimmedBySupplier = Boolean(
-            highlightedSupplier && box.supplier !== highlightedSupplier,
+          const isDimmedByFilter = Boolean(
+            (highlightedSupplier && box.supplier !== highlightedSupplier) ||
+              (highlightedDeliveryPoint &&
+                box.deliveryPoint !== highlightedDeliveryPoint),
           );
           const geo = new THREE.BoxGeometry(box.width, box.height, box.length);
           const mats = factory.createMaterialsForPlacedBox(box, {
-            dimmed: isDimmedBySupplier,
+            dimmed: isDimmedByFilter,
           });
           const mesh = new THREE.Mesh(geo, mats);
           const center = placedBoxToThreeCenter(box, effSettings);
           mesh.position.set(center.x, center.y, center.z);
-          mesh.castShadow = !isDimmedBySupplier;
+          mesh.castShadow = !isDimmedByFilter;
           mesh.receiveShadow = true;
           mesh.userData = { palletNumber: pallet.palletNumber, boxId: box.id };
           palletGroup.add(mesh);
@@ -1516,7 +1520,15 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
     return () => {
       selLineMat.dispose();
     };
-  }, [truckPallets, settings, metrics, is4W, highlightedSupplier, webglError]);
+  }, [
+    truckPallets,
+    settings,
+    metrics,
+    is4W,
+    highlightedSupplier,
+    highlightedDeliveryPoint,
+    webglError,
+  ]);
 
   // Instant tier & selection updates
   useEffect(() => {

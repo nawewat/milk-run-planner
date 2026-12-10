@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Box, Lock, Pause, Play, RotateCcw } from 'lucide-react';
+import type { LabelEdge } from '../../types/milkrun';
 import {
   BoxTextureFactory,
   disposeObjectGeometries,
@@ -11,6 +12,7 @@ export interface Box3DPreviewProps {
   color: string;
   rimColor?: string;
   baseColor?: string;
+  tagSide?: LabelEdge;
   boxNo: string;
   boxType: string;
   width: number;
@@ -67,6 +69,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
   color,
   rimColor,
   baseColor,
+  tagSide = 'front',
   boxNo,
   boxType,
   width,
@@ -274,7 +277,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
       boxType: boxType || 'Custom',
       fgCode: boxType || 'PREVIEW',
       noPalletStack,
-      labelEdge: 'front',
+      labelEdge: tagSide,
       width: safeW,
       length: safeL,
       height: safeH,
@@ -296,6 +299,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     color,
     rimColor,
     baseColor,
+    tagSide,
     boxNo,
     boxType,
     noPalletStack,

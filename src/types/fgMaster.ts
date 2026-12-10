@@ -192,6 +192,7 @@ export function resolveOrderRows(
     }
 
     const binTime = order.binTime.trim() || '08:00';
+    const deliveryPoint = (order.deliveryPoint ?? '').trim() || '7D';
 
     return {
       id: order.id,
@@ -201,6 +202,7 @@ export function resolveOrderRows(
       qtyBox: Math.max(0, Math.floor(order.qtyBox)),
       binTime,
       originalBinTime: binTime,
+      deliveryPoint,
       boxNo: boxNo || '-',
       boxType: boxType || '-',
       width,
@@ -209,6 +211,7 @@ export function resolveOrderRows(
       color,
       rimColor,
       baseColor,
+      tagSide: boxMatch?.tagSide ?? 'front',
       noPalletStack,
       boxStackable,
       lookupStatus,

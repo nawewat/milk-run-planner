@@ -2,6 +2,8 @@
  * Box Master (unlimited user-defined Box No. & Box Type records with 3-color customization)
  */
 
+import type { LabelEdge } from './milkrun';
+
 export interface BoxMasterRecord {
   id: string;
   boxNo: string;
@@ -13,6 +15,7 @@ export interface BoxMasterRecord {
   color: string; // Body hex color
   rimColor?: string; // Top rim/edge hex color
   baseColor?: string; // Bottom base hex color
+  tagSide?: LabelEdge; // Preferred barcode/tag side ('front' | 'back' | 'left' | 'right')
   noPalletStack: boolean; // true => cannot have another pallet stacked on top (must sit on Upper Tier / top)
   boxStackable: boolean; // true => can stack multiple box layers within a pallet; false => max 1 layer
 }

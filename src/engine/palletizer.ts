@@ -39,6 +39,7 @@ export interface BuiltLayer {
 }
 
 export interface PalletDraft {
+  deliveryPoint: string;
   primaryBoxType: string;
   isMixedRemainder: boolean;
   noPalletStack: boolean;
@@ -595,11 +596,13 @@ function buildTightPalletRingGrid(
     }
   }
 
-  // Re-verify label edges on the placed subset and center the tight block on the pallet
+  // Always prefer the box's configured tagSide (e.g. 'front'), switching ONLY if blocked
   const centered = centerLayerOnDeck(placed, deckW, deckL);
   return centered.map((b) => ({
     ...b,
-    labelEdge: chooseOutwardLabelEdge(b, centered, b.labelEdge) ?? b.labelEdge,
+    labelEdge:
+      chooseOutwardLabelEdge(b, centered, b.order.tagSide ?? 'front') ??
+      b.labelEdge,
   }));
 }
 
@@ -732,7 +735,11 @@ function findBestTightPlacement(
 
         if (requireOutward) {
           const allRects: Rect2D[] = [...placed, candRect];
-          const myEdge = chooseOutwardLabelEdge(candRect, allRects);
+          const myEdge = chooseOutwardLabelEdge(
+            candRect,
+            allRects,
+            order.tagSide ?? 'front'
+          );
           if (!myEdge) continue;
 
           // Ensure adding this box does NOT trap any existing box in the interior
@@ -962,7 +969,9 @@ function packMixedTightLayer(
     );
     const relabeled = centered.map((b) => ({
       ...b,
-      labelEdge: chooseOutwardLabelEdge(b, centered, b.labelEdge) ?? b.labelEdge,
+      labelEdge:
+        chooseOutwardLabelEdge(b, centered, b.order.tagSide ?? 'front') ??
+        b.labelEdge,
     }));
     return { boxes: relabeled, consumed };
   }
@@ -1233,7 +1242,11 @@ function makeDraftFromLayers(
     primaryBoxType = Array.from(distinctTypes)[0];
   }
 
+  const primaryDeliveryPoint =
+    ordered[0]?.boxes[0]?.order.deliveryPoint ?? '7D';
+
   return {
+    deliveryPoint: primaryDeliveryPoint,
     primaryBoxType,
     isMixedRemainder: distinctTypes.size > 1,
     noPalletStack,
@@ -1450,10 +1463,21 @@ function fillPartialLayersWithSmallRemainders(
           rb.qty--;
         }
       }
+      // Re-center partial layers on 6W pallets so partial layers sit centered, not flush to one edge
+      const centeredBoxes = centerLayerOnDeck(
+        layer.boxes,
+        settings.palletWidth,
+        settings.palletLength
+      ).map((b) => ({
+        ...b,
+        labelEdge:
+          chooseOutwardLabelEdge(b, layer.boxes, b.order.tagSide ?? 'front') ??
+          b.labelEdge,
+      }));
       draft.layers[li] = finalizeLayer(
         layer.boxType,
         layer.boxStackable,
-        layer.boxes,
+        centeredBoxes,
         deckArea
       );
     }
@@ -1502,23 +1526,16 @@ function fillPartialLayersWithSmallRemainders(
  *   2) Consolidate only partial (<55% height) remainder layers within the same Box Type.
  *   3) Consolidate remaining cross-type partial (<55% height) pallets only when saving pallets.
  */
-export function buildPalletDraftsForRound(
-  validOrders: ResolvedOrderItem[],
-  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
+function build6WDraftsForDeliveryPoint(
+  ordersInDp: ResolvedOrderItem[],
+  settings: PalletSettings,
+  netH: number
 ): PalletDraft[] {
-  if (validOrders.length === 0) return [];
-  if (settings.vehicleType === '4w') {
-    return build4WFloorDraftsForRound(validOrders, settings);
-  }
-
-  const netH = getNetStackableHeight(settings);
-  if (netH <= EPS) return [];
-
   const typeGroups = new Map<
     string,
     { displayType: string; orders: ResolvedOrderItem[] }
   >();
-  for (const order of validOrders) {
+  for (const order of ordersInDp) {
     const key = order.boxType.trim().toUpperCase();
     const existing = typeGroups.get(key);
     if (existing) {
@@ -1546,9 +1563,6 @@ export function buildPalletDraftsForRound(
 
     const sameTypeRemStackable: BuiltLayer[] = [];
     const sameTypeRemCaps: BuiltLayer[] = [];
-
-    // First insert smaller remainder boxes into any partial L-shape gaps on same-type fullDrafts
-    let typeDraftsForThisGroup: PalletDraft[] = [];
     const groupFullDrafts: PalletDraft[] = [];
     const groupRemLayers: BuiltLayer[] = [];
 
@@ -1600,7 +1614,7 @@ export function buildPalletDraftsForRound(
 
     // Consolidate partial remainders across different Box No.s within the same Box Type
     if (sameTypeRemStackable.length > 0 || sameTypeRemCaps.length > 0) {
-      typeDraftsForThisGroup = packLayersIntoDrafts(
+      const typeDraftsForThisGroup = packLayersIntoDrafts(
         sameTypeRemStackable,
         sameTypeRemCaps,
         netH,
@@ -1617,12 +1631,14 @@ export function buildPalletDraftsForRound(
     }
   }
 
+  // Within the SAME delivery point, consolidate remaining partial pallets across Box Types
+  // (e.g. TP-Box bottom + CB1/Color top) whenever it saves pallets!
   if (remainderCandidates.length >= 2) {
     const remStackable: BuiltLayer[] = [];
     const remCaps: BuiltLayer[] = [];
     for (const d of remainderCandidates) {
       for (const l of d.layers) {
-        if (l.boxStackable) remStackable.push(l);
+        if (l.boxStackable && !l.noPalletStack) remStackable.push(l);
         else remCaps.push(l);
       }
     }
@@ -1634,6 +1650,42 @@ export function buildPalletDraftsForRound(
   }
 
   return [...fullDrafts, ...remainderCandidates];
+}
+
+/**
+ * Pack all valid orders of a single Bin Time round into PalletDrafts:
+ * - For '4w': direct floor-load packing inside truck4W (no pallets).
+ * - For '6w': strictly separate pallets by Delivery Point (e.g. 7D vs 7E);
+ *   within the same Delivery Point, pack identical Box No. first, then allow
+ *   remainder consolidation across Box Types (TP-Box + CB1 + Color Box).
+ */
+export function buildPalletDraftsForRound(
+  validOrders: ResolvedOrderItem[],
+  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
+): PalletDraft[] {
+  if (validOrders.length === 0) return [];
+  if (settings.vehicleType === '4w') {
+    return build4WFloorDraftsForRound(validOrders, settings);
+  }
+
+  const netH = getNetStackableHeight(settings);
+  if (netH <= EPS) return [];
+
+  const dpGroups = new Map<string, ResolvedOrderItem[]>();
+  for (const order of validOrders) {
+    const dp = (order.deliveryPoint ?? '').trim() || '7D';
+    const list = dpGroups.get(dp);
+    if (list) list.push(order);
+    else dpGroups.set(dp, [order]);
+  }
+
+  const sortedDps = Array.from(dpGroups.keys()).sort();
+  const result: PalletDraft[] = [];
+  for (const dp of sortedDps) {
+    const dpOrders = dpGroups.get(dp) ?? [];
+    result.push(...build6WDraftsForDeliveryPoint(dpOrders, settings, netH));
+  }
+  return result;
 }
 
 /**
@@ -1655,6 +1707,7 @@ export function materializeLayerBoxes(
     fgCode: b.order.fgCode,
     partName: b.order.partName,
     supplier: b.order.supplier,
+    deliveryPoint: b.order.deliveryPoint,
     boxNo: b.order.boxNo,
     boxType: b.order.boxType,
     color: b.order.color,

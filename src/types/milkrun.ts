@@ -10,17 +10,30 @@ export interface Truck4WSettings {
   height: number; // meters (default 1.70)
 }
 
+export interface Truck6WSettings {
+  width: number; // meters (default 2.30)
+  length: number; // meters (default 7.50)
+  height: number; // meters (default 2.30)
+}
+
 export const DEFAULT_4W_SETTINGS: Truck4WSettings = {
   width: 1.70,
   length: 3.00,
   height: 1.70,
 };
 
+export const DEFAULT_6W_SETTINGS: Truck6WSettings = {
+  width: 2.30,
+  length: 7.50,
+  height: 2.30,
+};
+
 export interface PalletSettings {
   vehicleType: VehicleType; // '6w' = 6W Pallet Truck, '4w' = 4W Closed Box Truck (Floor Load)
   truck4W: Truck4WSettings;
-  floorBays: number; // Floor bay positions per truck (default 10 = 2 rows x 5 cols)
-  palletTiers: number; // Vertical stacking tiers inside truck (default 2 = Tier 1 lower + Tier 2 upper)
+  truck6W: Truck6WSettings;
+  floorBays: number; // Floor bay positions per truck (auto-calculated from truck6W or manual)
+  palletTiers: number; // Vertical stacking tiers inside truck (auto-calculated from truck6W or manual)
   palletWidth: number; // meters (X-axis, default 1.10)
   palletLength: number; // meters (Y-axis, default 1.20)
   palletMaxTotalHeight: number; // meters including base (default 1.23)
@@ -31,6 +44,7 @@ export interface PalletSettings {
 export const DEFAULT_TRUCK_SETTINGS: PalletSettings = {
   vehicleType: '6w',
   truck4W: { ...DEFAULT_4W_SETTINGS },
+  truck6W: { ...DEFAULT_6W_SETTINGS },
   floorBays: 10,
   palletTiers: 2,
   palletWidth: 1.10,
@@ -39,6 +53,36 @@ export const DEFAULT_TRUCK_SETTINGS: PalletSettings = {
   usePalletBase: true,
   palletBaseHeight: 0.13,
 };
+
+export function compute6WLayoutFromDims(
+  truck6W: Truck6WSettings,
+  palletW: number,
+  palletL: number,
+  palletMaxH: number
+): { cols: number; rows: number; floorBays: number; palletTiers: number } {
+  const safePW = Math.max(0.2, palletW);
+  const safePL = Math.max(0.2, palletL);
+  const safePH = Math.max(0.2, palletMaxH);
+  // Check both orientations on truck deck and pick max bays
+  const baysNormal =
+    Math.floor((truck6W.length + 1e-6) / safePL) *
+    Math.floor((truck6W.width + 1e-6) / safePW);
+  const baysRot =
+    Math.floor((truck6W.length + 1e-6) / safePW) *
+    Math.floor((truck6W.width + 1e-6) / safePL);
+  const useRot = baysRot > baysNormal;
+  const cols = Math.max(
+    1,
+    Math.floor((truck6W.length + 1e-6) / (useRot ? safePW : safePL))
+  );
+  const rows = Math.max(
+    1,
+    Math.floor((truck6W.width + 1e-6) / (useRot ? safePL : safePW))
+  );
+  const floorBays = cols * rows;
+  const palletTiers = Math.max(1, Math.floor((truck6W.height + 1e-6) / safePH));
+  return { cols, rows, floorBays, palletTiers };
+}
 
 function round3(value: number): number {
   return Math.round(value * 1000) / 1000;
@@ -67,6 +111,7 @@ export interface OrderRow {
   partName: string;
   qtyBox: number;
   binTime: string;
+  deliveryPoint?: string; // e.g. '7D', '7E'
   boxNoOverride?: string;
   boxTypeOverride?: string;
   widthOverride?: number;
@@ -87,6 +132,7 @@ export interface ResolvedOrderItem {
   qtyBox: number;
   binTime: string;
   originalBinTime: string;
+  deliveryPoint: string;
   boxNo: string;
   boxType: string;
   width: number;
@@ -95,6 +141,7 @@ export interface ResolvedOrderItem {
   color: string;
   rimColor?: string;
   baseColor?: string;
+  tagSide?: LabelEdge;
   noPalletStack: boolean;
   boxStackable: boolean;
   lookupStatus: LookupStatus;
@@ -117,6 +164,7 @@ export interface PlacedBox {
   fgCode: string;
   partName: string;
   supplier: string;
+  deliveryPoint: string;
   boxNo: string;
   boxType: string;
   color: string;
@@ -149,6 +197,7 @@ export interface PalletPlan {
   bayNumber: number; // 1..settings.floorBays (or 1 for 4W floor zone)
   tier: number; // 1..settings.palletTiers (1 = Lower/Floor, 2 = Upper)
   binTime: string;
+  deliveryPoint: string;
   primaryBoxType: string;
   isMixedRemainder: boolean;
   noPalletStack: boolean; // true => cannot support another pallet on top (Tier 2 / top-only)
@@ -177,6 +226,7 @@ export interface BinTimeRoundPlan {
   binTime: string;
   vehicleType: VehicleType;
   suppliers: string[]; // unique sorted suppliers across this Bin Time round
+  deliveryPoints: string[]; // unique sorted delivery points (e.g. ['7D', '7E'])
   trucksUsed: number;
   extraTruckRecommended: boolean;
   totalPallets: number;
