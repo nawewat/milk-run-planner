@@ -98,7 +98,10 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
     if (!cam || !ctrl) return;
-    const radius = Math.max(0.32, Math.max(safeW, safeL, safeH)) * 2.05;
+    // Use a fixed 0.75m reference floor so boxes of equal height (e.g. 0.16m)
+    // appear at identical 1:1 visual height and true relative WxL size.
+    const refSpan = Math.max(0.75, Math.max(safeW, safeL, safeH));
+    const radius = refSpan * 1.85;
     cam.position.set(radius * 0.62, radius * 0.72, radius * 1.15);
     ctrl.target.set(0, safeH * 0.5, 0);
     ctrl.update();
@@ -283,7 +286,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     mesh.receiveShadow = true;
     group.add(mesh);
 
-    const footprintScale = Math.max(0.65, Math.max(safeW, safeL) * 1.95);
+    const footprintScale = Math.max(1.05, Math.max(safeW, safeL) * 1.35);
     if (matMeshRef.current) {
       matMeshRef.current.scale.set(footprintScale, footprintScale, 1);
     }
