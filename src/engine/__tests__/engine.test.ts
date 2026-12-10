@@ -169,7 +169,14 @@ function assertAllPlanInvariants(
 
       expect(Math.abs(pallet.usedHeight - expectedZ)).toBeLessThanOrEqual(1e-3);
       expect(pallet.boxCount).toBe(countedBoxes);
-      expect(pallet.noPalletStack).toBe(anyNoPalletStack);
+      const isUnevenTop =
+        (pallet.layers.length > 1 &&
+          pallet.layers[pallet.layers.length - 1].areaUtilizationPct <
+            pallet.layers[pallet.layers.length - 2].areaUtilizationPct * 0.72 -
+              1e-6) ||
+        (pallet.layers.length === 1 &&
+          pallet.layers[0].areaUtilizationPct < 55 - 1e-6);
+      expect(pallet.noPalletStack).toBe(anyNoPalletStack || isUnevenTop);
       expect(pallet.hasMovedItems).toBe(anyMoved);
       expect(pallet.suppliers).toEqual(
         Array.from(expectedPalletSuppliers).sort()
