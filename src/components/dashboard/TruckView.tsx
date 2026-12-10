@@ -126,17 +126,6 @@ export const TruckView: React.FC<TruckViewProps> = ({
           {/* Supplier Highlight Pills */}
           {activeRound.suppliers.length > 0 && (
             <div className="flex flex-wrap items-center gap-1 border-l border-slate-200 pl-2.5 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setHighlightedSupplier(null)}
-                className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
-                  highlightedSupplier === null
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                }`}
-              >
-                {t('allSuppliers')}
-              </button>
               {activeRound.suppliers.map((sup) => (
                 <button
                   key={sup}

@@ -528,17 +528,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {/* Supplier Filter Pills */}
                 {modalRound.suppliers.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1 border-l border-slate-200 pl-2 dark:border-slate-700">
-                    <button
-                      type="button"
-                      onClick={() => setModalSupplier(null)}
-                      className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
-                        modalSupplier === null
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                      }`}
-                    >
-                      {t('allSuppliers')}
-                    </button>
                     {modalRound.suppliers.map((sup) => (
                       <button
                         key={sup}
