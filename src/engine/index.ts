@@ -2,6 +2,7 @@ import type { BoxMasterRecord } from '../types/boxMaster';
 import { resolveOrderRows, type FgMasterRecord } from '../types/fgMaster';
 import {
   DEFAULT_4W_SETTINGS,
+  DEFAULT_6W_SETTINGS,
   DEFAULT_TRUCK_SETTINGS,
   type MilkRunPlanResult,
   type OrderRow,
@@ -26,12 +27,18 @@ export function calculateMilkRunPlan(
   settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
 ): MilkRunPlanResult {
   const t4 = settings.truck4W ?? DEFAULT_4W_SETTINGS;
+  const t6 = settings.truck6W ?? DEFAULT_6W_SETTINGS;
   const normalizedSettings: PalletSettings = {
     vehicleType: settings.vehicleType === '4w' ? '4w' : '6w',
     truck4W: {
       width: Math.max(0.3, t4.width),
       length: Math.max(0.3, t4.length),
       height: Math.max(0.3, t4.height),
+    },
+    truck6W: {
+      width: Math.max(0.5, t6.width),
+      length: Math.max(0.5, t6.length),
+      height: Math.max(0.5, t6.height),
     },
     floorBays: Math.max(1, Math.floor(settings.floorBays)),
     palletTiers: Math.max(1, Math.floor(settings.palletTiers)),
