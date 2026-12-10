@@ -140,7 +140,7 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
     for (let m = 0.1; m < pL - 0.01; m += 0.1) gridRows.push(m);
 
     return (
-      <div className="flex flex-col items-center p-3">
+      <div className="flex flex-1 flex-col items-center justify-center p-3">
         <div className="mb-2.5 flex w-full flex-wrap items-center justify-between gap-2 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-1.5 text-xs rounded-lg">
           <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-slate-100">
             <span>
@@ -605,7 +605,7 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
   };
 
   return (
-    <div className="panel-card flex flex-col overflow-hidden">
+    <div className="panel-card flex h-full flex-col overflow-hidden">
       <div className="panel-header">
         <div className="flex items-center gap-1.5">
           <LayoutGrid className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />

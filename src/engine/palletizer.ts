@@ -448,11 +448,47 @@ function centerLayerOnDeck(
   deckL: number
 ): LayerBoxPlacement[] {
   if (boxes.length === 0) return boxes;
+
+  // Group into non-overlapping Y-bands so partial top/bottom rows center cleanly in X
+  let working = boxes.map((b) => ({ ...b }));
+  const sortedByY = [...working].sort((a, b) => a.y - b.y);
+  const bands: LayerBoxPlacement[][] = [];
+  for (const box of sortedByY) {
+    const lastBand = bands[bands.length - 1];
+    if (!lastBand) {
+      bands.push([box]);
+    } else {
+      const bandMaxY = Math.max(...lastBand.map((b) => b.y + b.length));
+      if (box.y < bandMaxY - EPS) {
+        lastBand.push(box);
+      } else {
+        bands.push([box]);
+      }
+    }
+  }
+
+  if (bands.length > 1) {
+    const candidate = bands.flatMap((band) => {
+      const bMinX = Math.min(...band.map((b) => b.x));
+      const bMaxX = Math.max(...band.map((b) => b.x + b.width));
+      const bSpanX = bMaxX - bMinX;
+      const dxBand = roundCoord(Math.max(0, (deckW - bSpanX) / 2)) - bMinX;
+      if (Math.abs(dxBand) < EPS) return band;
+      return band.map((b) => ({ ...b, x: roundCoord(b.x + dxBand) }));
+    });
+    const validCentered = candidate.every((b) =>
+      isBoxOutwardFacing(b, candidate)
+    );
+    if (validCentered) {
+      working = candidate;
+    }
+  }
+
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
   let maxX = 0;
   let maxY = 0;
-  for (const b of boxes) {
+  for (const b of working) {
     if (b.x < minX) minX = b.x;
     if (b.y < minY) minY = b.y;
     if (b.x + b.width > maxX) maxX = b.x + b.width;
@@ -464,9 +500,9 @@ function centerLayerOnDeck(
   const targetMinY = roundCoord(Math.max(0, (deckL - spanY) / 2));
   const dx = targetMinX - minX;
   const dy = targetMinY - minY;
-  if (Math.abs(dx) < EPS && Math.abs(dy) < EPS) return boxes;
+  if (Math.abs(dx) < EPS && Math.abs(dy) < EPS) return working;
 
-  return boxes.map((b) => ({
+  return working.map((b) => ({
     ...b,
     x: roundCoord(b.x + dx),
     y: roundCoord(b.y + dy),

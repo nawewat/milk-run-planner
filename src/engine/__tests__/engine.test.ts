@@ -16,7 +16,9 @@ import {
   calculateMilkRunPlan,
   getEffectivePackingSettings,
   isBoxOutwardFacing,
+  simulateMixedPallet,
 } from '../index';
+import type { PalletPatternTemplate } from '../../types/palletPattern';
 
 const BOUND_EPS = 1e-6;
 
@@ -628,5 +630,86 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
       expect(dps.size).toBe(1);
     }
     expect(plan.rounds[0].deliveryPoints).toEqual(['7D', '7E']);
+  });
+
+  it('simulates mixed-SKU pallets and applies saved patterns only for matching (supplier, deliveryPoint)', () => {
+    const simBoxes: BoxMasterRecord[] = [
+      {
+        boxNo: 'TP-SIM',
+        boxType: 'TP-Box',
+        width: 0.4,
+        length: 0.5,
+        height: 0.25,
+        color: '#1f2937',
+        trimColor: '#111827',
+        baseColor: '#111827',
+        noPalletStack: false,
+        boxStackable: true,
+        tagSide: 'auto',
+      },
+      {
+        boxNo: 'CB-SIM',
+        boxType: 'CB1',
+        width: 0.4,
+        length: 0.5,
+        height: 0.25,
+        color: '#b45309',
+        trimColor: '#92400e',
+        baseColor: '#78350f',
+        noPalletStack: true,
+        boxStackable: false,
+        tagSide: 'auto',
+      },
+    ];
+
+    const simResult = simulateMixedPallet(
+      [
+        { boxNo: 'TP-SIM', qty: 4, rotation: 'auto' },
+        { boxNo: 'CB-SIM', qty: 2, rotation: 'auto' },
+      ],
+      simBoxes,
+      DEFAULT_TRUCK_SETTINGS,
+      'SUP-A',
+      '7D'
+    );
+
+    expect(simResult.unplacedCount).toBe(0);
+    expect(simResult.template.supplier).toBe('SUP-A');
+    expect(simResult.template.deliveryPoint).toBe('7D');
+    expect(simResult.pallet.layers.length).toBeGreaterThanOrEqual(2);
+    expect(simResult.pallet.totalBoxes).toBe(6);
+
+    const simFgs: FgMasterRecord[] = [
+      { fgCode: 'FG-A1', partName: 'Part A1', supplier: 'SUP-A', boxNo: 'TP-SIM' },
+      { fgCode: 'FG-A2', partName: 'Part A2', supplier: 'SUP-A', boxNo: 'CB-SIM' },
+      { fgCode: 'FG-B1', partName: 'Part B1', supplier: 'SUP-B', boxNo: 'TP-SIM' },
+    ];
+    const orders: OrderRow[] = [
+      { id: 'o1', fgCode: 'FG-A1', partName: 'Part A1', qtyBox: 4, binTime: '08:00', deliveryPoint: '7D' },
+      { id: 'o2', fgCode: 'FG-A2', partName: 'Part A2', qtyBox: 2, binTime: '08:00', deliveryPoint: '7D' },
+      { id: 'o3', fgCode: 'FG-B1', partName: 'Part B1', qtyBox: 2, binTime: '08:00', deliveryPoint: '7E' },
+    ];
+
+    const savedPattern: PalletPatternTemplate = simResult.template;
+    const planWithPattern = calculateMilkRunPlan(
+      orders,
+      simFgs,
+      simBoxes,
+      DEFAULT_TRUCK_SETTINGS,
+      [savedPattern]
+    );
+    assertAllPlanInvariants(planWithPattern, orders);
+
+    const supAPallets = planWithPattern.rounds[0].pallets.filter(
+      (p) => p.deliveryPoint === '7D'
+    );
+    expect(supAPallets.length).toBe(1);
+    expect(supAPallets[0].totalBoxes).toBe(6);
+
+    const supBPallets = planWithPattern.rounds[0].pallets.filter(
+      (p) => p.deliveryPoint === '7E'
+    );
+    expect(supBPallets.length).toBe(1);
+    expect(supBPallets[0].totalBoxes).toBe(2);
   });
 });

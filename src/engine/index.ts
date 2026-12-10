@@ -8,6 +8,7 @@ import {
   type OrderRow,
   type PalletSettings,
 } from '../types/milkrun';
+import type { PalletPatternTemplate } from '../types/palletPattern';
 import { balanceBinTimeRounds } from './binTimeBalancer';
 import { partitionPlaceableOrders, round1 } from './palletizer';
 
@@ -24,7 +25,8 @@ export function calculateMilkRunPlan(
   orders: OrderRow[],
   fgMasters: FgMasterRecord[],
   boxMasters: BoxMasterRecord[],
-  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
+  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS,
+  savedPatterns: PalletPatternTemplate[] = []
 ): MilkRunPlanResult {
   const t4 = settings.truck4W ?? DEFAULT_4W_SETTINGS;
   const t6 = settings.truck6W ?? DEFAULT_6W_SETTINGS;
@@ -55,7 +57,7 @@ export function calculateMilkRunPlan(
     normalizedSettings
   );
 
-  const rounds = balanceBinTimeRounds(valid, normalizedSettings);
+  const rounds = balanceBinTimeRounds(valid, normalizedSettings, savedPatterns);
 
   let totalTrucks = 0;
   let totalPallets = 0;
@@ -107,3 +109,8 @@ export {
 
 export { allocatePalletsToTrucks, packBinTimeRound } from './loadBalancer';
 export { balanceBinTimeRounds, compareBinTimes } from './binTimeBalancer';
+export {
+  simulateMixedPallet,
+  applySavedPatternsToOrders,
+  type SimulationResult,
+} from './patternSimulator';

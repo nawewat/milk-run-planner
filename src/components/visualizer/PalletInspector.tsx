@@ -146,6 +146,12 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
             {pallet.primaryBoxType}
           </span>
 
+          {pallet.deliveryPoint && (
+            <span className="rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+              {pallet.deliveryPoint}
+            </span>
+          )}
+
           {pallet.isMixedRemainder && (
             <span className="border border-indigo-200 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950 px-2 py-0.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 rounded-md">
               {t('mixedRemainder')}
@@ -276,7 +282,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
         <div
           className={
             viewMode === 'split'
-              ? 'grid grid-cols-1 gap-3 xl:grid-cols-2'
+              ? 'grid grid-cols-1 gap-3 xl:grid-cols-2 xl:items-stretch'
               : 'grid grid-cols-1 gap-3'
           }
         >

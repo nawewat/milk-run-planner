@@ -22,5 +22,8 @@ export type { FgMasterManagerProps } from './FgMasterManager';
 export { BoxMasterManager } from './BoxMasterManager';
 export type { BoxMasterManagerProps } from './BoxMasterManager';
 
+export { PalletSimulatorView } from './PalletSimulatorView';
+export type { PalletSimulatorViewProps } from './PalletSimulatorView';
+
 export { UserManualPage } from './UserManualPage';
 export type { UserManualPageProps } from './UserManualPage';

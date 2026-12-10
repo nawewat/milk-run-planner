@@ -5,6 +5,7 @@ import {
   FgMasterManager,
   Header,
   OrdersView,
+  PalletSimulatorView,
   SettingsView,
   Sidebar,
   TruckView,
@@ -34,6 +35,11 @@ import {
   type FgMasterRecord,
 } from './types/fgMaster';
 import type { OrderRow, PalletSettings, VehicleType } from './types/milkrun';
+import {
+  loadPalletPatterns,
+  savePalletPatterns,
+  type PalletPatternTemplate,
+} from './types/palletPattern';
 import { exportPlanToExcel } from './utils/excelIO';
 
 const LANG_STORAGE_KEY = 'milkrun-lang-v1';
@@ -71,6 +77,9 @@ export function App() {
   );
   const [orders, setOrders] = useState<OrderRow[]>(() => loadOrders());
   const [settings, setSettings] = useState<PalletSettings>(() => loadSettings());
+  const [savedPatterns, setSavedPatterns] = useState<PalletPatternTemplate[]>(() =>
+    loadPalletPatterns()
+  );
   const [selectedBinTime, setSelectedBinTime] = useState<string>('08:00');
 
   // Sync Tailwind dark class on <html>
@@ -290,10 +299,33 @@ export function App() {
     setBoxMasters(resetBoxMasters());
   }, []);
 
+  const handleSavePattern = useCallback((pattern: PalletPatternTemplate) => {
+    setSavedPatterns((prev) => {
+      const idx = prev.findIndex(
+        (p) =>
+          p.id === pattern.id ||
+          (p.supplier.trim().toUpperCase() === pattern.supplier.trim().toUpperCase() &&
+            p.deliveryPoint.trim().toUpperCase() === pattern.deliveryPoint.trim().toUpperCase())
+      );
+      const next =
+        idx >= 0 ? prev.map((p, i) => (i === idx ? pattern : p)) : [pattern, ...prev];
+      savePalletPatterns(next);
+      return next;
+    });
+  }, []);
+
+  const handleDeletePattern = useCallback((id: string) => {
+    setSavedPatterns((prev) => {
+      const next = prev.filter((p) => p.id !== id);
+      savePalletPatterns(next);
+      return next;
+    });
+  }, []);
+
   // Live Load Plan Computation
   const plan = useMemo(
-    () => calculateMilkRunPlan(orders, fgMasters, boxMasters, settings),
-    [orders, fgMasters, boxMasters, settings]
+    () => calculateMilkRunPlan(orders, fgMasters, boxMasters, settings, savedPatterns),
+    [orders, fgMasters, boxMasters, settings, savedPatterns]
   );
 
   useEffect(() => {
@@ -342,6 +374,19 @@ export function App() {
         />
 
         <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">
+          {activePage === 'simulator' && (
+            <PalletSimulatorView
+              boxMasters={boxMasters}
+              fgMasters={fgMasters}
+              settings={settings}
+              savedPatterns={savedPatterns}
+              lang={lang}
+              darkMode={darkMode}
+              onSavePattern={handleSavePattern}
+              onDeletePattern={handleDeletePattern}
+            />
+          )}
+
           {activePage === 'dashboard' && (
             <DashboardView
               plan={plan}

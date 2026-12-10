@@ -4,6 +4,7 @@ import {
   Box,
   ClipboardList,
   Database,
+  Layers,
   LayoutDashboard,
   Moon,
   Settings,
@@ -15,6 +16,7 @@ import { createT, type Lang, type TranslationKey } from '../../i18n/translations
 
 export type AppPageId =
   | 'dashboard'
+  | 'simulator'
   | 'truck3d'
   | 'orders'
   | 'fg'
@@ -24,6 +26,7 @@ export type AppPageId =
 
 export const PAGE_LABEL_KEY: Record<AppPageId, TranslationKey> = {
   dashboard: 'navDashboard',
+  simulator: 'navSimulator',
   truck3d: 'navTruck3d',
   orders: 'navOrders',
   fg: 'navFgMaster',
@@ -40,6 +43,7 @@ interface NavItem {
 
 const PRIMARY_NAV: readonly NavItem[] = [
   { id: 'dashboard', labelKey: 'navDashboard', icon: LayoutDashboard },
+  { id: 'simulator', labelKey: 'navSimulator', icon: Layers },
   { id: 'orders', labelKey: 'navOrders', icon: ClipboardList },
   { id: 'fg', labelKey: 'navFgMaster', icon: Database },
   { id: 'box', labelKey: 'navBoxMaster', icon: Box },

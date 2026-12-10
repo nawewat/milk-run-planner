@@ -6,6 +6,7 @@ import {
   type PalletSettings,
   type ResolvedOrderItem,
 } from '../types/milkrun';
+import type { PalletPatternTemplate } from '../types/palletPattern';
 import { packBinTimeRound } from './loadBalancer';
 import {
   getEffectivePackingSettings,
@@ -135,7 +136,8 @@ function getChunkCandidates(
  */
 export function balanceBinTimeRounds(
   validOrders: ResolvedOrderItem[],
-  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
+  settings: PalletSettings = DEFAULT_TRUCK_SETTINGS,
+  savedPatterns: PalletPatternTemplate[] = []
 ): BinTimeRoundPlan[] {
   if (validOrders.length === 0) return [];
 
@@ -203,7 +205,14 @@ export function balanceBinTimeRounds(
     const currBt = binTimes[i];
     const nextBt = binTimes[i + 1];
 
-    let planI = packBinTimeRound(roundOrders[i], currBt, settings);
+    let planI = packBinTimeRound(
+      roundOrders[i],
+      currBt,
+      settings,
+      [],
+      [],
+      savedPatterns
+    );
 
     // Phase A: Spill excess orders forward (i -> i+1) if round i overflows 1 truck
     for (let step = 0; step < 80 && planI.trucksUsed > 1; step++) {
@@ -371,7 +380,8 @@ export function balanceBinTimeRounds(
       bt,
       settings,
       pulledByRound[idx],
-      spilledByRound[idx]
+      spilledByRound[idx],
+      savedPatterns
     )
   );
 }

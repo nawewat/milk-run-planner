@@ -9,6 +9,8 @@ import {
   type PalletSettings,
   type ResolvedOrderItem,
 } from '../types/milkrun';
+import type { PalletPatternTemplate } from '../types/palletPattern';
+import { applySavedPatternsToOrders } from './patternSimulator';
 import {
   buildPalletDraftsForRound,
   getEffectivePackingSettings,
@@ -257,11 +259,18 @@ export function packBinTimeRound(
   binTime: string,
   settings: PalletSettings = DEFAULT_TRUCK_SETTINGS,
   pulledFromNext: MovedOrderSummary[] = [],
-  spilledToNext: MovedOrderSummary[] = []
+  spilledToNext: MovedOrderSummary[] = [],
+  savedPatterns: PalletPatternTemplate[] = []
 ): BinTimeRoundPlan {
   const is4W = settings.vehicleType === '4w';
   const eff = getEffectivePackingSettings(settings);
-  const drafts = buildPalletDraftsForRound(validOrders, settings);
+  const { patternDrafts, remainingOrders } = applySavedPatternsToOrders(
+    validOrders,
+    savedPatterns,
+    settings
+  );
+  const standardDrafts = buildPalletDraftsForRound(remainingOrders, settings);
+  const drafts = [...patternDrafts, ...standardDrafts];
   const { pallets, trucksUsed, availableLowerSlots } = allocatePalletsToTrucks(
     drafts,
     binTime,

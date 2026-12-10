@@ -190,6 +190,20 @@ export const TRANSLATIONS = {
     rulePalletDim: 'รถ 6 ล้อ: พาเลท 1.10 × 1.20 × 1.23 ม. (ฐาน 0.13 ม.) | รถ 4 ล้อตู้ทึบ: วางพื้นตรง 1.70 × 3.00 × 1.70 ม.',
     ruleTruckLayout: 'รถ 6 ล้อ: 10 Bay × 2 Tier = 20 พาเลท/คัน (TP-Box วางชั้นล่าง / พาเลทห้ามซ้อนอยู่ชั้นบน)',
     ruleOutwardLabel: 'กฎฉลาก: หมุนเฉพาะแนวราบ (X-Y) ไม่พลิกความสูง และทุกกล่องต้องชิดขอบนอกพาเลท',
+
+    // Pallet Simulator
+    navSimulator: 'จำลองจัดเรียงพาเลท',
+    patternSavedBadge: 'บันทึกรูปแบบแล้ว',
+    patternNotSavedBadge: 'ใช้กฎมาตรฐาน',
+    savedOk: 'บันทึกแล้ว',
+    deletePattern: 'ลบรูปแบบ',
+    savePattern: 'บันทึกรูปแบบ',
+    simMixedBuilder: 'เลือกกล่องคละเบอร์บนพาเลท',
+    clearAll: 'ล้างทั้งหมด',
+    addToPallet: 'เพิ่มลงพาเลท',
+    simOverflowWarn: 'กล่องบางส่วนล้นความจุพาเลทและไม่ถูกจัดวาง',
+    savedPatternsTitle: 'รูปแบบพาเลทที่บันทึกไว้',
+    loadPattern: 'โหลด',
   },
   en: {
     // App & Navigation
@@ -380,6 +394,20 @@ export const TRANSLATIONS = {
     rulePalletDim: '6W Pallet: 1.10 × 1.20 × 1.23 m (0.13 m base) | 4W Box Truck: 1.70 × 3.00 × 1.70 m direct floor.',
     ruleTruckLayout: '6W Truck: 10 Bays × 2 Tiers = 20 Pallets/Truck (TP-Box on Tier 1; No-Stack on Tier 2).',
     ruleOutwardLabel: 'Label Rule: 2D X-Y rotation only (upright height); every box sits flush on an outer edge.',
+
+    // Pallet Simulator
+    navSimulator: 'Pallet Simulator',
+    patternSavedBadge: 'Saved Pattern',
+    patternNotSavedBadge: 'Standard Rules',
+    savedOk: 'Saved',
+    deletePattern: 'Delete Pattern',
+    savePattern: 'Save Pattern',
+    simMixedBuilder: 'Mixed-SKU Pallet Builder',
+    clearAll: 'Clear All',
+    addToPallet: 'Add to Pallet',
+    simOverflowWarn: 'Some boxes exceeded pallet capacity and were omitted',
+    savedPatternsTitle: 'Saved Pallet Patterns',
+    loadPattern: 'Load',
   },
 } as const;
 

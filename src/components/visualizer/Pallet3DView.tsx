@@ -690,7 +690,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
   const netMax = getNetStackableHeight(settings);
 
   return (
-    <div className="panel-card flex flex-col overflow-hidden">
+    <div className="panel-card flex h-full flex-col overflow-hidden">
       <div className="panel-header flex-wrap gap-2">
         <div className="flex items-center gap-1.5">
           <Box className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
@@ -768,8 +768,8 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
 
       {/* 3D Canvas */}
       <div
-        className={`relative w-full bg-slate-100 dark:bg-slate-900 select-none ${
-          compact ? 'h-[380px]' : 'h-[460px]'
+        className={`relative flex-1 w-full bg-slate-100 dark:bg-slate-900 select-none ${
+          compact ? 'min-h-[380px]' : 'min-h-[460px]'
         }`}
       >
         {webglError ? (
