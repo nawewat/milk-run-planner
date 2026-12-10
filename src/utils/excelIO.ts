@@ -648,9 +648,15 @@ export async function parseFgMasterExcelOrCsv(
   }
 }
 
-export function downloadFgMasterExcelTemplate(): void {
+export function downloadFgMasterExcelTemplate(
+  currentRecords?: FgMasterRecord[],
+): void {
   const wb = XLSX.utils.book_new();
-  const rows = DEFAULT_FG_MASTERS.map((r) => ({
+  const source =
+    currentRecords && currentRecords.length > 0
+      ? currentRecords
+      : DEFAULT_FG_MASTERS;
+  const rows = source.map((r) => ({
     'FG Code': r.fgCode,
     'Part Name': r.partName,
     Supplier: r.supplier,
@@ -685,11 +691,18 @@ const BOX_HEADER_MAP: Record<string, string> = {
   boxcode: 'Box No.',
   code: 'Box No.',
   'รหัสกล่อง': 'Box No.',
+  boxname: 'Box Name',
+  name: 'Box Name',
+  model: 'Box Name',
+  tpbox: 'Box Name',
+  'ชื่อกล่อง': 'Box Name',
+  'รุ่น': 'Box Name',
   boxtype: 'Box Type',
   containertype: 'Box Type',
   category: 'Box Type',
-  type: 'Box Type',
+  type: 'Type',
   'ประเภทกล่อง': 'Box Type',
+  'ประเภท': 'Type',
   widthm: 'Width_m',
   width: 'Width_m',
   w: 'Width_m',
@@ -753,9 +766,12 @@ export async function parseBoxMasterExcelOrCsv(
       }
     }
 
-    const missing = ['Box No.', 'Box Type', 'Width_m', 'Length_m', 'Height_m'].filter(
+    const missing = ['Box No.', 'Width_m', 'Length_m', 'Height_m'].filter(
       (c) => !keyMap.has(c),
     );
+    if (!keyMap.has('Box Type') && !keyMap.has('Type')) {
+      missing.push('Box Type');
+    }
     if (missing.length > 0) {
       return {
         records: [],
@@ -775,7 +791,14 @@ export async function parseBoxMasterExcelOrCsv(
       if (Object.values(row).every((v) => isBlank(v))) return;
 
       const boxNo = String(getCell(row, 'Box No.') ?? '').trim();
-      const boxType = String(getCell(row, 'Box Type') ?? '').trim();
+      const rawBoxName = String(getCell(row, 'Box Name') ?? '').trim();
+      const rawBoxType = String(getCell(row, 'Box Type') ?? '').trim();
+      const rawType = String(getCell(row, 'Type') ?? '').trim();
+      // Support both:
+      // A) Box No. | Box Name | Box Type (e.g. T-516 | TP-464 | TP-Box)
+      // B) Box No. | Box Type | Type (e.g. T-516 | TP-464 | TP-Box)
+      const boxType = rawType || rawBoxType;
+      const boxName = rawBoxName || (rawType && rawBoxType ? rawBoxType : undefined);
       const w = parseNumber(getCell(row, 'Width_m'));
       const l = parseNumber(getCell(row, 'Length_m'));
       const h = parseNumber(getCell(row, 'Height_m'));
@@ -812,6 +835,7 @@ export async function parseBoxMasterExcelOrCsv(
       records.push({
         id: `bm-imp-${ts}-${idx + 1}`,
         boxNo,
+        ...(boxName ? { boxName } : {}),
         boxType,
         width: Math.round(w * 1000) / 1000,
         length: Math.round(l * 1000) / 1000,
@@ -838,10 +862,17 @@ export async function parseBoxMasterExcelOrCsv(
   }
 }
 
-export function downloadBoxMasterExcelTemplate(): void {
+export function downloadBoxMasterExcelTemplate(
+  currentRecords?: BoxMasterRecord[],
+): void {
   const wb = XLSX.utils.book_new();
-  const rows = DEFAULT_BOX_MASTERS.map((b) => ({
+  const source =
+    currentRecords && currentRecords.length > 0
+      ? currentRecords
+      : DEFAULT_BOX_MASTERS;
+  const rows = source.map((b) => ({
     'Box No.': b.boxNo,
+    'Box Name': b.boxName ?? '',
     'Box Type': b.boxType,
     Width_m: b.width,
     Length_m: b.length,
@@ -854,7 +885,8 @@ export function downloadBoxMasterExcelTemplate(): void {
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
   ws['!cols'] = [
-    { wch: 11 },
+    { wch: 14 },
+    { wch: 15 },
     { wch: 12 },
     { wch: 10 },
     { wch: 10 },
@@ -873,6 +905,7 @@ export function exportBoxMastersToExcel(records: BoxMasterRecord[]): void {
   const wb = XLSX.utils.book_new();
   const rows = records.map((b) => ({
     'Box No.': b.boxNo,
+    'Box Name': b.boxName ?? '',
     'Box Type': b.boxType,
     Width_m: b.width,
     Length_m: b.length,
@@ -885,7 +918,8 @@ export function exportBoxMastersToExcel(records: BoxMasterRecord[]): void {
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
   ws['!cols'] = [
-    { wch: 11 },
+    { wch: 14 },
+    { wch: 15 },
     { wch: 12 },
     { wch: 10 },
     { wch: 10 },

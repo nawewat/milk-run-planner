@@ -5,6 +5,7 @@
 export interface BoxMasterRecord {
   id: string;
   boxNo: string;
+  boxName?: string; // Optional model/name e.g. TP-464, Paper Box, TP-Box
   boxType: string;
   width: number; // meters
   length: number; // meters

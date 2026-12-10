@@ -51,6 +51,7 @@ const COLOR_SWATCHES = [
 interface BoxFormState {
   id: string | null;
   boxNo: string;
+  boxName: string;
   boxType: string;
   width: string;
   length: string;
@@ -65,6 +66,7 @@ interface BoxFormState {
 const DEFAULT_BOX_FORM: BoxFormState = {
   id: null,
   boxNo: '',
+  boxName: '',
   boxType: 'TP-Box',
   width: '0.55',
   length: '0.40',
@@ -122,7 +124,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
     const q = search.trim().toLowerCase();
     if (!q) return boxMasters;
     return boxMasters.filter((b) =>
-      `${b.boxNo} ${b.boxType}`.toLowerCase().includes(q)
+      `${b.boxNo} ${b.boxName ?? ''} ${b.boxType}`.toLowerCase().includes(q)
     );
   }, [boxMasters, search]);
 
@@ -145,6 +147,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
     setForm({
       id: b.id,
       boxNo: b.boxNo,
+      boxName: b.boxName ?? '',
       boxType: b.boxType,
       width: b.width.toFixed(2),
       length: b.length.toFixed(2),
@@ -162,6 +165,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const boxNo = form.boxNo.trim();
+    const boxName = form.boxName.trim();
     const boxType = form.boxType.trim();
     const width = Number(form.width);
     const length = Number(form.length);
@@ -192,6 +196,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
 
     const payload: Omit<BoxMasterRecord, 'id'> = {
       boxNo,
+      ...(boxName ? { boxName } : {}),
       boxType,
       width: Math.round(width * 1000) / 1000,
       length: Math.round(length * 1000) / 1000,
@@ -278,7 +283,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
 
             <button
               type="button"
-              onClick={downloadBoxMasterExcelTemplate}
+              onClick={() => downloadBoxMasterExcelTemplate(boxMasters)}
               className="btn-flat"
             >
               <Download className="h-3.5 w-3.5 text-slate-500" />
@@ -352,6 +357,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
               <thead>
                 <tr>
                   <th>{t('colBoxNo')}</th>
+                  <th>{t('colBoxName')}</th>
                   <th>{t('colBoxType')}</th>
                   <th>{t('colSize')}</th>
                   <th className="text-center">{t('colColor')}</th>
@@ -364,7 +370,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                 {filtered.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={7}
+                      colSpan={8}
                       className="py-10 text-center text-xs text-slate-400"
                     >
                       —
@@ -385,6 +391,9 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                       >
                         <td className="font-mono font-bold text-slate-900 dark:text-slate-100">
                           {b.boxNo}
+                        </td>
+                        <td className="font-mono text-xs text-slate-700 dark:text-slate-300">
+                          {b.boxName ? b.boxName : <span className="text-slate-400">—</span>}
                         </td>
                         <td>
                           <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
@@ -527,7 +536,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-3.5 p-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colBoxNo')} *
@@ -539,8 +548,22 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, boxNo: e.target.value }))
                     }
-                    placeholder="TP-04 / CUSTOM-01"
+                    placeholder="T-516"
                     className="input-compact font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
+                    {t('colBoxName')}
+                  </label>
+                  <input
+                    type="text"
+                    value={form.boxName}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, boxName: e.target.value }))
+                    }
+                    placeholder="TP-464 / Paper Box"
+                    className="input-compact font-mono"
                   />
                 </div>
                 <div>
@@ -555,7 +578,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                     onChange={(e) =>
                       setForm((prev) => ({ ...prev, boxType: e.target.value }))
                     }
-                    placeholder={t('boxModelName')}
+                    placeholder="TP-Box / CB1 / Color Box"
                     className="input-compact"
                   />
                   <datalist id="box-type-suggestions">

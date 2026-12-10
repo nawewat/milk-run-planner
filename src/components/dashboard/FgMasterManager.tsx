@@ -214,7 +214,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
 
             <button
               type="button"
-              onClick={downloadFgMasterExcelTemplate}
+              onClick={() => downloadFgMasterExcelTemplate(fgMasters)}
               className="btn-flat"
             >
               <Download className="h-3.5 w-3.5 text-slate-500" />
