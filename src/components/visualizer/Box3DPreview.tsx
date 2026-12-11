@@ -24,6 +24,123 @@ export interface Box3DPreviewProps {
   compactModelOnly?: boolean;
 }
 
+/**
+ * Draw a crisp 3D isometric box (transparent background) onto a Canvas.
+ * Used both for compactModelOnly cards (zero WebGL context limit) and
+ * as the transparent box-only drag ghost image via setDragImage().
+ */
+export function drawIsometricBoxOnCanvas(
+  canvas: HTMLCanvasElement,
+  opts: {
+    width: number;
+    length: number;
+    height: number;
+    color: string;
+    rimColor?: string;
+    baseColor?: string;
+    boxNo: string;
+    boxType: string;
+  },
+  cssW = 140,
+  cssH = 100,
+): void {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+
+  const bw = Math.max(0.1, opts.width);
+  const bl = Math.max(0.1, opts.length);
+  const bh = Math.max(0.08, opts.height);
+
+  const cos30 = 0.8660254;
+  const sin30 = 0.5;
+  // Raw projected bounding box in unit meters
+  const projW = (bw + bl) * cos30;
+  const projH = (bw + bl) * sin30 + bh;
+  const scale = Math.min((cssW - 18) / projW, (cssH - 14) / projH);
+
+  // Top-most back vertex at (cx, topY)
+  const totalPxH = projH * scale;
+  const topY = (cssH - totalPxH) * 0.5;
+  const cx = cssW * 0.5 + ((bl - bw) * cos30 * scale) * 0.5;
+
+  const p = (x: number, y: number, z: number): [number, number] => {
+    const sx = cx + (x - y) * cos30 * scale;
+    const sy = topY + (x + y) * sin30 * scale + (bh - z) * scale;
+    return [sx, sy];
+  };
+
+  const shade = (hex: string, factor: number): string => {
+    const c = new THREE.Color(hex || '#3f434a');
+    c.multiplyScalar(factor);
+    return `#${c.getHexString()}`;
+  };
+
+  const baseFill = opts.color || '#3f434a';
+  const topFill = opts.rimColor || shade(baseFill, 1.15);
+  const leftFill = shade(baseFill, 0.92);
+  const rightFill = shade(baseFill, 0.72);
+  const rimStroke = shade(baseFill, 0.45);
+
+  const drawPoly = (pts: Array<[number, number]>, fill: string, stroke: string) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  };
+
+  // Top face (z = bh)
+  drawPoly(
+    [p(0, 0, bh), p(bw, 0, bh), p(bw, bl, bh), p(0, bl, bh)],
+    topFill,
+    rimStroke,
+  );
+  // Left/Front-left face (y = bl -> facing viewer-left)
+  drawPoly(
+    [p(0, bl, bh), p(bw, bl, bh), p(bw, bl, 0), p(0, bl, 0)],
+    leftFill,
+    rimStroke,
+  );
+  // Right/Front-right face (x = bw -> facing viewer-right)
+  drawPoly(
+    [p(bw, 0, bh), p(bw, bl, bh), p(bw, bl, 0), p(bw, 0, 0)],
+    rightFill,
+    rimStroke,
+  );
+
+  // Subtle rim band near top edge
+  if (opts.rimColor) {
+    const rimZ = bh * 0.84;
+    drawPoly(
+      [p(0, bl, bh), p(bw, bl, bh), p(bw, bl, rimZ), p(0, bl, rimZ)],
+      opts.rimColor,
+      rimStroke,
+    );
+    drawPoly(
+      [p(bw, 0, bh), p(bw, bl, bh), p(bw, bl, rimZ), p(bw, 0, rimZ)],
+      shade(opts.rimColor, 0.85),
+      rimStroke,
+    );
+  }
+
+  // White barcode label on front-left face
+  const l0 = p(bw * 0.22, bl, bh * 0.62);
+  const l1 = p(bw * 0.78, bl, bh * 0.62);
+  const l2 = p(bw * 0.78, bl, bh * 0.22);
+  const l3 = p(bw * 0.22, bl, bh * 0.22);
+  drawPoly([l0, l1, l2, l3], '#ffffff', 'rgba(15,23,42,0.5)');
+}
+
 function createTurntableMatTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -113,6 +230,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
   }, [safeW, safeL, safeH, compactModelOnly]);
 
   useEffect(() => {
+    if (compactModelOnly) return;
     const container = mountRef.current;
     if (!container || webglError) return;
 
@@ -128,8 +246,8 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
       return;
     }
 
-    const w = Math.max(220, container.clientWidth);
-    const h = Math.max(200, container.clientHeight);
+    const w = Math.max(120, container.clientWidth);
+    const h = Math.max(80, container.clientHeight);
     renderer.setSize(w, h);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -208,8 +326,8 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     boxGroupRef.current = boxGroup;
 
     const ro = new ResizeObserver(() => {
-      const nw = Math.max(220, container.clientWidth);
-      const nh = Math.max(200, container.clientHeight);
+      const nw = Math.max(120, container.clientWidth);
+      const nh = Math.max(80, container.clientHeight);
       camera.aspect = nw / nh;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
@@ -317,24 +435,44 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     resetFrontCamera,
   ]);
 
+  const isoCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (!compactModelOnly || !isoCanvasRef.current) return;
+    drawIsometricBoxOnCanvas(
+      isoCanvasRef.current,
+      {
+        width: safeW,
+        length: safeL,
+        height: safeH,
+        color,
+        rimColor,
+        baseColor,
+        boxNo,
+        boxType,
+      },
+      160,
+      104,
+    );
+  }, [
+    compactModelOnly,
+    safeW,
+    safeL,
+    safeH,
+    color,
+    rimColor,
+    baseColor,
+    boxNo,
+    boxType,
+  ]);
+
   if (compactModelOnly) {
     return (
-      <div className={`relative w-full overflow-hidden rounded-lg ${heightClassName}`}>
-        {webglError ? (
-          <div className="flex h-full items-center justify-center p-2">
-            <div
-              className="flex h-16 w-24 flex-col items-center justify-center rounded-md border-2 text-xs font-bold text-white"
-              style={{
-                backgroundColor: color,
-                borderColor: rimColor || '#0f172a',
-              }}
-            >
-              <span>{boxNo}</span>
-            </div>
-          </div>
-        ) : (
-          <div ref={mountRef} className="pointer-events-none h-full w-full" />
-        )}
+      <div className={`relative flex w-full items-center justify-center overflow-hidden rounded-lg ${heightClassName}`}>
+        <canvas
+          ref={isoCanvasRef}
+          className="pointer-events-none h-[104px] w-[160px]"
+        />
         <div className="pointer-events-none absolute bottom-1 left-1 rounded bg-white/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 shadow-xs dark:bg-slate-800/90 dark:text-slate-200">
           {safeW.toFixed(2)}×{safeL.toFixed(2)}×{safeH.toFixed(2)}m
         </div>

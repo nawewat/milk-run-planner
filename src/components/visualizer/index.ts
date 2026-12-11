@@ -1,7 +1,7 @@
 export { Truck3DView } from './Truck3DView';
 export type { Truck3DViewProps } from './Truck3DView';
 
-export { Box3DPreview } from './Box3DPreview';
+export { Box3DPreview, drawIsometricBoxOnCanvas } from './Box3DPreview';
 export type { Box3DPreviewProps } from './Box3DPreview';
 
 export { Pallet3DView } from './Pallet3DView';

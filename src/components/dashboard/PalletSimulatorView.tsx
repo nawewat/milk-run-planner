@@ -30,6 +30,7 @@ import {
   InteractivePalletDeck,
   Pallet3DView,
   computeOutwardLabelEdge,
+  drawIsometricBoxOnCanvas,
 } from '../visualizer';
 
 export interface PalletSimulatorViewProps {
@@ -563,6 +564,33 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                         JSON.stringify({ boxNo: bm.boxNo, rotated: isRot })
                       );
                       e.dataTransfer.effectAllowed = 'copy';
+
+                      // Render a transparent-background 3D box-only drag ghost image
+                      const dragCanvas = document.createElement('canvas');
+                      drawIsometricBoxOnCanvas(
+                        dragCanvas,
+                        {
+                          width: isRot ? bm.length : bm.width,
+                          length: isRot ? bm.width : bm.length,
+                          height: bm.height,
+                          color: bm.color,
+                          rimColor: bm.rimColor,
+                          baseColor: bm.baseColor,
+                          boxNo: bm.boxNo,
+                          boxType: bm.boxType,
+                        },
+                        110,
+                        84
+                      );
+                      dragCanvas.style.position = 'fixed';
+                      dragCanvas.style.left = '-9999px';
+                      dragCanvas.style.top = '-9999px';
+                      dragCanvas.style.width = '110px';
+                      dragCanvas.style.height = '84px';
+                      dragCanvas.style.pointerEvents = 'none';
+                      document.body.appendChild(dragCanvas);
+                      e.dataTransfer.setDragImage(dragCanvas, 55, 42);
+                      window.setTimeout(() => dragCanvas.remove(), 0);
                     }}
                     className="group cursor-grab rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 transition hover:border-indigo-400 hover:shadow-sm active:cursor-grabbing dark:border-slate-700 dark:bg-slate-800/50 dark:hover:border-indigo-500"
                   >
