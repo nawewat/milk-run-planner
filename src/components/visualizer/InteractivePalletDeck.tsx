@@ -36,6 +36,7 @@ export interface InteractivePalletDeckProps {
   onRotateBox: (boxId: string) => void;
   onDeleteBox: (boxId: string) => void;
   onBeginBoxDrag?: () => void;
+  onEndBoxDrag?: (boxId: string) => void;
 }
 
 const MARGIN_M = 0.22; // extra visual margin around pallet so overflow boxes are visible
@@ -58,6 +59,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = ({
   onRotateBox,
   onDeleteBox,
   onBeginBoxDrag,
+  onEndBoxDrag,
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -108,7 +110,9 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = ({
     };
 
     const handleUp = () => {
+      const finishedId = draggingId;
       setDraggingId(null);
+      if (finishedId) onEndBoxDrag?.(finishedId);
     };
 
     window.addEventListener('pointermove', handleMove);
@@ -117,7 +121,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = ({
       window.removeEventListener('pointermove', handleMove);
       window.removeEventListener('pointerup', handleUp);
     };
-  }, [draggingId, clientToPalletMeters, onMoveBox, pw, pl]);
+  }, [draggingId, clientToPalletMeters, onMoveBox, onEndBoxDrag, pw, pl]);
 
   const handleDragOver = (e: React.DragEvent<SVGSVGElement>) => {
     e.preventDefault();

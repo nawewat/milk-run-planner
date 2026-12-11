@@ -358,10 +358,17 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     });
   }, []);
 
-  const handleDropNewBox = useCallback(
-    (boxNo: string, mx: number, my: number, rotated: boolean) => {
+  const findBestValidSpot = useCallback(
+    (
+      boxNo: string,
+      targetCx: number,
+      targetCy: number,
+      preferRot: boolean,
+      layerIdx: number,
+      otherBoxes: SimPlacedBox[]
+    ): { x: number; y: number; rotated: boolean } | null => {
       const bm = boxMap.get(boxNo.trim().toUpperCase());
-      if (!bm) return;
+      if (!bm) return null;
       const pw = settings.palletWidth;
       const pl = settings.palletLength;
 
@@ -369,14 +376,13 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
         cx: number,
         cy: number,
         cw: number,
-        cl: number,
-        curBoxes: SimPlacedBox[]
+        cl: number
       ): boolean => {
         if (cx < -1e-4 || cy < -1e-4 || cx + cw > pw + 1e-4 || cy + cl > pl + 1e-4) {
           return false;
         }
-        for (const existing of curBoxes) {
-          if (existing.layerIndex !== activeLayerIndex) continue;
+        for (const existing of otherBoxes) {
+          if (existing.layerIndex !== layerIdx) continue;
           const ebm = boxMap.get(existing.boxNo.trim().toUpperCase());
           if (!ebm) continue;
           const ew = existing.rotated ? ebm.length : ebm.width;
@@ -385,10 +391,10 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             return false;
           }
         }
-        if (activeLayerIndex > 0) {
+        if (layerIdx > 0) {
           let supported = 0;
-          for (const below of curBoxes) {
-            if (below.layerIndex !== activeLayerIndex - 1) continue;
+          for (const below of otherBoxes) {
+            if (below.layerIndex !== layerIdx - 1) continue;
             const bbm = boxMap.get(below.boxNo.trim().toUpperCase());
             if (!bbm) continue;
             const bw = below.rotated ? bbm.length : bbm.width;
@@ -404,81 +410,125 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
         return true;
       };
 
+      const w0 = preferRot ? bm.length : bm.width;
+      const l0 = preferRot ? bm.width : bm.length;
+      const x0 = Math.round((targetCx - w0 / 2) * 100) / 100;
+      const y0 = Math.round((targetCy - l0 / 2) * 100) / 100;
+      if (isPlacementValid(x0, y0, w0, l0)) {
+        return { x: x0, y: y0, rotated: preferRot };
+      }
+
+      const w1 = preferRot ? bm.width : bm.length;
+      const l1 = preferRot ? bm.length : bm.width;
+      const altRot = !preferRot;
+
+      // Try same orientation first, then alternate orientation
+      for (const cand of [
+        { rot: preferRot, cw: w0, cl: l0 },
+        { rot: altRot, cw: w1, cl: l1 },
+      ]) {
+        if (cand.cw > pw + 1e-4 || cand.cl > pl + 1e-4) continue;
+        let bestDist = Infinity;
+        let bestSpot: { x: number; y: number; rotated: boolean } | null = null;
+        for (let gx = 0; gx <= pw - cand.cw + 1e-4; gx += 0.02) {
+          const rx = Math.round(gx * 100) / 100;
+          for (let gy = 0; gy <= pl - cand.cl + 1e-4; gy += 0.02) {
+            const ry = Math.round(gy * 100) / 100;
+            if (isPlacementValid(rx, ry, cand.cw, cand.cl)) {
+              const dist = Math.hypot(
+                rx + cand.cw * 0.5 - targetCx,
+                ry + cand.cl * 0.5 - targetCy
+              );
+              if (dist < bestDist) {
+                bestDist = dist;
+                bestSpot = { x: rx, y: ry, rotated: cand.rot };
+              }
+            }
+          }
+        }
+        if (bestSpot) return bestSpot;
+      }
+
+      return null;
+    },
+    [boxMap, settings.palletWidth, settings.palletLength]
+  );
+
+  const handleDropNewBox = useCallback(
+    (boxNo: string, mx: number, my: number, rotated: boolean) => {
+      const bm = boxMap.get(boxNo.trim().toUpperCase());
+      if (!bm) return;
       const newId = `sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       setSimBoxes((prev) => {
         pushUndoSnapshot(prev);
-
+        const best = findBestValidSpot(boxNo, mx, my, rotated, activeLayerIndex, prev);
+        if (best) {
+          return [
+            ...prev,
+            {
+              id: newId,
+              boxNo: bm.boxNo,
+              layerIndex: activeLayerIndex,
+              x: best.x,
+              y: best.y,
+              rotated: best.rotated,
+            },
+          ];
+        }
+        // Truly full: keep drop position so it turns RED as overflow warning
         const w0 = rotated ? bm.length : bm.width;
         const l0 = rotated ? bm.width : bm.length;
-        const x0 = Math.round((mx - w0 / 2) * 100) / 100;
-        const y0 = Math.round((my - l0 / 2) * 100) / 100;
-
-        let chosenX = x0;
-        let chosenY = y0;
-        let chosenRot = rotated;
-
-        if (!isPlacementValid(x0, y0, w0, l0, prev)) {
-          // 1. Try flipping rotation (!rotated) near the drop cursor
-          const altRot = !rotated;
-          const w1 = altRot ? bm.length : bm.width;
-          const l1 = altRot ? bm.width : bm.length;
-          const x1 = Math.round(Math.max(0, Math.min(pw - w1, mx - w1 / 2)) * 100) / 100;
-          const y1 = Math.round(Math.max(0, Math.min(pl - l1, my - l1 / 2)) * 100) / 100;
-
-          if (isPlacementValid(x1, y1, w1, l1, prev)) {
-            chosenX = x1;
-            chosenY = y1;
-            chosenRot = altRot;
-          } else {
-            // 2. Scan 0.02m grid for closest valid non-overlapping spot in either rotation
-            let bestDist = Infinity;
-            let foundValid = false;
-            const candidates: Array<{ rot: boolean; cw: number; cl: number }> = [
-              { rot: altRot, cw: w1, cl: l1 },
-              { rot: rotated, cw: w0, cl: l0 },
-            ];
-            for (const cand of candidates) {
-              if (cand.cw > pw + 1e-4 || cand.cl > pl + 1e-4) continue;
-              for (let gx = 0; gx <= pw - cand.cw + 1e-4; gx += 0.02) {
-                const rx = Math.round(gx * 100) / 100;
-                for (let gy = 0; gy <= pl - cand.cl + 1e-4; gy += 0.02) {
-                  const ry = Math.round(gy * 100) / 100;
-                  if (isPlacementValid(rx, ry, cand.cw, cand.cl, prev)) {
-                    const dist = Math.hypot(
-                      rx + cand.cw * 0.5 - mx,
-                      ry + cand.cl * 0.5 - my
-                    );
-                    if (dist < bestDist) {
-                      bestDist = dist;
-                      chosenX = rx;
-                      chosenY = ry;
-                      chosenRot = cand.rot;
-                      foundValid = true;
-                    }
-                  }
-                }
-              }
-            }
-            // 3. If truly full (foundValid === false), keep drop position so it shows RED overflow warning
-            void foundValid;
-          }
-        }
-
         return [
           ...prev,
           {
             id: newId,
             boxNo: bm.boxNo,
             layerIndex: activeLayerIndex,
-            x: chosenX,
-            y: chosenY,
-            rotated: chosenRot,
+            x: Math.round((mx - w0 / 2) * 100) / 100,
+            y: Math.round((my - l0 / 2) * 100) / 100,
+            rotated,
           },
         ];
       });
       setSelectedBoxId(newId);
     },
-    [boxMap, activeLayerIndex, settings.palletWidth, settings.palletLength, pushUndoSnapshot]
+    [boxMap, activeLayerIndex, pushUndoSnapshot, findBestValidSpot]
+  );
+
+  const handleEndBoxDrag = useCallback(
+    (boxId: string) => {
+      setSimBoxes((prev) => {
+        const target = prev.find((b) => b.id === boxId);
+        if (!target) return prev;
+        const bm = boxMap.get(target.boxNo.trim().toUpperCase());
+        if (!bm) return prev;
+        const w = target.rotated ? bm.length : bm.width;
+        const l = target.rotated ? bm.width : bm.length;
+        const others = prev.filter((b) => b.id !== boxId);
+        const best = findBestValidSpot(
+          target.boxNo,
+          target.x + w * 0.5,
+          target.y + l * 0.5,
+          target.rotated,
+          target.layerIndex,
+          others
+        );
+        if (!best) return prev; // truly full -> leave red
+        if (
+          Math.abs(best.x - target.x) < 1e-4 &&
+          Math.abs(best.y - target.y) < 1e-4 &&
+          best.rotated === target.rotated
+        ) {
+          return prev;
+        }
+        return prev.map((b) =>
+          b.id === boxId
+            ? { ...b, x: best.x, y: best.y, rotated: best.rotated }
+            : b
+        );
+      });
+    },
+    [boxMap, findBestValidSpot]
   );
 
   const handleMoveBox = useCallback((boxId: string, x: number, y: number) => {
@@ -934,6 +984,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               onRotateBox={handleRotateBox}
               onDeleteBox={handleDeleteBox}
               onBeginBoxDrag={handleBeginBoxDrag}
+              onEndBoxDrag={handleEndBoxDrag}
             />
 
             <InteractivePalletDeck
@@ -949,6 +1000,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               onRotateBox={handleRotateBox}
               onDeleteBox={handleDeleteBox}
               onBeginBoxDrag={handleBeginBoxDrag}
+              onEndBoxDrag={handleEndBoxDrag}
             />
           </div>
         </div>

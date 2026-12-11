@@ -48,6 +48,7 @@ export interface Pallet3DViewProps {
   onRotateBox?: (boxId: string) => void;
   onDeleteBox?: (boxId: string) => void;
   onBeginBoxDrag?: () => void;
+  onEndBoxDrag?: (boxId: string) => void;
 }
 
 type PalletCameraPreset = 'front-right' | 'front-left' | 'back-right' | 'top-iso';
@@ -253,6 +254,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
   onRotateBox,
   onDeleteBox,
   onBeginBoxDrag,
+  onEndBoxDrag,
 }) => {
   const settings = useMemo(
     () => getEffectiveSettingsForPlan(pallet, rawSettings),
@@ -316,6 +318,8 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
   onMoveBoxRef.current = onMoveBox;
   const onBeginBoxDragRef = useRef(onBeginBoxDrag);
   onBeginBoxDragRef.current = onBeginBoxDrag;
+  const onEndBoxDragRef = useRef(onEndBoxDrag);
+  onEndBoxDragRef.current = onEndBoxDrag;
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
 
   const applyCameraPreset = useCallback(
@@ -486,8 +490,10 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
 
     const handlePointerUp = (e: PointerEvent) => {
       if (draggingBox) {
+        const finishedId = draggingBox.id;
         draggingBox = null;
         controls.enabled = true;
+        onEndBoxDragRef.current?.(finishedId);
         return;
       }
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
