@@ -635,6 +635,7 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
   it('simulates mixed-SKU pallets and applies saved patterns only for matching (supplier, deliveryPoint)', () => {
     const simBoxes: BoxMasterRecord[] = [
       {
+        id: 'box-tp-sim',
         boxNo: 'TP-SIM',
         boxType: 'TP-Box',
         width: 0.4,
@@ -648,6 +649,7 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
         tagSide: 'front',
       },
       {
+        id: 'box-cb-sim',
         boxNo: 'CB-SIM',
         boxType: 'CB1',
         width: 0.4,
