@@ -687,9 +687,9 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     pallet.layers.find((l) => l.layerIndex === activeLayerIndex)?.boxes ?? [];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       {/* Top Bar: Real Supplier Dropdown + Delivery Point + Save Pattern */}
-      <div className="panel-card p-4">
+      <div className="panel-card p-2.5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-wrap items-end gap-3">
             <div className="w-52">
@@ -772,9 +772,9 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       </div>
 
       {/* Main 2-Column Simulator: Left Supplier 3D Box Catalog (Drag Source) | Right Live 3D + Interactive 2D Deck */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Left Panel: Show ALL 3D Box Models belonging to the selected Supplier */}
-        <div className="panel-card flex flex-col overflow-hidden xl:col-span-4">
+        <div className="panel-card flex flex-col overflow-hidden lg:col-span-3 lg:max-h-[clamp(18rem,calc(100dvh-13rem),38rem)]">
           <div className="panel-header">
             <span className="inline-flex items-center gap-1.5">
               <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
@@ -819,7 +819,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 space-y-3 overflow-y-auto p-3">
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2">
             {filteredSupplierBoxes.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 py-12 text-center text-xs text-slate-400 dark:border-slate-700">
                 {supplierBoxes.length === 0
@@ -871,9 +871,9 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                       e.dataTransfer.setDragImage(dragCanvas, 55, 42);
                       window.setTimeout(() => dragCanvas.remove(), 0);
                     }}
-                    className="group cursor-grab rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 transition hover:border-indigo-400 hover:shadow-sm active:cursor-grabbing dark:border-slate-700 dark:bg-slate-800/50 dark:hover:border-indigo-500"
+                    className="group grid cursor-grab grid-cols-[3rem_minmax(0,1fr)] items-center gap-1 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 transition hover:border-indigo-400 hover:shadow-sm active:cursor-grabbing dark:border-slate-700 dark:bg-slate-800/50 dark:hover:border-indigo-500"
                   >
-                    <div className="mb-2 flex items-center justify-between gap-2">
+                    <div className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-between gap-1">
                       <div className="flex min-w-0 items-center gap-1.5">
                         <GripVertical className="h-4 w-4 shrink-0 text-slate-400" />
                         <span
@@ -921,6 +921,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                       </div>
                     </div>
 
+                    <div className="col-start-1 row-start-1">
                     <Box3DPreview
                       color={bm.color}
                       rimColor={bm.rimColor}
@@ -932,10 +933,11 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                       length={isRot ? bm.width : bm.length}
                       height={bm.height}
                       noPalletStack={bm.noPalletStack}
-                      heightClassName="h-28"
+                      heightClassName="h-10"
                       darkMode={darkMode}
                       compactModelOnly
                     />
+                    </div>
                   </div>
                 );
               })
@@ -944,7 +946,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
         </div>
 
         {/* Right Panel: Layer Selector + Live 3D View + Drag-and-Drop 2D Deck */}
-        <div className="space-y-3 xl:col-span-8">
+        <div className="space-y-3 lg:col-span-9 min-w-0">
           {/* Layer Tabs & Status Strip */}
           <div className="panel-card flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1015,7 +1017,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           </div>
 
           {/* Equal-height 3D + Interactive 2D Deck */}
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-stretch">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-stretch">
             <Pallet3DView
               pallet={pallet}
               settings={settings}
@@ -1057,13 +1059,13 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       </div>
 
       {/* Saved Patterns Table */}
-      <div className="panel-card overflow-hidden">
-        <div className="panel-header">
+      <details className="panel-card relative">
+        <summary className="cursor-pointer px-3 py-2 text-xs font-semibold">
           <span>
             {t('savedPatternsTitle')} ({savedPatterns.length})
           </span>
-        </div>
-        <div className="overflow-x-auto">
+        </summary>
+        <div className="absolute inset-x-0 bottom-full z-20 max-h-[35dvh] overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-900">
           <table className="data-table min-w-[640px]">
             <thead>
               <tr>
@@ -1129,7 +1131,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             </tbody>
           </table>
         </div>
-      </div>
+      </details>
     </div>
   );
 };

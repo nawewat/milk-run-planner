@@ -49,6 +49,7 @@ function assertAllPlanInvariants(
     expect(round.pallets.length).toBe(round.totalPallets);
     expect(round.extraTruckRecommended).toBe(round.trucksUsed > 1);
 
+    const bayHeights = new Map<string, number>();
     const bayTiers = new Map<string, Map<number, boolean>>();
     const occupiedSlots = new Set<string>();
     const expectedRoundSuppliers = new Set<string>();
@@ -76,6 +77,11 @@ function assertAllPlanInvariants(
       occupiedSlots.add(slotKey);
 
       const bayKey = `${pallet.truckNumber}-${pallet.bayNumber}`;
+      const stackHeight = (bayHeights.get(bayKey) ?? 0) + pallet.totalHeightWithBase;
+      bayHeights.set(bayKey, stackHeight);
+      expect(stackHeight).toBeLessThanOrEqual(
+        (is4W ? settings.truck4W.height : settings.truck6W.height) + BOUND_EPS
+      );
       let tiersMap = bayTiers.get(bayKey);
       if (!tiersMap) {
         tiersMap = new Map<number, boolean>();
@@ -587,6 +593,20 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
     expect(samplePlan.rounds[2].trucksUsed).toBe(1);
     expect(samplePlan.totalTrucks).toBe(3);
     expect(samplePlan.extraTrucksNeeded).toBe(0);
+  });
+
+  it('keeps consecutive Bin Times on separate delivery dates', () => {
+    const orders: OrderRow[] = [
+      { ...DEFAULT_SAMPLE_ORDERS[0], id: 'day-one', date: '2026-12-11', qtyBox: 1 },
+      { ...DEFAULT_SAMPLE_ORDERS[0], id: 'day-two', date: '2026-12-12', qtyBox: 2 },
+      { ...DEFAULT_SAMPLE_ORDERS[0], id: 'later', date: '2026-12-12', binTime: '10:00', qtyBox: 3 },
+    ];
+    const plan = calculateMilkRunPlan(orders, DEFAULT_FG_MASTERS, DEFAULT_BOX_MASTERS);
+    expect(plan.rounds.map(({ date }) => date)).toEqual(['2026-12-11', '2026-12-12', '2026-12-12']);
+    expect(plan.rounds[0].pallets.flatMap((pallet) => pallet.layers.flatMap((layer) =>
+      layer.boxes.map((box) => box.orderId)
+    ))).toEqual(['day-one']);
+    assertAllPlanInvariants(plan, orders);
   });
 
   it('packs identical Box No. into pure pallets first before mixing remainders within the same Box Type', () => {

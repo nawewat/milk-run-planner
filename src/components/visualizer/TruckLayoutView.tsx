@@ -9,7 +9,7 @@ import {
 import type { Lang } from '../../i18n/translations';
 import { createT } from '../../i18n/translations';
 import type { PalletPlan, PalletSettings } from '../../types/milkrun';
-import { getMaxPalletsPerTruck } from '../../types/milkrun';
+import { compute6WDeckGrid, getMaxPalletsPerTruck } from '../../types/milkrun';
 
 export interface TruckLayoutViewProps {
   pallets: PalletPlan[];
@@ -43,9 +43,11 @@ export const TruckLayoutView: React.FC<TruckLayoutViewProps> = ({
   const t = useMemo(() => createT(lang), [lang]);
   const is4W = settings.vehicleType === '4w';
   const truckCount = Math.max(1, trucksUsed);
-  const floorBays = Math.max(1, Math.floor(settings.floorBays));
+  const deck = compute6WDeckGrid(settings.truck6W, settings.palletWidth, settings.palletLength);
+  const bayRows = Math.max(1, Math.min(deck.rows, settings.floorBays));
+  const floorBays = Math.min(settings.floorBays, deck.rows * deck.columns);
   const tiers = Math.max(1, Math.floor(settings.palletTiers));
-  const bayCols = Math.max(1, Math.ceil(floorBays / 2));
+  const bayCols = Math.max(1, Math.ceil(floorBays / bayRows));
   const maxPalletsPerTruck = getMaxPalletsPerTruck(settings);
 
   const truckNumbers = Array.from({ length: truckCount }, (_, i) => i + 1);
@@ -211,7 +213,7 @@ export const TruckLayoutView: React.FC<TruckLayoutViewProps> = ({
                 ))}
               </div>
 
-              {[0, 1].map((rowIdx) => (
+              {Array.from({ length: bayRows }, (_, row) => row).map((rowIdx) => (
                 <div
                   key={rowIdx}
                   className="grid gap-1"
@@ -220,7 +222,7 @@ export const TruckLayoutView: React.FC<TruckLayoutViewProps> = ({
                   }}
                 >
                   {colIndices.map((colIdx) => {
-                    const bayNum = colIdx * 2 + rowIdx + 1;
+                    const bayNum = colIdx * bayRows + rowIdx + 1;
                     if (bayNum > floorBays) {
                       return (
                         <div

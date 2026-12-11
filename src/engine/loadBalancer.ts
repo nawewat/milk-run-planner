@@ -112,38 +112,66 @@ export function allocatePalletsToTrucks(
       } else {
         // Multi-tier truck (T >= 2): ALWAYS fill full T-tier stacks first from Bay 1 onward!
 
-        // Step 1: Pair (T - 1) stackables underneath 1 topOnly pallet
-        const basesPerTop = palletTiers - 1;
-        while (
-          bay < floorBays &&
-          topOnlys.length > 0 &&
-          stackables.length >= basesPerTop
-        ) {
-          for (let t = 0; t < basesPerTop; t++) {
-            bayColumns[bay].push(stackables.shift()!);
+        const heightLimit = settings.truck6W.height;
+        const height = (draft: PalletDraft) => draft.usedHeight + baseH;
+        // Pair the tallest compatible base with each cap to reserve shorter bases for taller loads.
+        const takePair = (top?: PalletDraft): number[] | undefined => {
+          const ranked = stackables.map((_, index) => index)
+            .sort((a, b) => height(stackables[b]) - height(stackables[a]));
+          if (top) {
+            const base = ranked.find((index) => height(stackables[index]) + height(top) <= heightLimit + 1e-6);
+            return base === undefined ? undefined : [base];
           }
-          bayColumns[bay].push(topOnlys.shift()!);
+          const last = ranked.length - 1;
+          for (let first = 0; first < last; first++) {
+            if (height(stackables[ranked[first]]) + height(stackables[ranked[last]]) > heightLimit + 1e-6) {
+              continue;
+            }
+            let partner = first + 1;
+            while (height(stackables[ranked[first]]) + height(stackables[ranked[partner]]) > heightLimit + 1e-6) partner++;
+            return [ranked[first], ranked[partner]].sort((a, b) => a - b);
+          }
+          return undefined;
+        };
+        const takeStack = (count: number, top?: PalletDraft): number[] | undefined => {
+          if (stackables.length < count) return undefined;
+          const ranked = stackables.map((_, index) => index)
+            .sort((a, b) => height(stackables[a]) - height(stackables[b]));
+          const first = Array.from({ length: count }, (_, index) => index);
+          const fits = (indices: number[]) =>
+            indices.reduce((sum, index) => sum + height(stackables[index]), top ? height(top) : 0)
+              <= heightLimit + 1e-6;
+          if (fits(first)) return first;
+          const shortest = ranked.slice(0, count);
+          return fits(shortest) ? shortest.sort((a, b) => a - b) : undefined;
+        };
+        const load = (indices: number[], top?: PalletDraft) => {
+          bayColumns[bay].push(...indices.map((index) => stackables[index]));
+          for (const index of [...indices].reverse()) stackables.splice(index, 1);
+          if (top) bayColumns[bay].push(top);
           bay++;
-        }
+        };
 
-        // Step 2: Form complete T-tier all-stackable stacks (e.g. TP-Box Tier 1 + Tier 2)
-        while (bay < floorBays && stackables.length >= palletTiers) {
-          for (let t = 0; t < palletTiers; t++) {
-            bayColumns[bay].push(stackables.shift()!);
+        // Fill the tallest permitted number of tiers first, preferring a top-only cap.
+        for (let tiers = palletTiers; tiers >= 2 && bay < floorBays; tiers--) {
+          if (tiers === 2) topOnlys.sort((a, b) => height(b) - height(a));
+          for (let index = 0; index < topOnlys.length && bay < floorBays;) {
+            const top = topOnlys[index];
+            const base = tiers === 2 ? takePair(top) : takeStack(tiers - 1, top);
+            if (base) {
+              load(base, top);
+              topOnlys.splice(index, 1);
+            } else {
+              index++;
+            }
           }
-          bay++;
+          while (bay < floorBays) {
+            const stack = tiers === 2 ? takePair() : takeStack(tiers);
+            if (!stack) break;
+            load(stack);
+          }
         }
-
-        // Step 3: Place leftover (< T) stackables into the next bay (and pair 1 topOnly on top if available)
-        if (bay < floorBays && stackables.length > 0) {
-          while (stackables.length > 0 && bayColumns[bay].length < palletTiers) {
-            bayColumns[bay].push(stackables.shift()!);
-          }
-          if (topOnlys.length > 0 && bayColumns[bay].length < palletTiers) {
-            bayColumns[bay].push(topOnlys.shift()!);
-          }
-          bay++;
-        }
+        while (bay < floorBays && stackables.length) load([0]);
 
         // Step 4: Place any remaining topOnly pallets alone on empty Tier 1 bays (upper tiers strictly empty)
         while (bay < floorBays && topOnlys.length > 0) {
@@ -208,6 +236,7 @@ export function allocatePalletsToTrucks(
         boxType: built.boxType,
         boxes: placedBoxes,
         areaUtilizationPct: built.areaUtilizationPct,
+        unevenSupport: built.unevenSupport,
       });
 
       zCursor = round3(zCursor + built.height);

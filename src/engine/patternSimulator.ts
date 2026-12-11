@@ -15,6 +15,11 @@ import type {
 } from '../types/palletPattern';
 import {
   buildPalletDraftsForRound,
+  boxesOverlap2D,
+  EPS,
+  getEffectivePackingSettings,
+  isBoxWithinPalletBounds,
+  isLayerSupportedBy,
   round1,
   round3,
   type BuiltLayer,
@@ -267,6 +272,7 @@ export function applySavedPatternsToOrders(
     return { patternDrafts: [], remainingOrders: validOrders };
   }
 
+  const packingSettings = getEffectivePackingSettings(settings);
   const pool = validOrders.map((o) => ({ ...o }));
   const patternDrafts: PalletDraft[] = [];
   const deckArea = Math.max(
@@ -275,6 +281,9 @@ export function applySavedPatternsToOrders(
   );
 
   for (const pat of patternMap.values()) {
+    if (pat.boxes.some((box) => box.width <= 0 || box.length <= 0 || box.height <= 0 ||
+      !Number.isFinite(box.height) ||
+      !isBoxWithinPalletBounds(box.x, box.y, box.width, box.length, packingSettings))) continue;
     const supKey = pat.supplier.trim().toUpperCase();
     const dpKey = pat.deliveryPoint.trim().toUpperCase();
 
@@ -307,6 +316,7 @@ export function applySavedPatternsToOrders(
 
       // Consume orders and build PalletDraft matching saved pattern layout
       const layerGroups = new Map<number, LayerBoxPlacement[]>();
+      const consumed: ResolvedOrderItem[] = [];
       let hasMovedItems = false;
 
       for (const pb of pat.boxes) {
@@ -318,8 +328,12 @@ export function applySavedPatternsToOrders(
             o.deliveryPoint.trim().toUpperCase() === dpKey &&
             o.boxNo.trim().toUpperCase() === bk
         );
-        if (!matchOrder) break;
+        if (!matchOrder ||
+          Math.abs((pb.rotated ? matchOrder.length : matchOrder.width) - pb.width) > EPS ||
+          Math.abs((pb.rotated ? matchOrder.width : matchOrder.length) - pb.length) > EPS ||
+          Math.abs(matchOrder.height - pb.height) > EPS) break;
         matchOrder.qtyBox -= 1;
+        consumed.push(matchOrder);
         if (matchOrder.movedFromBinTime) hasMovedItems = true;
 
         const placement: LayerBoxPlacement = {
@@ -332,8 +346,8 @@ export function applySavedPatternsToOrders(
             rimColor: pb.rimColor,
             baseColor: pb.baseColor,
             tagSide: pb.tagSide ?? matchOrder.tagSide,
-            noPalletStack: pb.noPalletStack,
-            boxStackable: pb.boxStackable,
+            noPalletStack: pb.noPalletStack || matchOrder.noPalletStack,
+            boxStackable: pb.boxStackable && matchOrder.boxStackable,
           },
           x: pb.x,
           y: pb.y,
@@ -370,11 +384,27 @@ export function applySavedPatternsToOrders(
       });
 
       const usedHeight = round3(layers.reduce((s, l) => s + l.height, 0));
+      const invalid = consumed.length !== pat.boxes.length ||
+        usedHeight > getNetStackableHeight(packingSettings) + EPS ||
+        layers.some((layer, index) => {
+          const overlaps = layer.boxes.some((box, boxIndex) => layer.boxes.slice(boxIndex + 1).some(
+            (other) => boxesOverlap2D(box.x, box.y, box.width, box.length, other.x, other.y, other.width, other.length)
+          ));
+          if (overlaps || index === 0) return overlaps;
+          const lower = layers[index - 1];
+          return !lower.boxStackable || !isLayerSupportedBy(layer, lower);
+        });
+      if (invalid) {
+        consumed.forEach((order) => order.qtyBox++);
+        break;
+      }
       patternDrafts.push({
         deliveryPoint: pat.deliveryPoint,
         primaryBoxType: 'Pattern',
         isMixedRemainder: true,
-        noPalletStack: pat.noPalletStack,
+        noPalletStack: pat.noPalletStack || layers.some((layer) => layer.noPalletStack) ||
+          Boolean(layers.at(-1)?.boxes.some((box, _, boxes) =>
+            boxes.some((other) => other.height - box.height > 0.02))),
         layers,
         usedHeight,
         hasMovedItems,

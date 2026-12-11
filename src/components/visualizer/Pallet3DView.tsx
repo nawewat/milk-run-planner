@@ -849,6 +849,12 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
           <span className="font-semibold text-slate-800 dark:text-slate-100">
             3D
           </span>
+          {pallet.layers.some((layer) => layer.unevenSupport) && (
+            <span className="text-xs font-medium text-amber-700 dark:text-amber-300">
+              {lang === 'th' ? 'รองรับต่างระดับ' : 'Uneven support'} · {pallet.layers.filter((layer) =>
+                layer.unevenSupport).map((layer) => layer.layerIndex + 1).join(', ')}
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
@@ -857,9 +863,9 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
               <Camera className="mx-1 h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
               {(
                 [
-                  ['front-right', 'FR'],
-                  ['front-left', 'FL'],
-                  ['back-right', 'BR'],
+                  ['front-right', lang === 'th' ? 'หน้าขวา' : 'Front right'],
+                  ['front-left', lang === 'th' ? 'หน้าซ้าย' : 'Front left'],
+                  ['back-right', lang === 'th' ? 'หลังขวา' : 'Back right'],
                   ['top-iso', t('camTop')],
                 ] as Array<[PalletCameraPreset, string]>
               ).map(([key, label]) => (
@@ -867,6 +873,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
                   key={key}
                   type="button"
                   onClick={() => applyCameraPreset(key)}
+                  aria-pressed={activePreset === key}
                   className={`px-2 py-0.5 text-[11px] font-semibold rounded-md cursor-pointer ${
                     activePreset === key
                       ? 'bg-indigo-600 text-white'
@@ -921,7 +928,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
       {/* 3D Canvas */}
       <div
         className={`relative flex-1 w-full bg-slate-100 dark:bg-slate-900 select-none ${
-          compact ? 'min-h-[380px]' : 'min-h-[460px]'
+          interactiveMode ? 'h-[clamp(13rem,calc(100dvh-26rem),32rem)]' : compact ? 'min-h-[380px]' : 'min-h-[460px]'
         }`}
       >
         {webglError ? (

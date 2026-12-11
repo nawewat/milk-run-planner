@@ -201,6 +201,13 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
       return;
     }
 
+    if (boxMasters.some((record) =>
+      record.id !== form.id && record.boxNo.trim().toUpperCase() === boxNo.toUpperCase()
+    )) {
+      setFormError(`Box No.: "${boxNo}" already exists. Enter a unique code.`);
+      return;
+    }
+
     const payload: Omit<BoxMasterRecord, 'id'> = {
       boxNo,
       ...(boxName ? { boxName } : {}),
@@ -228,8 +235,16 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
   const handleFileUpload = async (file: File | undefined) => {
     if (!file) return;
     const res = await parseBoxMasterExcelOrCsv(file);
-    setUploadErrors(res.errors);
-    if (res.records.length > 0) {
+    const seen = new Set(importMode === 'append'
+      ? boxMasters.map((record) => record.boxNo.trim().toUpperCase()) : []);
+    const errors = [...res.errors];
+    res.records.forEach((record, index) => {
+      const key = record.boxNo.trim().toUpperCase();
+      if (seen.has(key)) errors.push(`Row ${index + 2}: Box No. "${record.boxNo}" is duplicated. Enter a unique code.`);
+      seen.add(key);
+    });
+    setUploadErrors(errors);
+    if (res.records.length > 0 && errors.length === 0) {
       onImportBox(res.records, importMode);
     }
   };

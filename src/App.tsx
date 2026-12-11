@@ -1,3 +1,6 @@
+import { resolveOrderRows } from './types/fgMaster';
+import { validateOrder } from './utils/orderValidation';
+import { roundKey } from './types/milkrun';
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   BoxMasterManager,
@@ -40,7 +43,7 @@ import {
   savePalletPatterns,
   type PalletPatternTemplate,
 } from './types/palletPattern';
-import { exportPlanToExcel } from './utils/excelIO';
+import { exportOrdersToCsv, exportPlanToExcel } from './utils/excelIO';
 
 const LANG_STORAGE_KEY = 'milkrun-lang-v1';
 const DARK_MODE_STORAGE_KEY = 'milkrun-darkmode-v1';
@@ -353,14 +356,77 @@ export function App() {
       setSelectedBinTime('');
       return;
     }
-    if (!plan.rounds.some((r) => r.binTime === selectedBinTime)) {
-      setSelectedBinTime(plan.rounds[0].binTime);
+    if (!plan.rounds.some((r) => roundKey(r) === selectedBinTime)) {
+      setSelectedBinTime(roundKey(plan.rounds[0]));
     }
   }, [plan.rounds, selectedBinTime]);
 
-  const handleExportExcel = useCallback(() => {
-    exportPlanToExcel(orders, plan);
-  }, [orders, plan]);
+  const [exportFormat, setExportFormat] = useState<'xlsx' | 'csv'>();
+  const handleExportExcel = () => setExportFormat('xlsx');
+  const exportReview = useMemo(() => {
+    if (!exportFormat) return null;
+    const currentPlan = calculateMilkRunPlan(orders, fgMasters, boxMasters, settings, savedPatterns);
+    const issues = orders.flatMap((order, index) =>
+      validateOrder(order, true, lang).map((issue) => `${lang === 'th' ? 'แถว' : 'Row'} ${index + 1} · ${order.fgCode} · ${issue}`)
+    );
+    if (!orders.length) issues.push(lang === 'th' ? 'ไม่มีออเดอร์ให้ส่งออก' : 'There are no orders to export');
+    const ids = new Set<string>();
+    const duplicateWarnings: string[] = [];
+    const orderSignatures = new Map<string, number>();
+    orders.forEach((order, index) => {
+      if (ids.has(order.id)) issues.push(`#${index + 1} · Order ID: ${order.id}`);
+      ids.add(order.id);
+      const { id, ...fields } = order;
+      const signature = JSON.stringify(Object.entries(fields).sort(([a], [b]) => a.localeCompare(b)));
+      const otherRow = orderSignatures.get(signature);
+      if (otherRow !== undefined) {
+        duplicateWarnings.push(lang === 'th'
+          ? `ออเดอร์ข้อมูลเหมือนกันที่แถว ${otherRow} และ ${index + 1}`
+          : `Orders on rows ${otherRow} and ${index + 1} have identical data`);
+      } else {
+        orderSignatures.set(signature, index + 1);
+      }
+    });
+    currentPlan.unplacedOrders.forEach(({ order, reason, unplacedQty }) => {
+      issues.push(`${order.fgCode} · ${order.date ?? '—'} ${order.binTime} · ×${unplacedQty} · ${reason}`);
+    });
+    const expected = orders.reduce((sum, order) => sum + order.qtyBox, 0);
+    if (currentPlan.totalBoxes !== expected && !currentPlan.unplacedOrders.length) {
+      issues.push(lang === 'th' ? 'จำนวนกล่องในแผนไม่ตรงกับออเดอร์' : 'Planned box count differs from the orders');
+    }
+    for (const round of currentPlan.rounds) {
+      const bayHeights = new Map<string, number>();
+      const is4w = round.vehicleType === '4w';
+      const truck = is4w ? settings.truck4W : settings.truck6W;
+      for (const pallet of round.pallets) {
+        const key = `${pallet.truckNumber}/${pallet.bayNumber}`;
+        const height = (bayHeights.get(key) ?? 0) + pallet.totalHeightWithBase;
+        bayHeights.set(key, height);
+        if (height > truck.height + 1e-6) {
+          issues.push(`${roundKey(round)} · Trip/Bay ${key} · ${height.toFixed(3)} m > ${truck.height} m`);
+        }
+      }
+    }
+    const warnings = currentPlan.rounds.flatMap((round) =>
+      round.pallets.flatMap((pallet) => pallet.layers
+        .filter((layer) => layer.unevenSupport)
+        .map((layer) => `${roundKey(round)} · Trip ${pallet.truckNumber} · Pallet ${pallet.palletNumber} · Layer ${layer.layerIndex + 1}`))
+    );
+    return { plan: currentPlan, issues, warnings, duplicateWarnings };
+  }, [exportFormat, orders, fgMasters, boxMasters, settings, savedPatterns, lang]);
+
+  const confirmExport = () => {
+    if (!exportReview || exportReview.issues.length) return;
+    if (exportFormat === 'csv') {
+      const suppliers = new Map(resolveOrderRows(orders, fgMasters, boxMasters).map(
+        (order) => [order.id, order.supplier]
+      ));
+      exportOrdersToCsv(orders, suppliers);
+    } else {
+      exportPlanToExcel(orders, exportReview.plan, fgMasters, boxMasters);
+    }
+    setExportFormat(undefined);
+  };
 
   const handleOpenTruck3D = useCallback((binTime?: string) => {
     if (binTime) setSelectedBinTime(binTime);
@@ -369,7 +435,43 @@ export function App() {
 
   return (
     <div className="flex min-h-screen bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
-      {/* Clean NexERP Left Sidebar */}
+      {exportReview && (
+        <div className="fixed inset-0 z-[60] grid place-items-center bg-slate-950/50 p-4">
+          <section role="dialog" aria-modal="true" aria-labelledby="export-review-title"
+            className="w-full max-w-xl space-y-4 rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900">
+            <h2 id="export-review-title" className="text-lg font-semibold">
+              {lang === 'th' ? 'ตรวจสอบก่อนส่งออก' : 'Review before export'}
+            </h2>
+            <p>{orders.length} {lang === 'th' ? 'ออเดอร์' : 'orders'} · {exportReview.plan.totalBoxes} {lang === 'th' ? 'กล่องในแผน' : 'planned boxes'} · {exportReview.plan.totalTrucks} {lang === 'th' ? 'เที่ยวรถ' : 'trips'}</p>
+            <p className="text-sm">{[...new Set(orders.map((order) => order.date).filter(Boolean))].sort().join(', ')}</p>
+            <div className="max-h-[45dvh] space-y-3 overflow-y-auto">
+              {exportReview.issues.length ? <ul className="list-disc space-y-1 pl-5 text-sm text-rose-600 dark:text-rose-400">
+                {exportReview.issues.map((issue, index) => <li key={index}>{issue}</li>)}
+              </ul> : <p className="text-sm">{lang === 'th' ? 'ข้อมูลออเดอร์ครบและยอดกล่องตรงกับแผน' : 'Order data is complete and box counts match.'}</p>}
+              {exportReview.duplicateWarnings.length > 0 && <ul className="rounded bg-amber-100 p-3 text-sm text-amber-950">
+                {exportReview.duplicateWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+              </ul>}
+              {exportReview.warnings.length > 0 && <div className="rounded bg-amber-100 p-3 text-sm text-amber-950">
+                <strong>{lang === 'th' ? 'ชั้นรองรับมีผิวต่างระดับ' : 'Uneven supporting layers'}</strong>
+                <ul>{exportReview.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+              </div>}
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className="btn-flat" onClick={() => setExportFormat(undefined)}>
+                {lang === 'th' ? 'ยกเลิก' : 'Cancel'}
+              </button>
+              {exportReview.issues.length > 0 && <button type="button" className="btn-flat" onClick={() => {
+                setExportFormat(undefined);
+                setActivePage('orders');
+              }}>{lang === 'th' ? 'กลับไปแก้ออเดอร์' : 'Edit orders'}</button>}
+              <button type="button" className="btn-primary disabled:opacity-50"
+                disabled={exportReview.issues.length > 0} onClick={confirmExport}>
+                {lang === 'th' ? 'ยืนยันส่งออก' : 'Confirm export'} {exportFormat?.toUpperCase()}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
       <Sidebar
         activePage={activePage}
         lang={lang}
@@ -393,7 +495,7 @@ export function App() {
           onExportExcel={handleExportExcel}
         />
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">
+        <main className={`mx-auto w-full max-w-[1440px] flex-1 ${activePage === 'simulator' ? 'p-2 sm:px-4' : 'p-4 sm:p-6'}`}>
           {activePage === 'simulator' && (
             <PalletSimulatorView
               boxMasters={boxMasters}
@@ -443,13 +545,14 @@ export function App() {
               plan={plan}
               lang={lang}
               onChangeVehicleType={handleChangeVehicleType}
-              onUpdateSettings={handleUpdateSettings}
+              onOpenSettings={() => setActivePage('settings')}
               onAddOrder={handleAddOrder}
               onUpdateOrder={handleUpdateOrder}
               onDeleteOrder={handleDeleteOrder}
               onDeleteAllOrders={handleDeleteAllOrders}
               onQuickQtyChange={handleQuickQtyChange}
               onImportOrders={handleImportOrders}
+              onExport={setExportFormat}
               onResetSample={handleResetSample}
             />
           )}

@@ -57,7 +57,19 @@ export function calculateMilkRunPlan(
     normalizedSettings
   );
 
-  const rounds = balanceBinTimeRounds(valid, normalizedSettings, savedPatterns);
+  const ordersByDate = new Map<string, typeof valid>();
+  for (const order of valid) {
+    const date = order.date ?? '';
+    const day = ordersByDate.get(date) ?? [];
+    day.push(order);
+    ordersByDate.set(date, day);
+  }
+  const rounds = [...ordersByDate.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([date, day]) =>
+      balanceBinTimeRounds(day, normalizedSettings, savedPatterns)
+        .map((round) => ({ ...round, date: date || undefined }))
+    );
 
   let totalTrucks = 0;
   let totalPallets = 0;

@@ -151,28 +151,28 @@ export function compute6WLayoutFromDims(
   palletL: number,
   palletMaxH: number
 ): { cols: number; rows: number; floorBays: number; palletTiers: number } {
-  const safePW = Math.max(0.2, palletW);
-  const safePL = Math.max(0.2, palletL);
-  const safePH = Math.max(0.2, palletMaxH);
-  // Check both orientations on truck deck and pick max bays
-  const baysNormal =
-    Math.floor((truck6W.length + 1e-6) / safePL) *
-    Math.floor((truck6W.width + 1e-6) / safePW);
-  const baysRot =
-    Math.floor((truck6W.length + 1e-6) / safePW) *
-    Math.floor((truck6W.width + 1e-6) / safePL);
-  const useRot = baysRot > baysNormal;
-  const cols = Math.max(
-    1,
-    Math.floor((truck6W.length + 1e-6) / (useRot ? safePW : safePL))
-  );
-  const rows = Math.max(
-    1,
-    Math.floor((truck6W.width + 1e-6) / (useRot ? safePL : safePW))
-  );
-  const floorBays = cols * rows;
-  const palletTiers = Math.max(1, Math.floor((truck6W.height + 1e-6) / safePH));
-  return { cols, rows, floorBays, palletTiers };
+  const deck = compute6WDeckGrid(truck6W, palletW, palletL);
+  return {
+    cols: Math.max(1, deck.columns),
+    rows: Math.max(1, deck.rows),
+    floorBays: Math.max(1, deck.columns * deck.rows),
+    palletTiers: Math.max(1, Math.floor((truck6W.height + 1e-6) / Math.max(0.2, palletMaxH))),
+  };
+}
+
+export function compute6WDeckGrid(truck: Truck6WSettings, palletWidth: number, palletLength: number) {
+  const grid = (width: number, length: number, rotated: boolean) => ({
+    rows: Math.max(0, Math.floor((truck.width + 1e-6) / width)),
+    columns: Math.max(0, Math.floor((truck.length + 1e-6) / length)),
+    width,
+    length,
+    rotated,
+  });
+  const width = Math.max(0.2, palletWidth);
+  const length = Math.max(0.2, palletLength);
+  const normal = grid(width, length, false);
+  const rotated = grid(length, width, true);
+  return rotated.rows * rotated.columns > normal.rows * normal.columns ? rotated : normal;
 }
 
 function round3(value: number): number {
@@ -197,6 +197,7 @@ export function getMaxPalletsPerTruck(s: PalletSettings): number {
  * plus optional yellow override columns: Box No., Box Type, Width_m, Length_m, Height_m).
  */
 export interface OrderRow {
+  date?: string;
   id: string;
   fgCode: string;
   partName: string;
@@ -216,6 +217,7 @@ export type LookupStatus = 'ok' | 'missing_fg' | 'missing_box';
  * Order row after FG Master -> Box Master lookup and optional override merge.
  */
 export interface ResolvedOrderItem {
+  date?: string;
   id: string;
   fgCode: string;
   partName: string;
@@ -275,6 +277,7 @@ export interface PlacedBox {
 }
 
 export interface PalletLayer {
+  unevenSupport?: boolean;
   layerIndex: number; // 0-based (0 = bottom layer resting on pallet deck)
   zStart: number; // meters above pallet deck
   height: number; // uniform layer height in meters
@@ -315,6 +318,7 @@ export interface MovedOrderSummary {
 }
 
 export interface BinTimeRoundPlan {
+  date?: string;
   binTime: string;
   vehicleType: VehicleType;
   suppliers: string[]; // unique sorted suppliers across this Bin Time round
@@ -347,4 +351,8 @@ export interface MilkRunPlanResult {
   extraTrucksNeeded: number;
   unplacedOrders: UnplacedOrder[];
   settings: PalletSettings;
+}
+
+export function roundKey(round: Pick<BinTimeRoundPlan, 'date' | 'binTime'>): string {
+  return round.date ? `${round.date} ${round.binTime}` : round.binTime;
 }

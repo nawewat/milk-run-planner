@@ -82,16 +82,12 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
     (clientX: number, clientY: number): { mx: number; my: number } => {
       const svg = svgRef.current;
       if (!svg) return { mx: pw / 2, my: pl / 2 };
-      const rect = svg.getBoundingClientRect();
-      const normX = (clientX - rect.left) / Math.max(1, rect.width);
-      const normY = (clientY - rect.top) / Math.max(1, rect.height);
-      const svgX = normX * totalW;
-      const svgY = normY * totalL;
-      const mx = svgX - MARGIN_M;
-      const my = pl - (svgY - MARGIN_M);
-      return { mx, my };
+      const matrix = svg.getScreenCTM();
+      if (!matrix) return { mx: pw / 2, my: pl / 2 };
+      const point = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
+      return { mx: point.x / SCALE - MARGIN_M, my: pl - (point.y / SCALE - MARGIN_M) };
     },
-    [pw, pl, totalW, totalL]
+    [pw, pl]
   );
 
   // Pointer move / up listeners while dragging an existing box
@@ -217,7 +213,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
           <svg
             ref={svgRef}
             viewBox={`0 0 ${vbW} ${vbH}`}
-            className="h-auto w-full select-none touch-none"
+            className="h-auto max-h-[clamp(12rem,calc(100dvh-26rem),32rem)] w-full select-none touch-none"
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}

@@ -1,3 +1,4 @@
+import { MAX_DIM_M, MIN_DIM_M, validBinTime, validBoxQuantity, validOrderDate } from './orderValidation';
 import * as XLSX from 'xlsx';
 import { DEFAULT_BOX_MASTERS, type BoxMasterRecord } from '../types/boxMaster';
 import { DEFAULT_FG_MASTERS, type FgMasterRecord } from '../types/fgMaster';
@@ -11,9 +12,6 @@ function normalizeTagSide(raw: unknown): LabelEdge | undefined {
   if (s === 'right' || s === 'ขวา') return 'right';
   return undefined;
 }
-
-const MIN_DIM_M = 0.05;
-const MAX_DIM_M = 2.5;
 
 function normalizeHeaderKey(raw: string): string {
   return raw
@@ -31,9 +29,11 @@ function parseNumber(raw: unknown): number {
     return raw;
   }
   if (typeof raw === 'string') {
-    const cleaned = raw.trim().replace(/,/g, '');
-    if (!cleaned) return Number.NaN;
-    return Number(cleaned);
+    const text = raw.trim();
+    if (text.includes(',') && !/^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(text)) {
+      return Number.NaN;
+    }
+    return text ? Number(text.replace(/,/g, '')) : Number.NaN;
   }
   return Number.NaN;
 }
@@ -139,6 +139,11 @@ function defaultColorForType(boxType: string): string {
 // ---------------------------------------------------------------------------
 
 const ORDER_HEADER_MAP: Record<string, string> = {
+  orderid: 'Order ID',
+  templaterow: 'Template Row',
+  supplier: 'Supplier',
+  date: 'Date',
+  'วันที่': 'Date',
   fgcode: 'FG Code',
   fg: 'FG Code',
   partno: 'FG Code',
@@ -190,14 +195,14 @@ const ORDER_HEADER_MAP: Record<string, string> = {
 
 export async function parseOrderExcelOrCsv(
   file: File,
-): Promise<{ orders: OrderRow[]; errors: string[]; fileName: string }> {
+): Promise<{ orders: OrderRow[]; errors: string[]; fileName: string; suppliers?: Record<string, string> }> {
   const errors: string[] = [];
   const orders: OrderRow[] = [];
 
   try {
     const buffer = await file.arrayBuffer();
-    const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array' });
-    const firstSheet = workbook.SheetNames[0];
+    const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array', raw: true });
+    const firstSheet = workbook.Sheets.Orders ? 'Orders' : workbook.SheetNames[0];
     if (!firstSheet) {
       return { orders: [], errors: ['No worksheet found in file'], fileName: file.name };
     }
@@ -233,17 +238,30 @@ export async function parseOrderExcelOrCsv(
       return k !== undefined ? row[k] : '';
     };
 
-    const ts = Date.now();
+    const ids = new Set<string>();
+    const suppliers: Record<string, string> = Object.create(null);
     rawRows.forEach((row, idx) => {
-      const rowNum = idx + 2;
+      const rowNum = Number(row.__rowNum__ ?? idx + 1) + 1;
       if (Object.values(row).every((v) => isBlank(v))) return;
 
+      if (String(getCell(row, 'Template Row')).trim().toUpperCase() === 'YES' &&
+        ['Qty_Box', 'Date', 'Bin Time', 'Order ID', 'Box No.', 'Box Type', 'Width_m', 'Length_m', 'Height_m']
+          .every((column) => isBlank(getCell(row, column)))) return;
+
+      const id = String(getCell(row, 'Order ID') ?? '').trim() || crypto.randomUUID();
+      const dateCell = getCell(row, 'Date');
+      const excelDate = typeof dateCell === 'number'
+        ? XLSX.SSF.parse_date_code(dateCell, { date1904: workbook.Workbook?.WBProps?.date1904 })
+        : null;
+      const date = excelDate
+        ? [String(excelDate.y).padStart(4, '0'), String(excelDate.m).padStart(2, '0'), String(excelDate.d).padStart(2, '0')].join('-')
+        : String(dateCell ?? '').trim();
       const fgCode = String(getCell(row, 'FG Code') ?? '').trim();
       const partName = String(getCell(row, 'Part Name') ?? '').trim();
       const qtyRaw = parseNumber(getCell(row, 'Qty_Box'));
       const binTime = parseBinTimeCell(getCell(row, 'Bin Time'));
       const deliveryPoint =
-        String(getCell(row, 'Delivery Point') ?? '').trim() || '7D';
+        String(getCell(row, 'Delivery Point') ?? '').trim();
 
       const boxNoOverride = String(getCell(row, 'Box No.') ?? '').trim() || undefined;
       const boxTypeOverride = String(getCell(row, 'Box Type') ?? '').trim() || undefined;
@@ -255,10 +273,14 @@ export async function parseOrderExcelOrCsv(
       const rowErrors: string[] = [];
 
       if (!fgCode) rowErrors.push(`Row ${rowNum}: FG Code is required`);
-      if (!Number.isFinite(qtyRaw) || qtyRaw < 1 || !Number.isInteger(qtyRaw)) {
+      if (!validBoxQuantity(qtyRaw)) {
         rowErrors.push(`Row ${rowNum}: Qty_Box must be an integer >= 1`);
       }
-      if (!binTime) rowErrors.push(`Row ${rowNum}: Bin Time is required`);
+      if (!validBinTime(binTime)) rowErrors.push(`Row ${rowNum}: Bin Time must be HH:mm (00:00–23:59)`);
+      if (date && !validOrderDate(date)) rowErrors.push(`Row ${rowNum}: Date must be a valid YYYY-MM-DD`);
+      if (!deliveryPoint) rowErrors.push(`Row ${rowNum}: Delivery Point is required`);
+      if (ids.has(id)) rowErrors.push(`Row ${rowNum}: Order ID "${id}" is duplicated`);
+      ids.add(id);
 
       let widthOverride: number | undefined;
       let lengthOverride: number | undefined;
@@ -268,19 +290,19 @@ export async function parseOrderExcelOrCsv(
         const w = parseNumber(rawW);
         const err = validateDimensionMeters(w, 'Width_m', rowNum);
         if (err) rowErrors.push(err);
-        else widthOverride = Math.round(w * 1000) / 1000;
+        else widthOverride = w;
       }
       if (!isBlank(rawL)) {
         const l = parseNumber(rawL);
         const err = validateDimensionMeters(l, 'Length_m', rowNum);
         if (err) rowErrors.push(err);
-        else lengthOverride = Math.round(l * 1000) / 1000;
+        else lengthOverride = l;
       }
       if (!isBlank(rawH)) {
         const h = parseNumber(rawH);
         const err = validateDimensionMeters(h, 'Height_m', rowNum);
         if (err) rowErrors.push(err);
-        else heightOverride = Math.round(h * 1000) / 1000;
+        else heightOverride = h;
       }
 
       if (rowErrors.length > 0) {
@@ -288,8 +310,11 @@ export async function parseOrderExcelOrCsv(
         return;
       }
 
+      const supplier = String(getCell(row, 'Supplier') ?? '').trim();
+      if (supplier) suppliers[id] = supplier;
       orders.push({
-        id: `ord-${ts}-${idx + 1}`,
+        id,
+        date: date || undefined,
         fgCode,
         partName,
         qtyBox: qtyRaw,
@@ -307,7 +332,7 @@ export async function parseOrderExcelOrCsv(
       errors.push('No valid order rows found');
     }
 
-    return { orders, errors, fileName: file.name };
+    return { orders, errors, fileName: file.name, suppliers };
   } catch (err: unknown) {
     return {
       orders: [],
@@ -317,53 +342,31 @@ export async function parseOrderExcelOrCsv(
   }
 }
 
-const ORDER_TEMPLATE_SAMPLE = [
-  { 'FG Code': 'FG-1001', 'Part Name': 'Engine Bracket Assembly', Qty_Box: 120, 'Bin Time': '08:00', 'Delivery Point': '7D', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
-  { 'FG Code': 'FG-1004', 'Part Name': 'Main Wire Harness Set', Qty_Box: 24, 'Bin Time': '08:00', 'Delivery Point': '7E', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
-  { 'FG Code': 'FG-1006', 'Part Name': 'ECU Sensor Unit', Qty_Box: 50, 'Bin Time': '08:00', 'Delivery Point': '7D', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
-  { 'FG Code': 'FG-1002', 'Part Name': 'Chassis Cross Member', Qty_Box: 60, 'Bin Time': '10:00', 'Delivery Point': '7D', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
-  { 'FG Code': 'FG-1007', 'Part Name': 'LED Headlamp Housing', Qty_Box: 60, 'Bin Time': '10:00', 'Delivery Point': '7E', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
-  { 'FG Code': 'FG-1011', 'Part Name': 'Brake Caliper Carrier', Qty_Box: 96, 'Bin Time': '13:00', 'Delivery Point': '7D', 'Box No.': '', 'Box Type': '', Width_m: '', Length_m: '', Height_m: '' },
-];
+export type TemplateDock = '7D' | '7E';
+
+export function createMasterOrderTemplate(
+  fgMasters: FgMasterRecord[],
+  boxMasters: BoxMasterRecord[],
+  dock: TemplateDock,
+) {
+  const workbook = XLSX.utils.book_new();
+  const rows = masterOrderRows(fgMasters, boxMasters, dock);
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows, {
+    header: Object.keys(masterOrderRows([], [], dock)[0]),
+  }), 'Orders');
+  appendMasterSheets(workbook, fgMasters, boxMasters);
+  return workbook;
+}
 
 export function downloadOrderExcelTemplate(
   fgMasters: FgMasterRecord[],
   boxMasters: BoxMasterRecord[],
-  currentOrders?: OrderRow[],
+  dock: TemplateDock,
 ): void {
-  const wb = XLSX.utils.book_new();
+  XLSX.writeFile(createMasterOrderTemplate(fgMasters, boxMasters, dock), `MilkRun_Order_Template_${dock}.xlsx`);
+}
 
-  const orderRows =
-    currentOrders && currentOrders.length > 0
-      ? currentOrders.map((o) => ({
-          'FG Code': o.fgCode,
-          'Part Name': o.partName,
-          Qty_Box: o.qtyBox,
-          'Bin Time': o.binTime,
-          'Delivery Point': o.deliveryPoint ?? '7D',
-          'Box No.': o.boxNoOverride ?? '',
-          'Box Type': o.boxTypeOverride ?? '',
-          Width_m: o.widthOverride ?? '',
-          Length_m: o.lengthOverride ?? '',
-          Height_m: o.heightOverride ?? '',
-        }))
-      : ORDER_TEMPLATE_SAMPLE;
-
-  const orderSheet = XLSX.utils.json_to_sheet(orderRows);
-  orderSheet['!cols'] = [
-    { wch: 12 },
-    { wch: 28 },
-    { wch: 10 },
-    { wch: 11 },
-    { wch: 14 },
-    { wch: 11 },
-    { wch: 12 },
-    { wch: 10 },
-    { wch: 10 },
-    { wch: 10 },
-  ];
-  XLSX.utils.book_append_sheet(wb, orderSheet, 'Order_Input');
-
+function appendMasterSheets(wb: XLSX.WorkBook, fgMasters: FgMasterRecord[], boxMasters: BoxMasterRecord[]) {
   const fgRows = fgMasters.map((f) => ({
     'FG Code': f.fgCode,
     'Part Name': f.partName,
@@ -372,10 +375,11 @@ export function downloadOrderExcelTemplate(
   }));
   const fgSheet = XLSX.utils.json_to_sheet(fgRows);
   fgSheet['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 14 }, { wch: 12 }];
-  XLSX.utils.book_append_sheet(wb, fgSheet, 'FG_Reference');
+  XLSX.utils.book_append_sheet(wb, fgSheet, 'FG_Master');
 
   const boxRows = boxMasters.map((b) => ({
     'Box No.': b.boxNo,
+    'Box Name': b.boxName ?? '',
     'Box Type': b.boxType,
     Width_m: b.width,
     Length_m: b.length,
@@ -400,47 +404,73 @@ export function downloadOrderExcelTemplate(
     { wch: 16 },
     { wch: 14 },
   ];
-  XLSX.utils.book_append_sheet(wb, boxSheet, 'Box_Reference');
+  XLSX.utils.book_append_sheet(wb, boxSheet, 'Box_Master');
 
-  XLSX.writeFile(wb, 'MilkRun_Order_Template.xlsx');
 }
 
-export function downloadOrderCsvTemplate(): void {
-  const headers = [
-    'FG Code',
-    'Part Name',
-    'Qty_Box',
-    'Bin Time',
-    'Box No.',
-    'Box Type',
-    'Width_m',
-    'Length_m',
-    'Height_m',
-  ];
-  const lines = [
-    headers.join(','),
-    ...ORDER_TEMPLATE_SAMPLE.map((r) =>
-      [
-        r['FG Code'],
-        r['Part Name'],
-        r.Qty_Box,
-        r['Bin Time'],
-        r['Box No.'],
-        r['Box Type'],
-        r.Width_m,
-        r.Length_m,
-        r.Height_m,
-      ]
-        .map(escapeCsvCell)
-        .join(','),
-    ),
-  ];
-  triggerCsvDownload(lines.join('\r\n'), 'MilkRun_Order_Template.csv');
+function orderFileRow(order: OrderRow, supplier = '') {
+  return {
+    'Order ID': order.id,
+    Date: order.date ?? '',
+    'FG Code': order.fgCode,
+    'Part Name': order.partName,
+    Supplier: supplier,
+    Qty_Box: order.qtyBox,
+    'Bin Time': order.binTime,
+    'Delivery Point': order.deliveryPoint ?? '7D',
+    'Box No.': order.boxNoOverride ?? '',
+    'Box Type': order.boxTypeOverride ?? '',
+    Width_m: order.widthOverride ?? '',
+    Length_m: order.lengthOverride ?? '',
+    Height_m: order.heightOverride ?? '',
+  };
+}
+
+function masterOrderRows(
+  fgMasters: FgMasterRecord[],
+  boxMasters: BoxMasterRecord[],
+  dock: TemplateDock,
+) {
+  const boxes = new Map(boxMasters.map((box) => [box.boxNo.trim().toUpperCase(), box]));
+  const source = fgMasters.length ? fgMasters : [{ fgCode: '', partName: '', supplier: '', boxNo: '' }];
+  return source.map((fg) => {
+    const box = boxes.get(fg.boxNo.trim().toUpperCase());
+    return {
+      ...orderFileRow({ id: '', fgCode: fg.fgCode, partName: fg.partName, qtyBox: 0, binTime: '', deliveryPoint: dock }, fg.supplier),
+      Qty_Box: '',
+      'Master Box No.': fg.boxNo,
+      'Master Box Type': box?.boxType ?? '',
+      'Master Width_m': box?.width ?? '',
+      'Master Length_m': box?.length ?? '',
+      'Master Height_m': box?.height ?? '',
+      'Template Row': 'YES',
+    };
+  });
+}
+
+function downloadOrderRowsCsv(rows: Array<Record<string, string | number>>, filename: string) {
+  const headers = Object.keys(rows[0] ?? orderFileRow({ id: '', fgCode: '', partName: '', qtyBox: 0, binTime: '' }));
+  const body = rows.map((row) => headers.map((header) => escapeCsvCell(row[header])).join(','));
+  triggerCsvDownload([headers.join(','), ...body].join('\r\n'), filename);
+}
+
+export function downloadOrderCsvTemplate(
+  fgMasters: FgMasterRecord[],
+  boxMasters: BoxMasterRecord[],
+  dock: TemplateDock,
+): void {
+  downloadOrderRowsCsv(masterOrderRows(fgMasters, boxMasters, dock), `MilkRun_Order_Template_${dock}.csv`);
+}
+
+export function exportOrdersToCsv(orders: OrderRow[], suppliers: Map<string, string>): void {
+  downloadOrderRowsCsv(orders.map((order) => orderFileRow(order, suppliers.get(order.id))), 'MilkRun_Orders.csv');
 }
 
 export function exportPlanToExcel(
   orders: OrderRow[],
   plan: MilkRunPlanResult,
+  fgMasters: FgMasterRecord[],
+  boxMasters: BoxMasterRecord[],
 ): void {
   const wb = XLSX.utils.book_new();
 
@@ -466,38 +496,12 @@ export function exportPlanToExcel(
     }
   }
 
-  const orderRows = orders.map((o) => ({
-    'FG Code': o.fgCode,
-    'Part Name': o.partName,
-    Supplier:
-      supplierByOrderId.get(o.id) ??
-      supplierByFgCode.get(o.fgCode.trim().toUpperCase()) ??
-      '',
-    Qty_Box: o.qtyBox,
-    'Bin Time': o.binTime,
-    'Delivery Point': o.deliveryPoint ?? '7D',
-    'Box No.': o.boxNoOverride ?? '',
-    'Box Type': o.boxTypeOverride ?? '',
-    Width_m: o.widthOverride ?? '',
-    Length_m: o.lengthOverride ?? '',
-    Height_m: o.heightOverride ?? '',
-  }));
-  const orderSheet = XLSX.utils.json_to_sheet(orderRows);
-  orderSheet['!cols'] = [
-    { wch: 12 },
-    { wch: 28 },
-    { wch: 14 },
-    { wch: 10 },
-    { wch: 11 },
-    { wch: 11 },
-    { wch: 12 },
-    { wch: 10 },
-    { wch: 10 },
-    { wch: 10 },
-  ];
-  XLSX.utils.book_append_sheet(wb, orderSheet, 'Orders');
+  const orderRows = orders.map((order) => orderFileRow(order,
+    supplierByOrderId.get(order.id) ?? supplierByFgCode.get(order.fgCode.trim().toUpperCase())));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(orderRows), 'Orders');
 
   const roundRows = plan.rounds.map((r) => ({
+    Date: r.date ?? '',
     'Bin Time': r.binTime,
     Vehicle: r.vehicleType.toUpperCase(),
     Suppliers: r.suppliers.join(', '),
@@ -530,6 +534,7 @@ export function exportPlanToExcel(
 
   const palletRows = plan.rounds.flatMap((round) =>
     round.pallets.map((p) => ({
+      Date: round.date ?? '',
       'Bin Time': p.binTime,
       'Delivery Point': p.deliveryPoint,
       'Truck #': p.truckNumber,
@@ -547,6 +552,7 @@ export function exportPlanToExcel(
       'Height %': Number(p.heightUtilizationPct.toFixed(1)),
       'Volume %': Number(p.volumeUtilizationPct.toFixed(1)),
       'Moved Items': p.hasMovedItems ? 'YES' : 'NO',
+      'Uneven Support Layers': p.layers.filter((layer) => layer.unevenSupport).map((layer) => layer.layerIndex + 1).join(', '),
     })),
   );
   const palletSheet = XLSX.utils.json_to_sheet(palletRows);
@@ -570,6 +576,7 @@ export function exportPlanToExcel(
   ];
   XLSX.utils.book_append_sheet(wb, palletSheet, 'Pallet_Detail');
 
+  appendMasterSheets(wb, fgMasters, boxMasters);
   XLSX.writeFile(wb, 'MilkRun_LoadPlan.xlsx');
 }
 
@@ -608,8 +615,9 @@ export async function parseFgMasterExcelOrCsv(
 
   try {
     const buffer = await file.arrayBuffer();
-    const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array' });
-    const firstSheet = workbook.SheetNames[0];
+    const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array', raw: true });
+    const firstSheet = workbook.Sheets.FG_Master ? 'FG_Master'
+      : workbook.Sheets.FG_Reference ? 'FG_Reference' : workbook.SheetNames[0];
     if (!firstSheet) {
       return { records: [], errors: ['No worksheet found'], fileName: file.name };
     }
@@ -787,8 +795,9 @@ export async function parseBoxMasterExcelOrCsv(
 
   try {
     const buffer = await file.arrayBuffer();
-    const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array' });
-    const firstSheet = workbook.SheetNames[0];
+    const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array', raw: true });
+    const firstSheet = workbook.Sheets.Box_Master ? 'Box_Master'
+      : workbook.Sheets.Box_Reference ? 'Box_Reference' : workbook.SheetNames[0];
     if (!firstSheet) {
       return { records: [], errors: ['No worksheet found'], fileName: file.name };
     }

@@ -365,6 +365,9 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
                     >
                       <td className="font-mono font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                         {t('simpleLayer')} {layer.layerIndex + 1}
+                        {layer.unevenSupport && <span className="ml-2 text-amber-700 dark:text-amber-300">
+                          {lang === 'th' ? 'รองรับต่างระดับ' : 'Uneven support'}
+                        </span>}
                       </td>
                       <td className="font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap">
                         {layer.boxType}

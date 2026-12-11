@@ -79,7 +79,7 @@ export function loadOrders(): OrderRow[] {
         typeof r.binTime === 'string'
       );
     });
-    return valid.length > 0 ? cloneOrders(valid) : cloneOrders(DEFAULT_SAMPLE_ORDERS);
+    return valid.length > 0 || parsed.length === 0 ? cloneOrders(valid) : cloneOrders(DEFAULT_SAMPLE_ORDERS);
   } catch {
     return cloneOrders(DEFAULT_SAMPLE_ORDERS);
   }

@@ -133,6 +133,18 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
       return;
     }
 
+    if (fgMasters.some((record) =>
+      record.id !== form.id && record.fgCode.trim().toUpperCase() === fgCode.toUpperCase()
+    )) {
+      setFormError(`FG Code: "${fgCode}" already exists. Enter a unique code.`);
+      return;
+    }
+
+    if (!boxMasters.some((box) => box.boxNo.trim().toUpperCase() === boxNo.toUpperCase())) {
+      setFormError(`Box No.: "${boxNo}" is missing from Box Master. Select an existing box.`);
+      return;
+    }
+
     const payload = {
       fgCode,
       partName: partName || fgCode,
@@ -151,8 +163,16 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
   const handleFileUpload = async (file: File | undefined) => {
     if (!file) return;
     const res = await parseFgMasterExcelOrCsv(file);
-    setUploadErrors(res.errors);
-    if (res.records.length > 0) {
+    const seen = new Set(importMode === 'append'
+      ? fgMasters.map((record) => record.fgCode.trim().toUpperCase()) : []);
+    const errors = [...res.errors];
+    res.records.forEach((record, index) => {
+      const key = record.fgCode.trim().toUpperCase();
+      if (seen.has(key)) errors.push(`Row ${index + 2}: FG Code "${record.fgCode}" is duplicated. Enter a unique code.`);
+      seen.add(key);
+    });
+    setUploadErrors(errors);
+    if (res.records.length > 0 && errors.length === 0) {
       onImportFg(res.records, importMode);
     }
   };

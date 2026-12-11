@@ -18,7 +18,7 @@ import type {
   PalletSettings,
   Truck4WSettings,
 } from '../../types/milkrun';
-import { getMaxPalletsPerTruck } from '../../types/milkrun';
+import { compute6WDeckGrid, getMaxPalletsPerTruck } from '../../types/milkrun';
 import {
   BoxTextureFactory,
   disposeObjectGeometries,
@@ -51,7 +51,8 @@ interface TruckGeometryMetrics {
   bayStepZ: number;
   cargoLength: number;
   cargoWidth: number;
-  tierStepY: number;
+  bayRows: number;
+  rotatedDeck: boolean;
   cargoHeight: number;
   deckY: number;
 }
@@ -67,29 +68,25 @@ function computeTruckMetrics(settings: PalletSettings): TruckGeometryMetrics {
       bayStepZ: w,
       cargoLength: l + 0.14,
       cargoWidth: w + 0.14,
-      tierStepY: h,
+      bayRows: 1,
+      rotatedDeck: false,
       cargoHeight: h + 0.08,
       deckY: DECK_Y_4W,
     };
   }
 
-  const floorBays = Math.max(1, Math.floor(settings.floorBays));
-  const tiers = Math.max(1, Math.floor(settings.palletTiers));
-  const bayCols = Math.max(1, Math.ceil(floorBays / 2));
-  const bayStepX = settings.palletLength + 0.08;
-  const bayStepZ = settings.palletWidth + 0.08;
-  const cargoLength = bayCols * bayStepX + 0.34;
-  const cargoWidth = bayStepZ * 2 + 0.16;
-  const tierStepY = settings.palletMaxTotalHeight + 0.06;
-  const cargoHeight = Math.max(1.55, tiers * tierStepY + 0.18);
+  const deck = compute6WDeckGrid(settings.truck6W, settings.palletWidth, settings.palletLength);
+  const floorBays = Math.min(settings.floorBays, deck.rows * deck.columns);
+  const bayRows = Math.max(1, Math.min(deck.rows, floorBays));
   return {
-    bayCols,
-    bayStepX,
-    bayStepZ,
-    cargoLength,
-    cargoWidth,
-    tierStepY,
-    cargoHeight,
+    bayCols: Math.max(1, Math.ceil(floorBays / bayRows)),
+    bayRows,
+    bayStepX: deck.length,
+    bayStepZ: deck.width,
+    rotatedDeck: deck.rotated,
+    cargoLength: settings.truck6W.length,
+    cargoWidth: settings.truck6W.width,
+    cargoHeight: settings.truck6W.height,
     deckY: DECK_Y_6W,
   };
 }
@@ -100,17 +97,18 @@ function getBayCenter(
   maxBays: number,
 ): { x: number; z: number } {
   const clamped = Math.max(1, Math.min(maxBays, bayNumber)) - 1;
-  const col = Math.floor(clamped / 2);
-  const row = clamped % 2;
+  const col = Math.floor(clamped / metrics.bayRows);
+  const row = clamped % metrics.bayRows;
   const startX = -((metrics.bayCols - 1) * metrics.bayStepX) * 0.5;
   return {
     x: startX + col * metrics.bayStepX,
-    z: row === 0 ? -metrics.bayStepZ * 0.5 : metrics.bayStepZ * 0.5,
+    z: (row - (metrics.bayRows - 1) * 0.5) * metrics.bayStepZ,
   };
 }
 
 function createBayFloorTexture(
   bayCols: number,
+  bayRows: number,
   floorBays: number,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -133,11 +131,11 @@ function createBayFloorTexture(
     const padX = 28;
     const padY = 24;
     const cellW = (canvas.width - padX * 2) / bayCols;
-    const cellH = (canvas.height - padY * 2) / 2;
+    const cellH = (canvas.height - padY * 2) / bayRows;
 
     for (let col = 0; col < bayCols; col++) {
-      for (let row = 0; row < 2; row++) {
-        const bayNum = col * 2 + row + 1;
+      for (let row = 0; row < bayRows; row++) {
+        const bayNum = col * bayRows + row + 1;
         if (bayNum > floorBays) continue;
         const x = padX + col * cellW;
         const y = padY + row * cellH;
@@ -305,6 +303,7 @@ function build6WWingBodyTruck(
   });
   const floorTex = createBayFloorTexture(
     bayCols,
+    metrics.bayRows,
     Math.max(1, Math.floor(settings.floorBays)),
   );
   textures.push(floorTex);
@@ -1461,7 +1460,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
 
       const palletGroup = new THREE.Group();
       palletGroup.position.set(bay.x, yBase, bay.z);
-      palletGroup.rotation.y = Math.PI * 0.5;
+      palletGroup.rotation.y = metrics.rotatedDeck ? 0 : Math.PI * 0.5;
       palletGroup.userData = { palletNumber: pallet.palletNumber };
 
       if (!isFloor && effSettings.usePalletBase) {

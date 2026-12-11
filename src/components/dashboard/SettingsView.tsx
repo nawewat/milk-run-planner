@@ -14,6 +14,69 @@ import {
   type VehicleType,
 } from '../../types/milkrun';
 
+interface DimensionFieldProps {
+  label: string;
+  lang: Lang;
+  value: number;
+  min: number;
+  max: number;
+  whole?: boolean;
+  disabled?: boolean;
+  onPreview: (value?: number) => void;
+  onCommit: (value: number) => void;
+}
+
+function DimensionField({ label, lang, value, min, max, whole, disabled, onPreview, onCommit }: DimensionFieldProps) {
+  const [draft, setDraft] = useState<string>();
+  const [invalid, setInvalid] = useState(false);
+  const parse = (raw: string) => {
+    if (!(whole ? /^\d+$/ : /^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/).test(raw.trim())) return undefined;
+    const parsed = Number(raw.trim().replace(',', '.'));
+    return parsed >= min && parsed <= max ? parsed : undefined;
+  };
+  return (
+    <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+      {label}
+      <input type="text" inputMode={whole ? 'numeric' : 'decimal'}
+        className="input-compact mt-1 font-mono font-bold"
+        disabled={disabled} aria-invalid={invalid}
+        value={draft ?? String(value)}
+        onChange={(event) => {
+          const next = event.target.value;
+          const parsed = parse(next);
+          setDraft(next);
+          setInvalid(parsed === undefined);
+          onPreview(parsed);
+        }}
+        onBlur={() => {
+          if (draft === undefined) return;
+          const parsed = parse(draft);
+          if (parsed !== undefined) {
+            if (parsed !== value) onCommit(parsed);
+            setDraft(undefined);
+          }
+          onPreview(undefined);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+          if (event.key === 'Escape') {
+            setDraft(undefined);
+            setInvalid(false);
+            onPreview(undefined);
+          }
+        }}
+      />
+      {invalid && <span role="alert" className="mt-1 block text-rose-600 dark:text-rose-400">
+        {lang === 'th' ? 'กรอกค่าในช่วง' : 'Enter a value from'} {min}–{max}
+        {whole && (lang === 'th' ? ' เป็นจำนวนเต็ม' : ' as a whole number')}
+      </span>}
+    </label>
+  );
+}
+
 export interface SettingsViewProps {
   settings: PalletSettings;
   lang: Lang;
@@ -28,8 +91,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onResetSettings,
 }) => {
   const t = createT(lang);
-  const maxPallets = getMaxPalletsPerTruck(settings);
-  const netHeight = getNetStackableHeight(settings);
+  const [dimensionPreview, setDimensionPreview] = useState<Partial<PalletSettings>>();
+  const displaySettings = { ...settings, ...dimensionPreview };
+  const maxPallets = getMaxPalletsPerTruck(displaySettings);
+  const netHeight = getNetStackableHeight(displaySettings);
+
+  const truck6Patch = (dimension: 'width' | 'length' | 'height', value: number) => {
+    const truck6W = { ...settings.truck6W, [dimension]: value };
+    const { floorBays, palletTiers } = compute6WLayoutFromDims(
+      truck6W, settings.palletWidth, settings.palletLength, settings.palletMaxTotalHeight
+    );
+    return { truck6W, floorBays, palletTiers };
+  };
+  const palletDimensionPatch = (dimension: 'palletWidth' | 'palletLength' | 'palletMaxTotalHeight', value: number) => {
+    const next = { ...settings, [dimension]: value };
+    const { floorBays, palletTiers } = compute6WLayoutFromDims(
+      next.truck6W, next.palletWidth, next.palletLength, next.palletMaxTotalHeight
+    );
+    return { [dimension]: value, floorBays, palletTiers };
+  };
   const presets =
     settings.palletPresets && settings.palletPresets.length > 0
       ? settings.palletPresets
@@ -231,77 +311,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {t('colWidth')}
-                </label>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="1.00"
-                  max="2.50"
-                  value={settings.truck4W.width}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (Number.isFinite(val) && val >= 1.0 && val <= 2.5) {
-                      onUpdateSettings({
-                        truck4W: {
-                          ...settings.truck4W,
-                          width: Math.round(val * 100) / 100,
-                        },
-                      });
-                    }
-                  }}
-                  className="input-compact font-mono font-bold"
+                <DimensionField label={t('colWidth')} lang={lang} value={settings.truck4W.width}
+                  min={1} max={2.5}
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { truck4W: { ...settings.truck4W, width: value } })}
+                  onCommit={(value) => onUpdateSettings({ truck4W: { ...settings.truck4W, width: value } })}
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {t('colLength')}
-                </label>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="1.50"
-                  max="6.00"
-                  value={settings.truck4W.length}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (Number.isFinite(val) && val >= 1.5 && val <= 6.0) {
-                      onUpdateSettings({
-                        truck4W: {
-                          ...settings.truck4W,
-                          length: Math.round(val * 100) / 100,
-                        },
-                      });
-                    }
-                  }}
-                  className="input-compact font-mono font-bold"
+                <DimensionField label={t('colLength')} lang={lang} value={settings.truck4W.length}
+                  min={1.5} max={6}
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { truck4W: { ...settings.truck4W, length: value } })}
+                  onCommit={(value) => onUpdateSettings({ truck4W: { ...settings.truck4W, length: value } })}
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {t('colHeight')}
-                </label>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="1.00"
-                  max="2.50"
-                  value={settings.truck4W.height}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (Number.isFinite(val) && val >= 1.0 && val <= 2.5) {
-                      onUpdateSettings({
-                        truck4W: {
-                          ...settings.truck4W,
-                          height: Math.round(val * 100) / 100,
-                        },
-                      });
-                    }
-                  }}
-                  className="input-compact font-mono font-bold"
+                <DimensionField label={t('colHeight')} lang={lang} value={settings.truck4W.height}
+                  min={1} max={2.5}
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { truck4W: { ...settings.truck4W, height: value } })}
+                  onCommit={(value) => onUpdateSettings({ truck4W: { ...settings.truck4W, height: value } })}
                 />
               </div>
             </div>
@@ -338,87 +367,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {t('colWidth')}
-                </label>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="1.20"
-                  max="3.00"
-                  value={settings.truck6W.width}
-                  onChange={(e) => {
-                    const width = Math.max(1.2, Math.min(3.0, Number(e.target.value) || 2.3));
-                    const next6W = { ...settings.truck6W, width };
-                    const calc = compute6WLayoutFromDims(
-                      next6W,
-                      settings.palletWidth,
-                      settings.palletLength,
-                      settings.palletMaxTotalHeight
-                    );
-                    onUpdateSettings({
-                      truck6W: next6W,
-                      floorBays: calc.floorBays,
-                      palletTiers: calc.palletTiers,
-                    });
-                  }}
-                  className="input-compact font-mono font-semibold"
+                <DimensionField label={t('colWidth')} lang={lang} value={settings.truck6W.width}
+                  min={1.2} max={3}
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : truck6Patch('width', value))}
+                  onCommit={(value) => onUpdateSettings(truck6Patch('width', value))}
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {t('colLength')}
-                </label>
-                <input
-                  type="number"
-                  step="0.10"
-                  min="2.50"
-                  max="14.00"
-                  value={settings.truck6W.length}
-                  onChange={(e) => {
-                    const length = Math.max(2.5, Math.min(14.0, Number(e.target.value) || 7.5));
-                    const next6W = { ...settings.truck6W, length };
-                    const calc = compute6WLayoutFromDims(
-                      next6W,
-                      settings.palletWidth,
-                      settings.palletLength,
-                      settings.palletMaxTotalHeight
-                    );
-                    onUpdateSettings({
-                      truck6W: next6W,
-                      floorBays: calc.floorBays,
-                      palletTiers: calc.palletTiers,
-                    });
-                  }}
-                  className="input-compact font-mono font-semibold"
+                <DimensionField label={t('colLength')} lang={lang} value={settings.truck6W.length}
+                  min={2.5} max={14}
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : truck6Patch('length', value))}
+                  onCommit={(value) => onUpdateSettings(truck6Patch('length', value))}
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {t('colHeight')}
-                </label>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="1.20"
-                  max="3.50"
-                  value={settings.truck6W.height}
-                  onChange={(e) => {
-                    const height = Math.max(1.2, Math.min(3.5, Number(e.target.value) || 2.3));
-                    const next6W = { ...settings.truck6W, height };
-                    const calc = compute6WLayoutFromDims(
-                      next6W,
-                      settings.palletWidth,
-                      settings.palletLength,
-                      settings.palletMaxTotalHeight
-                    );
-                    onUpdateSettings({
-                      truck6W: next6W,
-                      floorBays: calc.floorBays,
-                      palletTiers: calc.palletTiers,
-                    });
-                  }}
-                  className="input-compact font-mono font-semibold"
+                <DimensionField label={t('colHeight')} lang={lang} value={settings.truck6W.height}
+                  min={1.2} max={3.5}
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : truck6Patch('height', value))}
+                  onCommit={(value) => onUpdateSettings(truck6Patch('height', value))}
                 />
               </div>
             </div>
@@ -437,40 +403,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {t('floorBays')}
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={30}
-                  value={settings.floorBays}
-                  onChange={(e) => {
-                    const val = Math.floor(Number(e.target.value));
-                    if (Number.isFinite(val) && val >= 1 && val <= 30) {
-                      onUpdateSettings({ floorBays: val });
-                    }
-                  }}
-                  className="input-compact font-mono font-bold"
+                <DimensionField label={t('floorBays')} lang={lang} value={settings.floorBays}
+                  min={1} max={30} whole
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { floorBays: value })}
+                  onCommit={(value) => onUpdateSettings({ floorBays: value })}
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {t('palletTiers')}
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={4}
-                  value={settings.palletTiers}
-                  onChange={(e) => {
-                    const val = Math.floor(Number(e.target.value));
-                    if (Number.isFinite(val) && val >= 1 && val <= 4) {
-                      onUpdateSettings({ palletTiers: val });
-                    }
-                  }}
-                  className="input-compact font-mono font-bold"
+                <DimensionField label={t('palletTiers')} lang={lang} value={settings.palletTiers}
+                  min={1} max={4} whole
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { palletTiers: value })}
+                  onCommit={(value) => onUpdateSettings({ palletTiers: value })}
                 />
               </div>
 
@@ -496,68 +440,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {t('palletWidth')}
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.40"
-                  max="2.40"
-                  value={settings.palletWidth}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (Number.isFinite(val) && val >= 0.4 && val <= 2.4) {
-                      onUpdateSettings({
-                        palletWidth: Math.round(val * 100) / 100,
-                      });
-                    }
-                  }}
-                  className="input-compact font-mono font-bold"
+                <DimensionField label={t('palletWidth')} lang={lang} value={settings.palletWidth}
+                  min={0.4} max={2.4}
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : palletDimensionPatch('palletWidth', value))}
+                  onCommit={(value) => onUpdateSettings(palletDimensionPatch('palletWidth', value))}
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {t('palletLength')}
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.40"
-                  max="2.40"
-                  value={settings.palletLength}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (Number.isFinite(val) && val >= 0.4 && val <= 2.4) {
-                      onUpdateSettings({
-                        palletLength: Math.round(val * 100) / 100,
-                      });
-                    }
-                  }}
-                  className="input-compact font-mono font-bold"
+                <DimensionField label={t('palletLength')} lang={lang} value={settings.palletLength}
+                  min={0.4} max={2.4}
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : palletDimensionPatch('palletLength', value))}
+                  onCommit={(value) => onUpdateSettings(palletDimensionPatch('palletLength', value))}
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {t('palletMaxHeight')}
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.50"
-                  max="2.50"
-                  value={settings.palletMaxTotalHeight}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (Number.isFinite(val) && val >= 0.5 && val <= 2.5) {
-                      onUpdateSettings({
-                        palletMaxTotalHeight: Math.round(val * 100) / 100,
-                      });
-                    }
-                  }}
-                  className="input-compact font-mono font-bold"
+                <DimensionField label={t('palletMaxHeight')} lang={lang} value={settings.palletMaxTotalHeight}
+                  min={0.5} max={2.5}
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : palletDimensionPatch('palletMaxTotalHeight', value))}
+                  onCommit={(value) => onUpdateSettings(palletDimensionPatch('palletMaxTotalHeight', value))}
                 />
               </div>
             </div>
@@ -581,26 +483,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </label>
 
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    {t('palletBaseHeight')}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.00"
-                    max="0.30"
-                    disabled={!settings.usePalletBase}
-                    value={settings.palletBaseHeight}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      if (Number.isFinite(val) && val >= 0 && val <= 0.3) {
-                        onUpdateSettings({
-                          palletBaseHeight: Math.round(val * 100) / 100,
-                        });
-                      }
-                    }}
-                    className="input-compact font-mono font-bold disabled:bg-slate-100 disabled:text-slate-400 dark:disabled:bg-slate-900 dark:disabled:text-slate-600"
-                  />
+                  <DimensionField label={t('palletBaseHeight')} lang={lang} value={settings.palletBaseHeight}
+                  min={0} max={Math.min(0.3, settings.palletMaxTotalHeight - 0.001)} disabled={!settings.usePalletBase}
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { palletBaseHeight: value })}
+                  onCommit={(value) => onUpdateSettings({ palletBaseHeight: value })}
+                />
                 </div>
 
                 <div>
@@ -706,7 +593,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       {t('palletWidth')}
                     </label>
                     <input
-                      type="number"
+                      type="text" inputMode="decimal"
                       step="0.01"
                       min="0.40"
                       max="2.40"
@@ -720,7 +607,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       {t('palletLength')}
                     </label>
                     <input
-                      type="number"
+                      type="text" inputMode="decimal"
                       step="0.01"
                       min="0.40"
                       max="2.40"
@@ -734,7 +621,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       {t('palletBaseHeight')}
                     </label>
                     <input
-                      type="number"
+                      type="text" inputMode="decimal"
                       step="0.01"
                       min="0.00"
                       max="0.30"
@@ -748,7 +635,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       {t('palletMaxHeight')}
                     </label>
                     <input
-                      type="number"
+                      type="text" inputMode="decimal"
                       step="0.01"
                       min="0.50"
                       max="2.50"
@@ -890,7 +777,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() =>
                   onUpdateSettings({
                     palletStyle: 'wood',
-                    palletColor: '#c48f52',
                   })
                 }
                 className={`rounded-xl border px-3 py-2 text-left text-xs font-semibold transition ${
@@ -906,7 +792,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={() =>
                   onUpdateSettings({
                     palletStyle: 'plastic',
-                    palletColor: '#1e293b',
                   })
                 }
                 className={`rounded-xl border px-3 py-2 text-left text-xs font-semibold transition ${
@@ -928,6 +813,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <input
                     type="color"
+                    aria-label="สีตัวพาเลท / Pallet body"
                     value={activeBg}
                     onChange={(e) => onUpdateSettings({ palletColor: e.target.value })}
                     className="h-7 w-8 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5"
@@ -943,6 +829,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             ? 'ring-2 ring-indigo-500 ring-offset-1'
                             : 'border-slate-300'
                         }`}
+                        aria-label={c}
                         style={{ backgroundColor: c }}
                       />
                     )
@@ -957,6 +844,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <input
                     type="color"
+                    aria-label="สีตัวอักษร / Screen text"
                     value={activeTextColor}
                     onChange={(e) =>
                       onUpdateSettings({ palletScreenTextColor: e.target.value })
@@ -974,6 +862,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             ? 'ring-2 ring-indigo-500 ring-offset-1'
                             : 'border-slate-300'
                         }`}
+                        aria-label={c}
                         style={{ backgroundColor: c }}
                       />
                     )
@@ -999,6 +888,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
                   <input
                     type="color"
+                    aria-label="สีพื้นหลัง / Screen background"
                     value={activeScreenBg === 'transparent' ? '#0f172a' : activeScreenBg}
                     onChange={(e) =>
                       onUpdateSettings({ palletScreenBgColor: e.target.value })
@@ -1015,12 +905,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           ? 'ring-2 ring-indigo-500 ring-offset-1'
                           : 'border-slate-300'
                       }`}
-                      style={{ backgroundColor: c }}
+                      aria-label={c}
+                        style={{ backgroundColor: c }}
                     />
                   ))}
                 </div>
               </div>
             </div>
+
+            <figure className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+              <figcaption className="mb-2 text-xs font-semibold">
+                {lang === 'th' ? 'ตัวอย่างสีพาเลทและป้าย' : 'Pallet and label preview'}
+              </figcaption>
+              <div data-testid="pallet-color-preview" className="flex min-h-12 items-center justify-center rounded px-3 py-2"
+                style={{ backgroundColor: activeBg }}>
+                <span className="px-2 py-1 font-mono text-sm font-bold"
+                  style={{ backgroundColor: activeScreenBg, color: activeTextColor }}>
+                  {activeScreen.front || activeScreen.back || activeScreen.left || activeScreen.right || 'TGT1-G'}
+                </span>
+              </div>
+            </figure>
 
             {/* Centered Side Screen Text Inputs */}
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/50">

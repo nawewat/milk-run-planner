@@ -145,6 +145,9 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
           <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-slate-100">
             <span>
               {t('simpleLayer')} {layer.layerIndex + 1} • {layer.boxType}
+              {layer.unevenSupport && <strong className="ml-2 text-amber-700 dark:text-amber-300">
+                {lang === 'th' ? 'รองรับต่างระดับ' : 'Uneven support'}
+              </strong>}
             </span>
             {hasNoStack && (
               <span className="inline-flex items-center gap-0.5 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300 rounded-md">

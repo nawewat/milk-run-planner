@@ -1,3 +1,4 @@
+import { roundKey } from '../../types/milkrun';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -62,14 +63,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   );
 
   const activeRound =
-    plan.rounds.find((r) => r.binTime === selectedBinTime) ??
+    plan.rounds.find((r) => roundKey(r) === selectedBinTime) ??
     plan.rounds[0] ??
     null;
 
   const modalRound = useMemo(
     () =>
       modalBinTime
-        ? plan.rounds.find((r) => r.binTime === modalBinTime) ?? null
+        ? plan.rounds.find((r) => roundKey(r) === modalBinTime) ?? null
         : null,
     [plan.rounds, modalBinTime]
   );
@@ -151,7 +152,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onOpenTruck3D(activeRound?.binTime)}
+            onClick={() => onOpenTruck3D(activeRound && roundKey(activeRound))}
             className="btn-primary"
           >
             <Truck className="h-3.5 w-3.5" />
@@ -303,7 +304,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </tr>
               ) : (
                 plan.rounds.map((r) => {
-                  const isSelected = activeRound?.binTime === r.binTime;
+                  const isSelected = activeRound && roundKey(activeRound) === roundKey(r);
                   const pulledTotal = r.pulledFromNext.reduce(
                     (s, m) => s + m.qtyBox,
                     0
@@ -315,8 +316,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                   return (
                     <tr
-                      key={r.binTime}
-                      onClick={() => open3DModal(r.binTime)}
+                      key={roundKey(r)}
+                      onClick={() => open3DModal(roundKey(r))}
                       className={`cursor-pointer ${
                         isSelected ? 'bg-indigo-50/50 dark:bg-indigo-950/30' : ''
                       }`}
@@ -328,7 +329,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               isSelected ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-600'
                             }`}
                           />
-                          {r.binTime}
+                          {roundKey(r)}
                         </span>
                       </td>
                       <td>
@@ -355,29 +356,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <strong className="text-slate-900 dark:text-slate-100">
                             {r.totalPallets}
                           </strong>
-                          {settings.vehicleType !== '4w' && (() => {
-                            const perTruck = Math.max(
-                              1,
-                              Math.floor(settings.floorBays) *
-                                Math.floor(settings.palletTiers)
-                            );
-                            const diff = perTruck - r.totalPallets;
-                            if (diff > 0) {
-                              return (
-                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                                  ({t('emptySlotsNote')} {diff})
-                                </span>
-                              );
-                            }
-                            if (diff < 0) {
-                              return (
-                                <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
-                                  ({t('overCapacityNote')} {Math.abs(diff)})
-                                </span>
-                              );
-                            }
-                            return null;
-                          })()}
+                          {r.vehicleType !== '4w' && r.trucksUsed > 0 && r.truckCapacityPallets > r.totalPallets && (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                              title={lang === 'th'
+                                ? 'ช่องตามผังที่ยังไม่ได้ใช้ ขึ้นกับความสูงและข้อห้ามซ้อนของพาเลทแต่ละใบ'
+                                : 'Unused nominal slots. Fit depends on pallet height and stacking rules.'}>
+                              {lang === 'th' ? 'เหลือตามผัง' : 'Nominally free'} {r.truckCapacityPallets - r.totalPallets}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="text-center font-mono font-bold">
@@ -431,7 +417,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       >
                         <button
                           type="button"
-                          onClick={() => open3DModal(r.binTime)}
+                          onClick={() => open3DModal(roundKey(r))}
                           className="btn-flat py-1 text-[11px] text-indigo-600 dark:text-indigo-400"
                         >
                           <Truck className="h-3 w-3" />
@@ -516,7 +502,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-lg bg-indigo-600 px-2.5 py-1 font-mono text-xs font-bold text-white">
-                  {modalRound.binTime}
+                  {roundKey(modalRound)}
                 </span>
                 <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                   {settings.vehicleType === '4w'

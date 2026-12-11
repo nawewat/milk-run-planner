@@ -1,3 +1,4 @@
+import { compute6WDeckGrid } from '../types/milkrun';
 import {
   DEFAULT_4W_SETTINGS,
   DEFAULT_TRUCK_SETTINGS,
@@ -29,6 +30,7 @@ export interface LayerBoxPlacement {
 }
 
 export interface BuiltLayer {
+  unevenSupport?: boolean;
   boxType: string;
   boxStackable: boolean;
   noPalletStack: boolean;
@@ -71,7 +73,12 @@ export function getEffectivePackingSettings(
   settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
 ): PalletSettings {
   if (settings.vehicleType !== '4w') {
-    return settings;
+    const deck = compute6WDeckGrid(settings.truck6W, settings.palletWidth, settings.palletLength);
+    return {
+      ...settings,
+      floorBays: Math.min(settings.floorBays, deck.rows * deck.columns),
+      palletMaxTotalHeight: Math.min(settings.palletMaxTotalHeight, settings.truck6W.height),
+    };
   }
   const t4 = settings.truck4W ?? DEFAULT_4W_SETTINGS;
   return {
@@ -104,6 +111,10 @@ export function validateOrderItemFit(
   }
 
   const eff = getEffectivePackingSettings(settings);
+  if (eff.floorBays < 1) return { fits: false, reason: 'Pallet footprint exceeds the truck deck' };
+  if (eff.usePalletBase && eff.palletBaseHeight >= eff.palletMaxTotalHeight) {
+    return { fits: false, reason: 'Pallet base leaves no height for boxes' };
+  }
   const netH = getNetStackableHeight(eff);
   const palletW = eff.palletWidth;
   const palletL = eff.palletLength;
@@ -1122,7 +1133,7 @@ function layerHasMoved(layer: BuiltLayer): boolean {
 
 /**
  * Exact integer-millimeter bounded knapsack DP to select a subset of layers
- * whose total height <= maxHeight while maximizing combined height.
+ * whose total height is within maxHeight while maximizing loaded box volume.
  */
 export function selectBestLayerSubset(
   available: BuiltLayer[],
@@ -1146,10 +1157,16 @@ export function selectBestLayerSubset(
     return { chosen: [], remaining: [...available] };
   }
 
+  const volumeByLayer = new Map(available.map((layer) => [
+    layer,
+    layer.boxes.reduce((volume, box) => volume + box.width * box.length * box.height, 0),
+  ]));
   const groups: HeightGroup[] = Array.from(groupMap.entries())
     .sort((a, b) => b[0] - a[0])
     .map(([hMm, layers]) => {
       layers.sort((a, b) => {
+        const volumeDiff = (volumeByLayer.get(b) ?? 0) - (volumeByLayer.get(a) ?? 0);
+        if (Math.abs(volumeDiff) > EPS) return volumeDiff;
         if (Math.abs(b.areaUtilizationPct - a.areaUtilizationPct) > EPS) {
           return b.areaUtilizationPct - a.areaUtilizationPct;
         }
@@ -1169,6 +1186,10 @@ export function selectBestLayerSubset(
   for (let g = 0; g < G; g++) {
     const { hMm, layers } = groups[g];
     const maxTake = Math.min(layers.length, Math.floor(maxMm / hMm));
+    const volumes = new Float64Array(maxTake + 1);
+    for (let k = 1; k <= maxTake; k++) {
+      volumes[k] = volumes[k - 1] + (volumeByLayer.get(layers[k - 1]) ?? 0);
+    }
     const currScore = new Float64Array(maxMm + 1);
     const takeRow = new Int16Array(maxMm + 1);
 
@@ -1182,7 +1203,7 @@ export function selectBestLayerSubset(
       for (let k = 1; k <= maxTake; k++) {
         const nh = h + k * hMm;
         if (nh > maxMm) break;
-        const candScore = prevScore[h] - 10 - k;
+        const candScore = prevScore[h] + volumes[k];
         if (candScore > currScore[nh]) {
           currScore[nh] = candScore;
           takeRow[nh] = k;
@@ -1196,9 +1217,8 @@ export function selectBestLayerSubset(
 
   let bestH = 0;
   for (let h = maxMm; h >= 1; h--) {
-    if (prevScore[h] > NEG_INF) {
+    if (prevScore[h] > NEG_INF && (bestH === 0 || prevScore[h] > prevScore[bestH] + EPS)) {
       bestH = h;
-      break;
     }
   }
 
@@ -1227,8 +1247,8 @@ export function selectBestLayerSubset(
   return { chosen, remaining };
 }
 
-function isLayerSupportedBy(upper: BuiltLayer, lower: BuiltLayer): boolean {
-  if (lower.isPartial) return false;
+export function isLayerSupportedBy(upper: BuiltLayer, lower: BuiltLayer, allowUneven = false): boolean {
+  if (!allowUneven && (lower.isPartial || lower.boxes.some((box) => lower.height - box.height > 0.02))) return false;
   if (lower.boxes.length === 0) return false;
   for (const ub of upper.boxes) {
     const ubArea = ub.width * ub.length;
@@ -1236,7 +1256,7 @@ function isLayerSupportedBy(upper: BuiltLayer, lower: BuiltLayer): boolean {
     let supported = 0;
     for (const lb of lower.boxes) {
       // Only boxes whose top is flush with lower.height can physically support upper boxes
-      if (Math.abs(lb.height - lower.height) > 0.02) continue;
+      if (Math.abs(lb.height - lower.height) > (allowUneven ? EPS : 0.02)) continue;
       const ix = Math.max(0, Math.min(ub.x + ub.width, lb.x + lb.width) - Math.max(ub.x, lb.x));
       const iy = Math.max(0, Math.min(ub.y + ub.length, lb.y + lb.length) - Math.max(ub.y, lb.y));
       supported += ix * iy;
@@ -1244,6 +1264,37 @@ function isLayerSupportedBy(upper: BuiltLayer, lower: BuiltLayer): boolean {
     if (supported < ubArea * 0.85 - EPS) return false;
   }
   return true;
+}
+
+function placeRemainderOnUnevenLayer(
+  remainder: BuiltLayer,
+  top: BuiltLayer,
+  settings: PalletSettings,
+): BuiltLayer | undefined {
+  const levelBoxes = top.boxes.filter((box) => Math.abs(top.height - box.height) <= EPS);
+  if (levelBoxes.length === top.boxes.length || !levelBoxes.length) return undefined;
+  if (isLayerSupportedBy(remainder, top, true)) return remainder;
+
+  // Translate the whole layer to a supporting edge. Box orientations and label sightlines stay intact.
+  const minX = Math.min(...remainder.boxes.map((box) => box.x));
+  const minY = Math.min(...remainder.boxes.map((box) => box.y));
+  const maxX = Math.max(...remainder.boxes.map((box) => box.x + box.width));
+  const maxY = Math.max(...remainder.boxes.map((box) => box.y + box.length));
+  const tested = new Set<string>();
+  for (const support of levelBoxes) {
+    for (const dx of [support.x - minX, support.x + support.width - maxX]) {
+      for (const dy of [support.y - minY, support.y + support.length - maxY]) {
+        const key = `${roundCoord(dx)}|${roundCoord(dy)}`;
+        if (tested.has(key)) continue;
+        tested.add(key);
+        const boxes = remainder.boxes.map((box) => ({ ...box, x: roundCoord(box.x + dx), y: roundCoord(box.y + dy) }));
+        if (boxes.some((box) => !isBoxWithinPalletBounds(box.x, box.y, box.width, box.length, settings))) continue;
+        const shifted = { ...remainder, boxes };
+        if (isLayerSupportedBy(shifted, top, true)) return shifted;
+      }
+    }
+  }
+  return undefined;
 }
 
 function alignUpperLayerToLower(
@@ -1330,6 +1381,8 @@ function makeDraftFromLayers(
 
   // Level-top stability rule: if the top layer is partial/uneven compared to the layer below it
   // (or a single sparse layer < 55% area), mark noPalletStack = true so upper pallets won't tip.
+  const topLayer = ordered.at(-1);
+  if (topLayer?.boxes.some((box) => topLayer.height - box.height > 0.02)) noPalletStack = true;
   if (ordered.length > 1) {
     const topL = ordered[ordered.length - 1];
     const belowL = ordered[ordered.length - 2];
@@ -1910,6 +1963,29 @@ function build6WDraftsForDeliveryPoint(
       }
       if (mergedLastResort) continue;
     }
+    // A different-height supporting surface is considered only after regular merges.
+    const remainder = cand.layers.length === 1 ? cand.layers[0] : undefined;
+    let placedUneven = false;
+    if (remainder) {
+      for (let index = 0; index < fullDrafts.length; index++) {
+        const draft = fullDrafts[index];
+        const top = draft.layers.at(-1);
+        if (!top?.boxStackable || draft.usedHeight + remainder.height > netH + EPS) continue;
+        const placement = placeRemainderOnUnevenLayer(remainder, top, settings);
+        if (!placement) continue;
+        fullDrafts[index] = {
+          ...draft,
+          layers: [...draft.layers, { ...placement, unevenSupport: true }],
+          usedHeight: round3(draft.usedHeight + placement.height),
+          isMixedRemainder: draft.isMixedRemainder || placement.boxType !== draft.primaryBoxType,
+          noPalletStack: true,
+          hasMovedItems: draft.hasMovedItems || layerHasMoved(placement),
+        };
+        placedUneven = true;
+        break;
+      }
+    }
+    if (placedUneven) continue;
     finalRemainders.push(cand);
   }
 

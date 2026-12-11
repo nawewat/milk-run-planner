@@ -815,7 +815,7 @@ export class BoxTextureFactory {
     screenBgColor: string,
     textColor: string,
     keySuffix: string,
-  ): THREE.MeshStandardMaterial {
+  ): THREE.MeshBasicMaterial {
     const isTransparent = !screenBgColor || screenBgColor === 'transparent';
     const tex = this.getProceduralTexture(
       `pallet-screen-v2-${text}-${screenBgColor}-${textColor}-${keySuffix}`,
@@ -845,10 +845,9 @@ export class BoxTextureFactory {
         }
       },
     );
-    const mat = new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshBasicMaterial({
       map: tex,
-      roughness: 0.55,
-      metalness: 0.06,
+      toneMapped: false,
       transparent: isTransparent,
       depthWrite: !isTransparent,
     });
@@ -1044,30 +1043,30 @@ export class BoxTextureFactory {
     const calcPlateSpan = (txt: string, maxSpan: number) =>
       Math.min(maxSpan * 0.82, Math.max(0.28, txt.trim().length * 0.052 + 0.10));
 
-    if (screen.front?.trim()) {
-      const mat = this.createPalletSideScreenMaterial(screen.front, screenBgColor, textColor, 'front');
-      const geo = new THREE.BoxGeometry(calcPlateSpan(screen.front, pW), plateH, plateThickness);
+    if (screen.front?.trim() || screenBgColor !== 'transparent') {
+      const mat = this.createPalletSideScreenMaterial(screen.front ?? '', screenBgColor, textColor, 'front');
+      const geo = new THREE.BoxGeometry(calcPlateSpan(screen.front ?? '', pW), plateH, plateThickness);
       const plate = new THREE.Mesh(geo, mat);
       plate.position.set(0, plateY, pL * 0.5 + plateThickness * 0.55);
       group.add(plate);
     }
-    if (screen.back?.trim()) {
-      const mat = this.createPalletSideScreenMaterial(screen.back, screenBgColor, textColor, 'back');
-      const geo = new THREE.BoxGeometry(calcPlateSpan(screen.back, pW), plateH, plateThickness);
+    if (screen.back?.trim() || screenBgColor !== 'transparent') {
+      const mat = this.createPalletSideScreenMaterial(screen.back ?? '', screenBgColor, textColor, 'back');
+      const geo = new THREE.BoxGeometry(calcPlateSpan(screen.back ?? '', pW), plateH, plateThickness);
       const plate = new THREE.Mesh(geo, mat);
       plate.position.set(0, plateY, -pL * 0.5 - plateThickness * 0.55);
       group.add(plate);
     }
-    if (screen.left?.trim()) {
-      const mat = this.createPalletSideScreenMaterial(screen.left, screenBgColor, textColor, 'left');
-      const geo = new THREE.BoxGeometry(plateThickness, plateH, calcPlateSpan(screen.left, pL));
+    if (screen.left?.trim() || screenBgColor !== 'transparent') {
+      const mat = this.createPalletSideScreenMaterial(screen.left ?? '', screenBgColor, textColor, 'left');
+      const geo = new THREE.BoxGeometry(plateThickness, plateH, calcPlateSpan(screen.left ?? '', pL));
       const plate = new THREE.Mesh(geo, mat);
       plate.position.set(-pW * 0.5 - plateThickness * 0.55, plateY, 0);
       group.add(plate);
     }
-    if (screen.right?.trim()) {
-      const mat = this.createPalletSideScreenMaterial(screen.right, screenBgColor, textColor, 'right');
-      const geo = new THREE.BoxGeometry(plateThickness, plateH, calcPlateSpan(screen.right, pL));
+    if (screen.right?.trim() || screenBgColor !== 'transparent') {
+      const mat = this.createPalletSideScreenMaterial(screen.right ?? '', screenBgColor, textColor, 'right');
+      const geo = new THREE.BoxGeometry(plateThickness, plateH, calcPlateSpan(screen.right ?? '', pL));
       const plate = new THREE.Mesh(geo, mat);
       plate.position.set(pW * 0.5 + plateThickness * 0.55, plateY, 0);
       group.add(plate);

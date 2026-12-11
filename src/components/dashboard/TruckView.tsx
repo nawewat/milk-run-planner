@@ -1,3 +1,4 @@
+import { roundKey } from '../../types/milkrun';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, LayoutGrid } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
@@ -38,7 +39,7 @@ export const TruckView: React.FC<TruckViewProps> = ({
 
   const activeRound = useMemo(
     () =>
-      plan.rounds.find((r) => r.binTime === selectedBinTime) ??
+      plan.rounds.find((r) => roundKey(r) === selectedBinTime) ??
       plan.rounds[0] ??
       null,
     [plan.rounds, selectedBinTime]
@@ -46,7 +47,7 @@ export const TruckView: React.FC<TruckViewProps> = ({
 
   useEffect(() => {
     setHighlightedSupplier(null);
-  }, [activeRound?.binTime]);
+  }, [activeRound && roundKey(activeRound)]);
 
   useEffect(() => {
     if (!activeRound || activeRound.pallets.length === 0) {
@@ -92,19 +93,19 @@ export const TruckView: React.FC<TruckViewProps> = ({
               {t('colBinTime')}:
             </span>
             {plan.rounds.map((r) => {
-              const active = r.binTime === activeRound.binTime;
+              const active = roundKey(r) === roundKey(activeRound);
               return (
                 <button
-                  key={r.binTime}
+                  key={roundKey(r)}
                   type="button"
-                  onClick={() => onSelectBinTime(r.binTime)}
+                  onClick={() => onSelectBinTime(roundKey(r))}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-xs font-semibold transition-colors ${
                     active
                       ? 'bg-indigo-600 text-white shadow-xs'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                   }`}
                 >
-                  <span>{r.binTime}</span>
+                  <span>{roundKey(r)}</span>
                   <span
                     className={`text-[10.5px] ${
                       active ? 'text-indigo-200' : 'text-slate-500 dark:text-slate-400'

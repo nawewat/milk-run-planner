@@ -170,7 +170,7 @@ export function loadBoxMasters(): BoxMasterRecord[] {
       return cloneRecords(DEFAULT_BOX_MASTERS);
     }
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
+    if (!Array.isArray(parsed)) {
       return cloneRecords(DEFAULT_BOX_MASTERS);
     }
     const defaultByBoxNo = new Map(
@@ -201,7 +201,7 @@ export function loadBoxMasters(): BoxMasterRecord[] {
           baseColor: r.baseColor ?? def?.baseColor,
         };
       });
-    return valid.length > 0 ? cloneRecords(valid) : cloneRecords(DEFAULT_BOX_MASTERS);
+    return valid.length > 0 || parsed.length === 0 ? cloneRecords(valid) : cloneRecords(DEFAULT_BOX_MASTERS);
   } catch {
     return cloneRecords(DEFAULT_BOX_MASTERS);
   }

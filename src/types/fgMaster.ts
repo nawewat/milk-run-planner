@@ -43,7 +43,7 @@ export function loadFgMasters(): FgMasterRecord[] {
       return cloneRecords(DEFAULT_FG_MASTERS);
     }
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
+    if (!Array.isArray(parsed)) {
       return cloneRecords(DEFAULT_FG_MASTERS);
     }
     const valid = parsed
@@ -65,7 +65,7 @@ export function loadFgMasters(): FgMasterRecord[] {
         supplier: typeof r.supplier === 'string' && r.supplier.trim() ? r.supplier.trim() : 'General',
         boxNo: r.boxNo,
       }));
-    return valid.length > 0 ? cloneRecords(valid) : cloneRecords(DEFAULT_FG_MASTERS);
+    return valid.length > 0 || parsed.length === 0 ? cloneRecords(valid) : cloneRecords(DEFAULT_FG_MASTERS);
   } catch {
     return cloneRecords(DEFAULT_FG_MASTERS);
   }
@@ -196,6 +196,7 @@ export function resolveOrderRows(
 
     return {
       id: order.id,
+      date: order.date,
       fgCode: order.fgCode.trim(),
       partName,
       supplier,

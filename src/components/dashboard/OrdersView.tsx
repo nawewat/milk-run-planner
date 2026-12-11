@@ -8,7 +8,6 @@ import {
   RotateCcw,
   Search,
   Trash2,
-  Truck,
   Upload,
   X,
 } from 'lucide-react';
@@ -16,8 +15,6 @@ import { createT, type Lang } from '../../i18n/translations';
 import type { BoxMasterRecord } from '../../types/boxMaster';
 import { resolveOrderRows, type FgMasterRecord } from '../../types/fgMaster';
 import {
-  applyPalletPreset,
-  DEFAULT_PALLET_PRESETS,
   type MilkRunPlanResult,
   type OrderRow,
   type PalletSettings,
@@ -25,9 +22,11 @@ import {
 } from '../../types/milkrun';
 import {
   downloadOrderExcelTemplate,
-  exportPlanToExcel,
+  downloadOrderCsvTemplate,
+  type TemplateDock,
   parseOrderExcelOrCsv,
 } from '../../utils/excelIO';
+import { validBoxQuantity, validOrderDate, validateOrder } from '../../utils/orderValidation';
 
 export interface OrdersViewProps {
   orders: OrderRow[];
@@ -37,7 +36,7 @@ export interface OrdersViewProps {
   plan: MilkRunPlanResult;
   lang: Lang;
   onChangeVehicleType: (vehicleType: VehicleType) => void;
-  onUpdateSettings?: (patch: Partial<PalletSettings>) => void;
+  onOpenSettings: () => void;
   onAddOrder: (order: Omit<OrderRow, 'id'>) => void;
   onUpdateOrder: (order: OrderRow) => void;
   onDeleteOrder: (id: string) => void;
@@ -45,6 +44,7 @@ export interface OrdersViewProps {
   onQuickQtyChange: (id: string, qtyBox: number) => void;
   onImportOrders: (orders: OrderRow[], mode: 'replace' | 'append') => void;
   onResetSample: () => void;
+  onExport: (format: 'xlsx' | 'csv') => void;
 }
 
 interface OrderFormState {
@@ -53,6 +53,7 @@ interface OrderFormState {
   partName: string;
   qtyBox: string;
   binTime: string;
+  date: string;
   deliveryPoint: string;
   boxNoOverride: string;
   boxTypeOverride: string;
@@ -67,6 +68,7 @@ const DEFAULT_ORDER_FORM: OrderFormState = {
   partName: '',
   qtyBox: '24',
   binTime: '08:00',
+  date: '',
   deliveryPoint: '7D',
   boxNoOverride: '',
   boxTypeOverride: '',
@@ -83,7 +85,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   plan,
   lang,
   onChangeVehicleType,
-  onUpdateSettings,
+  onOpenSettings,
   onAddOrder,
   onUpdateOrder,
   onDeleteOrder,
@@ -91,13 +93,25 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onQuickQtyChange,
   onImportOrders,
   onResetSample,
+  onExport,
 }) => {
   const t = createT(lang);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [templateDock, setTemplateDock] = useState<TemplateDock>('7D');
   const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [uploadErrors, setUploadErrors] = useState<string[]>([]);
+  const [importPreview, setImportPreview] = useState<OrderRow[]>([]);
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
+  const [batchDate, setBatchDate] = useState('');
+  const [dateFilter, setDateFilter] = useState('ALL');
+  const [pointFilter, setPointFilter] = useState('ALL');
+  const [qtyDraft, setQtyDraft] = useState<{ id: string; value: string }>();
+  const [qtyError, setQtyError] = useState<string>();
+  const dateLabel = lang === 'th' ? 'วันที่จัดส่ง' : 'Delivery date';
+  const dates = [...new Set(orders.map((order) => order.date ?? ''))].sort();
+  const points = [...new Set(orders.map((order) => order.deliveryPoint ?? '7D'))].sort();
   const [roundFilter, setRoundFilter] = useState<string>('ALL');
   const [supplierFilter, setSupplierFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
@@ -138,6 +152,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     const q = search.trim().toLowerCase();
     return orders.filter((o) => {
       const res = resolvedById.get(o.id);
+      if (dateFilter !== 'ALL' && (o.date ?? '') !== dateFilter) return false;
+      if (pointFilter !== 'ALL' && (o.deliveryPoint ?? '7D') !== pointFilter) return false;
       if (roundFilter !== 'ALL' && o.binTime.trim() !== roundFilter) {
         return false;
       }
@@ -150,17 +166,27 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         if (!hay.includes(q)) return false;
       }
       return true;
-    });
-  }, [orders, roundFilter, supplierFilter, search, resolvedById]);
+    }).sort((a, b) =>
+      (a.date ?? '').localeCompare(b.date ?? '') ||
+      a.binTime.localeCompare(b.binTime) ||
+      (resolvedById.get(a.id)?.supplier ?? '').localeCompare(resolvedById.get(b.id)?.supplier ?? '') ||
+      (a.deliveryPoint ?? '').localeCompare(b.deliveryPoint ?? '')
+    );
+  }, [orders, roundFilter, supplierFilter, search, resolvedById, dateFilter, pointFilter]);
 
   const handleFileUpload = async (file: File | undefined) => {
     if (!file) return;
     const res = await parseOrderExcelOrCsv(file);
     setUploadErrors(res.errors);
-    if (res.orders.length > 0) {
-      onImportOrders(res.orders, importMode);
-      setUploadModalOpen(false);
-    }
+    setImportPreview(res.errors.length ? [] : res.orders);
+    const matches = resolveOrderRows(res.orders, fgMasters, boxMasters);
+    setImportWarnings(matches.flatMap((order, index) => {
+      const fileSupplier = res.suppliers?.[order.id];
+      if (fileSupplier && fileSupplier.toUpperCase() !== order.supplier.toUpperCase()) {
+        return [`Row ${index + 2} · ${order.fgCode} · Supplier: ${fileSupplier} → ${order.supplier} (FG Master)`];
+      }
+      return order.lookupError ? [`Row ${index + 2} · ${order.fgCode} · ${order.lookupError}`] : [];
+    }));
   };
 
   const openAddModal = () => {
@@ -169,6 +195,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       ...DEFAULT_ORDER_FORM,
       fgCode: firstFg?.fgCode ?? '',
       partName: firstFg?.partName ?? '',
+      date: dateFilter === 'ALL' ? '' : dateFilter,
       binTime: roundFilter !== 'ALL' ? roundFilter : '08:00',
     });
     setFormError(null);
@@ -182,6 +209,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       partName: o.partName,
       qtyBox: String(o.qtyBox),
       binTime: o.binTime,
+      date: o.date ?? '',
       deliveryPoint: o.deliveryPoint ?? '7D',
       boxNoOverride: o.boxNoOverride ?? '',
       boxTypeOverride: o.boxTypeOverride ?? '',
@@ -206,41 +234,28 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     }));
   };
 
-  const parseOptionalPositive = (raw: string): number | undefined => {
-    const trimmed = raw.trim();
-    if (!trimmed) return undefined;
-    const n = Number(trimmed);
-    return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) / 1000 : undefined;
-  };
-
   const handleSubmitOrder = (e: React.FormEvent) => {
     e.preventDefault();
     const fgCode = form.fgCode.trim();
-    const qtyBox = Math.floor(Number(form.qtyBox));
-    const binTime = form.binTime.trim() || '08:00';
-    const deliveryPoint = form.deliveryPoint.trim() || '7D';
-
-    if (!fgCode) {
-      setFormError('FG Code is required');
-      return;
-    }
-    if (!Number.isFinite(qtyBox) || qtyBox < 1) {
-      setFormError('Qty_Box must be >= 1');
-      return;
-    }
-
+    const optionalNumber = (raw: string) => raw.trim() ? Number(raw) : undefined;
     const payload: Omit<OrderRow, 'id'> = {
       fgCode,
       partName: form.partName.trim() || fgCode,
-      qtyBox,
-      binTime,
-      deliveryPoint,
+      date: form.date || undefined,
+      qtyBox: Number(form.qtyBox),
+      binTime: form.binTime.trim(),
+      deliveryPoint: form.deliveryPoint.trim(),
       boxNoOverride: form.boxNoOverride.trim() || undefined,
       boxTypeOverride: form.boxTypeOverride.trim() || undefined,
-      widthOverride: parseOptionalPositive(form.widthOverride),
-      lengthOverride: parseOptionalPositive(form.lengthOverride),
-      heightOverride: parseOptionalPositive(form.heightOverride),
+      widthOverride: optionalNumber(form.widthOverride),
+      lengthOverride: optionalNumber(form.lengthOverride),
+      heightOverride: optionalNumber(form.heightOverride),
     };
+    const issues = validateOrder(payload, true, lang);
+    if (issues.length) {
+      setFormError(issues.join(' · '));
+      return;
+    }
 
     if (form.id) {
       onUpdateOrder({ id: form.id, ...payload });
@@ -288,6 +303,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 className="input-compact pl-9"
               />
             </div>
+
+            <select value={dateFilter} onChange={(e) => setDateFilter(e.target.value)}
+              aria-label={dateLabel} className="input-compact w-auto">
+              <option value="ALL">{lang === 'th' ? 'ทุกวันที่' : 'All dates'}</option>
+              {dates.map((date) => <option key={date} value={date}>
+                {date || (lang === 'th' ? 'ยังไม่ระบุวันที่' : 'Undated')}
+              </option>)}
+            </select>
+            <select value={pointFilter} onChange={(e) => setPointFilter(e.target.value)}
+              aria-label={t('colDeliveryPoint')} className="input-compact w-auto">
+              <option value="ALL">{lang === 'th' ? 'ทุกจุดส่ง' : 'All delivery points'}</option>
+              {points.map((point) => <option key={point}>{point}</option>)}
+            </select>
 
             <div className="w-32">
               <select
@@ -347,56 +375,51 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               </button>
             </div>
 
-            {settings.vehicleType === '6w' && onUpdateSettings && (
-              <div className="w-48">
-                <select
-                  value={
-                    settings.selectedPalletPresetId ??
-                    (settings.palletStyle === 'plastic'
-                      ? 'preset-plastic-tgt'
-                      : 'preset-wood-std')
-                  }
-                  onChange={(e) => {
-                    const presets =
-                      settings.palletPresets && settings.palletPresets.length > 0
-                        ? settings.palletPresets
-                        : DEFAULT_PALLET_PRESETS;
-                    const found = presets.find((p) => p.id === e.target.value);
-                    if (found) {
-                      onUpdateSettings(applyPalletPreset(settings, found));
-                    }
-                  }}
-                  aria-label={lang === 'th' ? 'เลือกประเภทพาเลท' : 'Pallet Type'}
-                  title={lang === 'th' ? 'เลือกประเภทพาเลท' : 'Select Pallet Type'}
-                  className="input-compact font-medium"
-                >
-                  {(settings.palletPresets && settings.palletPresets.length > 0
-                    ? settings.palletPresets
-                    : DEFAULT_PALLET_PRESETS
-                  ).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.width.toFixed(2)}×{p.length.toFixed(2)}m)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <button type="button" className="btn-flat" onClick={onOpenSettings}>
+              {t('navSettings')}
+            </button>
           </div>
+
+          {dateFilter === '' && filteredOrders.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2">
+                {dateLabel}
+                <input type="date" className="input-compact" value={batchDate}
+                  onChange={(event) => setBatchDate(event.target.value)} />
+              </label>
+              <button type="button" className="btn-flat" disabled={!validOrderDate(batchDate)}
+                onClick={() => {
+                  const ids = new Set(filteredOrders.map((order) => order.id));
+                  onImportOrders(orders.map((order) => ids.has(order.id) ? { ...order, date: batchDate } : order), 'replace');
+                  setDateFilter(batchDate);
+                }}>
+                {lang === 'th' ? 'กำหนดวันที่ให้ผลการกรอง' : 'Assign date to filtered orders'} ({filteredOrders.length})
+              </button>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setUploadModalOpen(true)}
+              onClick={() => { setUploadErrors([]); setUploadModalOpen(true); }}
               className="btn-flat"
             >
               <Upload className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
               <span>{t('uploadExcel')}</span>
             </button>
 
+            <label className="flex items-center gap-2 text-xs font-medium">
+              {lang === 'th' ? 'Dock ของเทมเพลต' : 'Template dock'}
+              <select className="input-compact w-auto" value={templateDock}
+                onChange={(event) => setTemplateDock(event.target.value === '7E' ? '7E' : '7D')}>
+                <option value="7D">7D</option>
+                <option value="7E">7E</option>
+              </select>
+            </label>
             <button
               type="button"
               onClick={() =>
-                downloadOrderExcelTemplate(fgMasters, boxMasters, orders)
+                downloadOrderExcelTemplate(fgMasters, boxMasters, templateDock)
               }
               className="btn-flat"
             >
@@ -406,11 +429,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
             <button
               type="button"
-              onClick={() => exportPlanToExcel(orders, plan)}
+              onClick={() => onExport('xlsx')}
               className="btn-flat"
             >
               <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>{t('exportPlan')}</span>
+            </button>
+
+            <button type="button" onClick={() => downloadOrderCsvTemplate(fgMasters, boxMasters, templateDock)} className="btn-flat">
+              {lang === 'th' ? 'เทมเพลต CSV' : 'CSV template'}
+            </button>
+            <button type="button" onClick={() => onExport('csv')} className="btn-flat">
+              {lang === 'th' ? 'ส่งออกออเดอร์ CSV' : 'Export orders CSV'}
             </button>
 
             <button type="button" onClick={onResetSample} className="btn-flat">
@@ -476,6 +506,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 <th>{t('colPartName')}</th>
                 <th>{t('supplier')}</th>
                 <th className="w-[92px] text-center">{t('colQtyBox')}</th>
+                <th>{dateLabel}</th>
                 <th className="w-[84px] text-center">{t('colBinTime')}</th>
                 <th className="w-[74px] text-center">{t('colDeliveryPoint')}</th>
                 <th className="col-override">{t('colBoxNo')}</th>
@@ -493,18 +524,26 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               {filteredOrders.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={13}
+                    colSpan={14}
                     className="py-10 text-center text-xs text-slate-400"
                   >
                     —
                   </td>
                 </tr>
               ) : (
-                filteredOrders.map((o) => {
+                filteredOrders.map((o, index) => {
+                  const previous = filteredOrders[index - 1];
+                  const startsRound = !previous || previous.date !== o.date || previous.binTime !== o.binTime;
                   const res = resolvedById.get(o.id);
                   const isOk = res?.lookupStatus === 'ok';
                   return (
-                    <tr key={o.id}>
+                    <React.Fragment key={o.id}>
+                      {startsRound && <tr>
+                        <td colSpan={14} className="bg-slate-100 text-left font-semibold dark:bg-slate-800">
+                          {o.date || (lang === 'th' ? 'ยังไม่ระบุวันที่' : 'Undated')} · {o.binTime}
+                        </td>
+                      </tr>}
+                    <tr>
                       <td className="font-mono font-bold text-slate-900 dark:text-slate-100">
                         {o.fgCode}
                       </td>
@@ -521,19 +560,31 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           <input
                             type="number"
                             min={1}
-                            max={99999}
-                            value={o.qtyBox}
+                            value={qtyDraft?.id === o.id ? qtyDraft.value : o.qtyBox}
                             onChange={(e) => {
-                              const val = Math.floor(Number(e.target.value));
-                              if (Number.isFinite(val) && val >= 1) {
-                                onQuickQtyChange(o.id, val);
-                              }
+                              setQtyError(undefined);
+                              setQtyDraft({ id: o.id, value: e.target.value });
                             }}
+                            onBlur={(e) => {
+                              if (qtyDraft?.id !== o.id) return;
+                              const value = Number(e.target.value);
+                              if (validBoxQuantity(value)) onQuickQtyChange(o.id, value);
+                              else setQtyError(o.id);
+                              setQtyDraft(undefined);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') e.currentTarget.blur();
+                            }}
+                            aria-invalid={qtyError === o.id}
                             aria-label={`Qty ${o.fgCode}`}
                             className="input-compact py-1 text-center font-mono font-bold"
                           />
+                          {qtyError === o.id && <p role="alert" className="text-xs text-rose-600">
+                            {o.fgCode} · {lang === 'th' ? 'จำนวนต้องเป็นจำนวนเต็มบวก' : 'Enter a positive whole number'}
+                          </p>}
                         </div>
                       </td>
+                      <td className="whitespace-nowrap font-mono">{o.date ?? '—'}</td>
                       <td className="text-center font-mono font-semibold text-slate-700 dark:text-slate-300">
                         {o.binTime}
                       </td>
@@ -629,6 +680,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         </div>
                       </td>
                     </tr>
+                    </React.Fragment>
                   );
                 })
               )}
@@ -643,7 +695,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]"
           role="dialog"
           aria-modal="true"
-          onClick={() => setUploadModalOpen(false)}
+          onClick={() => { setImportPreview([]); setUploadModalOpen(false); }}
         >
           <div
             className="panel-card w-full max-w-md overflow-hidden shadow-xl"
@@ -653,50 +705,17 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               <span>{t('uploadExcel')}</span>
               <button
                 type="button"
-                onClick={() => setUploadModalOpen(false)}
+                onClick={() => { setImportPreview([]); setUploadModalOpen(false); }}
                 className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="space-y-4 p-4 text-xs">
-              <div>
-                <div className="mb-2 font-semibold text-slate-700 dark:text-slate-300">
-                  {t('chooseVehicleBeforeUpload')}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onChangeVehicleType('6w')}
-                    className={`flex items-center gap-2 rounded-xl border p-3 text-left transition-all ${
-                      settings.vehicleType === '6w'
-                        ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600 dark:bg-indigo-950/50'
-                        : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <Truck className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">
-                      {t('vehicle6W')}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onChangeVehicleType('4w')}
-                    className={`flex items-center gap-2 rounded-xl border p-3 text-left transition-all ${
-                      settings.vehicleType === '4w'
-                        ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600 dark:bg-indigo-950/50'
-                        : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <Truck className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">
-                      {t('vehicle4W')}
-                    </span>
-                  </button>
-                </div>
-              </div>
-
+            <div className="max-h-[75dvh] space-y-4 overflow-y-auto p-4 text-xs">
+              {uploadErrors.length > 0 && <ul role="alert" className="space-y-1 text-rose-600">
+                {uploadErrors.map((error, index) => <li key={index}>{error}</li>)}
+              </ul>}
               <div>
                 <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                   Mode
@@ -713,10 +732,36 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 </select>
               </div>
 
+              {importPreview.length > 0 && (
+                <div className="space-y-2">
+                  {importWarnings.length > 0 && <ul className="max-h-28 overflow-y-auto text-amber-700 dark:text-amber-300">
+                    {importWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+                  </ul>}
+                  <p>{importPreview.length} {lang === 'th' ? 'ออเดอร์พร้อมนำเข้า' : 'orders ready to import'}</p>
+                  <ul className="max-h-40 overflow-y-auto">
+                    {importPreview.map((order) => <li key={order.id}>
+                      {order.date ?? '—'} · {order.binTime} · {order.fgCode} · {order.qtyBox}
+                    </li>)}
+                  </ul>
+                  <button type="button" className="btn-primary" onClick={() => {
+                    const existingIds = new Set(orders.map((order) => order.id));
+                    const conflict = importMode === 'append'
+                      ? importPreview.findIndex((order) => existingIds.has(order.id)) : -1;
+                    if (conflict >= 0) {
+                      setUploadErrors([`Row ${conflict + 2}: Order ID already exists. Use Replace or assign a new ID.`]);
+                      return;
+                    }
+                    onImportOrders(importPreview, importMode);
+                    setImportPreview([]);
+                    setUploadModalOpen(false);
+                  }}>{lang === 'th' ? 'ยืนยันนำเข้า' : 'Confirm import'}</button>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => setUploadModalOpen(false)}
+                  onClick={() => { setImportPreview([]); setUploadModalOpen(false); }}
                   className="btn-flat"
                 >
                   {t('cancel')}
@@ -823,7 +868,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   <input
                     type="number"
                     min={1}
-                    max={99999}
                     required
                     value={form.qtyBox}
                     onChange={(e) =>
@@ -833,6 +877,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   />
                 </div>
 
+                <div>
+                  <label className="block font-semibold">
+                    {dateLabel} *
+                    <input type="date" required className="input-compact" value={form.date}
+                      onChange={(e) => setForm((prev) => ({ ...prev, date: e.target.value }))} />
+                  </label>
+                </div>
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colBinTime')} *
@@ -933,7 +984,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     </label>
                     <input
                       type="number"
-                      step="0.01"
+                      step="any"
                       min="0.05"
                       max="2.50"
                       value={form.widthOverride}
@@ -953,7 +1004,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     </label>
                     <input
                       type="number"
-                      step="0.01"
+                      step="any"
                       min="0.05"
                       max="2.50"
                       value={form.lengthOverride}
@@ -973,7 +1024,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     </label>
                     <input
                       type="number"
-                      step="0.01"
+                      step="any"
                       min="0.05"
                       max="2.50"
                       value={form.heightOverride}
