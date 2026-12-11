@@ -47,6 +47,7 @@ export interface Pallet3DViewProps {
   onChangeBoxLayer?: (boxId: string, deltaLayer: number) => void;
   onRotateBox?: (boxId: string) => void;
   onDeleteBox?: (boxId: string) => void;
+  onBeginBoxDrag?: () => void;
 }
 
 type PalletCameraPreset = 'front-right' | 'front-left' | 'back-right' | 'top-iso';
@@ -251,6 +252,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
   onChangeBoxLayer,
   onRotateBox,
   onDeleteBox,
+  onBeginBoxDrag,
 }) => {
   const settings = useMemo(
     () => getEffectiveSettingsForPlan(pallet, rawSettings),
@@ -312,6 +314,8 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
   settingsRef.current = settings;
   const onMoveBoxRef = useRef(onMoveBox);
   onMoveBoxRef.current = onMoveBox;
+  const onBeginBoxDragRef = useRef(onBeginBoxDrag);
+  onBeginBoxDragRef.current = onBeginBoxDrag;
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
 
   const applyCameraPreset = useCallback(
@@ -466,6 +470,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
           const hit = raycastPlaneAtY(e.clientX, e.clientY, curBaseH + box.z);
           if (hit) {
             controls.enabled = false;
+            onBeginBoxDragRef.current?.();
             draggingBox = {
               id: box.id,
               layerZ: box.z,
@@ -974,8 +979,8 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
           />
         )}
 
-        {/* Compact Hover/Click Box Tooltip */}
-        {activeBox && (
+        {/* Compact Hover/Click Box Tooltip (only when NOT in interactiveMode so it never blocks the 3D model) */}
+        {!interactiveMode && activeBox && (
           <div className="absolute right-2.5 top-2.5 z-10 w-60 border border-indigo-200 dark:border-indigo-700 bg-white/95 dark:bg-slate-800/95 p-2.5 shadow-sm rounded-xl">
             <div className="flex items-start justify-between gap-1.5">
               <div>
@@ -1076,6 +1081,77 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
           </div>
         )}
       </div>
+
+      {/* Non-overlapping Interactive Controls Bar below 3D Canvas */}
+      {interactiveMode && (
+        <div className="flex min-h-[40px] flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-white px-3 py-1.5 text-[11px] dark:border-slate-800 dark:bg-slate-900">
+          {activeBox ? (
+            <>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-900/20"
+                  style={{ backgroundColor: activeBox.color }}
+                />
+                <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                  {activeBox.boxNo}
+                </span>
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  {LABEL_EDGE_SHORT[activeBox.labelEdge]}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1">
+                {onChangeBoxLayer && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onChangeBoxLayer(activeBox.id, 1)}
+                      className="inline-flex items-center gap-0.5 rounded bg-indigo-50 px-2 py-1 text-[10.5px] font-bold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/70 dark:text-indigo-300"
+                    >
+                      <ArrowUp className="h-3 w-3" />
+                      <span>{lang === 'th' ? 'ชั้นบน' : 'Layer +1'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeBoxLayer(activeBox.id, -1)}
+                      className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-2 py-1 text-[10.5px] font-bold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <ArrowDown className="h-3 w-3" />
+                      <span>{lang === 'th' ? 'ชั้นล่าง' : 'Layer -1'}</span>
+                    </button>
+                  </>
+                )}
+                {onRotateBox && (
+                  <button
+                    type="button"
+                    onClick={() => onRotateBox(activeBox.id)}
+                    className="rounded border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    title={lang === 'th' ? 'หมุน 90°' : 'Rotate 90°'}
+                  >
+                    <RotateCw className="h-3 w-3" />
+                  </button>
+                )}
+                {onDeleteBox && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteBox(activeBox.id)}
+                    className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[10.5px] font-bold text-rose-600 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+                    title={lang === 'th' ? 'ลบกล่อง' : 'Delete Box'}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <span className="text-slate-400 dark:text-slate-500">
+              {lang === 'th'
+                ? 'คลิกหรือลากกล่องใน 3D เพื่อปรับตำแหน่ง / ย้ายชั้น / หมุน 90°'
+                : 'Click or drag any box in 3D to move / lift layer / rotate 90°'}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Compact Footer */}
       <div className="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-1.5 font-mono text-[11px] text-slate-600 dark:text-slate-300">

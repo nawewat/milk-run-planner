@@ -8,6 +8,7 @@ import {
   RotateCw,
   Save,
   Trash2,
+  Undo2,
 } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
 import { boxesOverlap2D } from '../../engine';
@@ -90,6 +91,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   const [activeLayerIndex, setActiveLayerIndex] = useState<number>(0);
   const [layerCount, setLayerCount] = useState<number>(1);
   const [simBoxes, setSimBoxes] = useState<SimPlacedBox[]>([]);
+  const [undoStack, setUndoStack] = useState<SimPlacedBox[][]>([]);
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null);
   const [catalogRotMap, setCatalogRotMap] = useState<Record<string, boolean>>({});
   const [saveToast, setSaveToast] = useState<string | null>(null);
@@ -335,29 +337,148 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     };
   }, [simBoxes, layerCount, boxMap, settings, supplier, deliveryPoint]);
 
+  const pushUndoSnapshot = useCallback((snapshot: SimPlacedBox[]) => {
+    setUndoStack((prev) => [...prev.slice(-29), snapshot]);
+  }, []);
+
+  const handleBeginBoxDrag = useCallback(() => {
+    setSimBoxes((cur) => {
+      setUndoStack((u) => [...u.slice(-29), cur]);
+      return cur;
+    });
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      setSimBoxes(last);
+      setSelectedBoxId(null);
+      return prev.slice(0, -1);
+    });
+  }, []);
+
   const handleDropNewBox = useCallback(
     (boxNo: string, mx: number, my: number, rotated: boolean) => {
       const bm = boxMap.get(boxNo.trim().toUpperCase());
       if (!bm) return;
-      const w = rotated ? bm.length : bm.width;
-      const l = rotated ? bm.width : bm.length;
-      const x = Math.round((mx - w / 2) * 100) / 100;
-      const y = Math.round((my - l / 2) * 100) / 100;
+      const pw = settings.palletWidth;
+      const pl = settings.palletLength;
+
+      const isPlacementValid = (
+        cx: number,
+        cy: number,
+        cw: number,
+        cl: number,
+        curBoxes: SimPlacedBox[]
+      ): boolean => {
+        if (cx < -1e-4 || cy < -1e-4 || cx + cw > pw + 1e-4 || cy + cl > pl + 1e-4) {
+          return false;
+        }
+        for (const existing of curBoxes) {
+          if (existing.layerIndex !== activeLayerIndex) continue;
+          const ebm = boxMap.get(existing.boxNo.trim().toUpperCase());
+          if (!ebm) continue;
+          const ew = existing.rotated ? ebm.length : ebm.width;
+          const el = existing.rotated ? ebm.width : ebm.length;
+          if (boxesOverlap2D(cx, cy, cw, cl, existing.x, existing.y, ew, el)) {
+            return false;
+          }
+        }
+        if (activeLayerIndex > 0) {
+          let supported = 0;
+          for (const below of curBoxes) {
+            if (below.layerIndex !== activeLayerIndex - 1) continue;
+            const bbm = boxMap.get(below.boxNo.trim().toUpperCase());
+            if (!bbm) continue;
+            const bw = below.rotated ? bbm.length : bbm.width;
+            const bl = below.rotated ? bbm.width : bbm.length;
+            const ix = Math.max(0, Math.min(cx + cw, below.x + bw) - Math.max(cx, below.x));
+            const iy = Math.max(0, Math.min(cy + cl, below.y + bl) - Math.max(cy, below.y));
+            supported += ix * iy;
+          }
+          if (cw * cl > 1e-6 && supported < cw * cl * 0.85 - 1e-4) {
+            return false;
+          }
+        }
+        return true;
+      };
+
       const newId = `sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setSimBoxes((prev) => [
-        ...prev,
-        {
-          id: newId,
-          boxNo: bm.boxNo,
-          layerIndex: activeLayerIndex,
-          x,
-          y,
-          rotated,
-        },
-      ]);
+      setSimBoxes((prev) => {
+        pushUndoSnapshot(prev);
+
+        const w0 = rotated ? bm.length : bm.width;
+        const l0 = rotated ? bm.width : bm.length;
+        const x0 = Math.round((mx - w0 / 2) * 100) / 100;
+        const y0 = Math.round((my - l0 / 2) * 100) / 100;
+
+        let chosenX = x0;
+        let chosenY = y0;
+        let chosenRot = rotated;
+
+        if (!isPlacementValid(x0, y0, w0, l0, prev)) {
+          // 1. Try flipping rotation (!rotated) near the drop cursor
+          const altRot = !rotated;
+          const w1 = altRot ? bm.length : bm.width;
+          const l1 = altRot ? bm.width : bm.length;
+          const x1 = Math.round(Math.max(0, Math.min(pw - w1, mx - w1 / 2)) * 100) / 100;
+          const y1 = Math.round(Math.max(0, Math.min(pl - l1, my - l1 / 2)) * 100) / 100;
+
+          if (isPlacementValid(x1, y1, w1, l1, prev)) {
+            chosenX = x1;
+            chosenY = y1;
+            chosenRot = altRot;
+          } else {
+            // 2. Scan 0.02m grid for closest valid non-overlapping spot in either rotation
+            let bestDist = Infinity;
+            let foundValid = false;
+            const candidates: Array<{ rot: boolean; cw: number; cl: number }> = [
+              { rot: altRot, cw: w1, cl: l1 },
+              { rot: rotated, cw: w0, cl: l0 },
+            ];
+            for (const cand of candidates) {
+              if (cand.cw > pw + 1e-4 || cand.cl > pl + 1e-4) continue;
+              for (let gx = 0; gx <= pw - cand.cw + 1e-4; gx += 0.02) {
+                const rx = Math.round(gx * 100) / 100;
+                for (let gy = 0; gy <= pl - cand.cl + 1e-4; gy += 0.02) {
+                  const ry = Math.round(gy * 100) / 100;
+                  if (isPlacementValid(rx, ry, cand.cw, cand.cl, prev)) {
+                    const dist = Math.hypot(
+                      rx + cand.cw * 0.5 - mx,
+                      ry + cand.cl * 0.5 - my
+                    );
+                    if (dist < bestDist) {
+                      bestDist = dist;
+                      chosenX = rx;
+                      chosenY = ry;
+                      chosenRot = cand.rot;
+                      foundValid = true;
+                    }
+                  }
+                }
+              }
+            }
+            // 3. If truly full (foundValid === false), keep drop position so it shows RED overflow warning
+            void foundValid;
+          }
+        }
+
+        return [
+          ...prev,
+          {
+            id: newId,
+            boxNo: bm.boxNo,
+            layerIndex: activeLayerIndex,
+            x: chosenX,
+            y: chosenY,
+            rotated: chosenRot,
+          },
+        ];
+      });
       setSelectedBoxId(newId);
     },
-    [boxMap, activeLayerIndex]
+    [boxMap, activeLayerIndex, settings.palletWidth, settings.palletLength, pushUndoSnapshot]
   );
 
   const handleMoveBox = useCallback((boxId: string, x: number, y: number) => {
@@ -379,33 +500,49 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     });
   }, []);
 
-  const handleRotateBox = useCallback((boxId: string) => {
-    setSimBoxes((prev) =>
-      prev.map((b) => (b.id === boxId ? { ...b, rotated: !b.rotated } : b))
-    );
-  }, []);
+  const handleRotateBox = useCallback(
+    (boxId: string) => {
+      setSimBoxes((prev) => {
+        pushUndoSnapshot(prev);
+        return prev.map((b) =>
+          b.id === boxId ? { ...b, rotated: !b.rotated } : b
+        );
+      });
+    },
+    [pushUndoSnapshot]
+  );
 
   const handleSelectBoxObj = useCallback((b: PlacedBox | null) => {
     setSelectedBoxId(b?.id ?? null);
   }, []);
 
-  const handleDeleteBox = useCallback((boxId: string) => {
-    setSimBoxes((prev) => prev.filter((b) => b.id !== boxId));
-    setSelectedBoxId((cur) => (cur === boxId ? null : cur));
-  }, []);
+  const handleDeleteBox = useCallback(
+    (boxId: string) => {
+      setSimBoxes((prev) => {
+        pushUndoSnapshot(prev);
+        return prev.filter((b) => b.id !== boxId);
+      });
+      setSelectedBoxId((cur) => (cur === boxId ? null : cur));
+    },
+    [pushUndoSnapshot]
+  );
 
-  const handleChangeBoxLayer = useCallback((boxId: string, deltaLayer: number) => {
-    let targetLayer = 0;
-    setSimBoxes((prev) =>
-      prev.map((b) => {
-        if (b.id !== boxId) return b;
-        targetLayer = Math.max(0, b.layerIndex + deltaLayer);
-        return { ...b, layerIndex: targetLayer };
-      })
-    );
-    setLayerCount((c) => Math.max(c, targetLayer + 1));
-    setActiveLayerIndex(targetLayer);
-  }, []);
+  const handleChangeBoxLayer = useCallback(
+    (boxId: string, deltaLayer: number) => {
+      let targetLayer = 0;
+      setSimBoxes((prev) => {
+        pushUndoSnapshot(prev);
+        return prev.map((b) => {
+          if (b.id !== boxId) return b;
+          targetLayer = Math.max(0, b.layerIndex + deltaLayer);
+          return { ...b, layerIndex: targetLayer };
+        });
+      });
+      setLayerCount((c) => Math.max(c, targetLayer + 1));
+      setActiveLayerIndex(targetLayer);
+    },
+    [pushUndoSnapshot]
+  );
 
   const handleAddLayer = () => {
     setLayerCount((c) => {
@@ -416,6 +553,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   };
 
   const handleClearAll = () => {
+    if (simBoxes.length > 0) pushUndoSnapshot(simBoxes);
     setSimBoxes([]);
     setSelectedBoxId(null);
     setLayerCount(1);
@@ -732,6 +870,17 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                 <Plus className="h-3.5 w-3.5" />
                 <span>{lang === 'th' ? 'เพิ่มชั้น' : 'Add Layer'}</span>
               </button>
+
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={undoStack.length === 0}
+                className="btn-flat py-1 text-xs disabled:opacity-40"
+                title={lang === 'th' ? 'ย้อนกลับตำแหน่งก่อนหน้า' : 'Undo Last Move'}
+              >
+                <Undo2 className="h-3.5 w-3.5" />
+                <span>{lang === 'th' ? 'ย้อนกลับ' : 'Undo'}</span>
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -784,6 +933,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               onChangeBoxLayer={handleChangeBoxLayer}
               onRotateBox={handleRotateBox}
               onDeleteBox={handleDeleteBox}
+              onBeginBoxDrag={handleBeginBoxDrag}
             />
 
             <InteractivePalletDeck
@@ -798,6 +948,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               onMoveBox={handleMoveBox}
               onRotateBox={handleRotateBox}
               onDeleteBox={handleDeleteBox}
+              onBeginBoxDrag={handleBeginBoxDrag}
             />
           </div>
         </div>
