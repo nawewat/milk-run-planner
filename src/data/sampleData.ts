@@ -10,7 +10,7 @@ import {
 } from '../types/milkrun';
 
 export const ORDER_STORAGE_KEY = 'milkrun-orders-v2';
-export const SETTINGS_STORAGE_KEY = 'milkrun-settings-v1';
+export const SETTINGS_STORAGE_KEY = 'milkrun-settings-v2';
 
 /**
  * Default realistic Milk Run orders across 3 Bin Time rounds (08:00, 10:00, 13:00):

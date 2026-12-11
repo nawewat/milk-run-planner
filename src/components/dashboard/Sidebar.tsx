@@ -43,10 +43,10 @@ interface NavItem {
 
 const PRIMARY_NAV: readonly NavItem[] = [
   { id: 'dashboard', labelKey: 'navDashboard', icon: LayoutDashboard },
-  { id: 'simulator', labelKey: 'navSimulator', icon: Layers },
   { id: 'orders', labelKey: 'navOrders', icon: ClipboardList },
   { id: 'fg', labelKey: 'navFgMaster', icon: Database },
   { id: 'box', labelKey: 'navBoxMaster', icon: Box },
+  { id: 'simulator', labelKey: 'navSimulator', icon: Layers },
   { id: 'settings', labelKey: 'navSettings', icon: Settings },
 ];
 
