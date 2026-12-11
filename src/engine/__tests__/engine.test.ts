@@ -1,3 +1,4 @@
+import { planningSettingsForVehicle, vehiclesForSettings } from '../../types/vehicleMaster';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOX_MASTERS, type BoxMasterRecord } from '../../types/boxMaster';
 import { DEFAULT_FG_MASTERS, type FgMasterRecord } from '../../types/fgMaster';
@@ -14,6 +15,7 @@ import { DEFAULT_SAMPLE_ORDERS } from '../../data/sampleData';
 import {
   boxesOverlap2D,
   calculateMilkRunPlan,
+  chooseOutwardLabelEdge,
   getEffectivePackingSettings,
   isBoxOutwardFacing,
   simulateMixedPallet,
@@ -250,6 +252,36 @@ function assertAllPlanInvariants(
 }
 
 describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, Suppliers & 3-Color)', () => {
+  it('keeps legacy truck dimensions and uses the selected vehicle master geometry', () => {
+    const legacy = {
+      ...DEFAULT_TRUCK_SETTINGS, vehicleType: '4w' as const,
+      truck4W: { width: 1.9, length: 3.4, height: 1.8 },
+    };
+    expect(planningSettingsForVehicle(legacy).truck4W).toEqual(legacy.truck4W);
+    const profile = {
+      id: 'ten-wheel', name: '10W North', category: '10-wheel' as const, loadingMode: 'pallet' as const,
+      width: 2.3, length: 9.6, height: 2.5, floorBays: 16, palletTiers: 2,
+    };
+    const settings = planningSettingsForVehicle({
+      ...legacy, selectedVehicleId: profile.id, vehicleProfiles: [...vehiclesForSettings(legacy), profile],
+    });
+    const order = { ...DEFAULT_SAMPLE_ORDERS[0], qtyBox: 1 };
+    const plan = calculateMilkRunPlan([order], DEFAULT_FG_MASTERS, DEFAULT_BOX_MASTERS, settings);
+    expect(plan.settings.vehicleName).toBe(profile.name);
+    expect(plan.settings.truck6W.length).toBe(9.6);
+    expect(plan.rounds[0].truckCapacityPallets).toBe(32);
+  });
+
+  it('finds an outward tag for each edge box and rejects a surrounded center', () => {
+    const grid = Array.from({ length: 9 }, (_, index) => ({
+      x: index % 3 * 0.4, y: Math.floor(index / 3) * 0.4, width: 0.4, length: 0.4,
+    }));
+    expect(chooseOutwardLabelEdge(grid[4], grid, 'front')).toBeNull();
+    const outerRing = grid.filter((_, index) => index !== 4);
+    expect(outerRing.every((box) => chooseOutwardLabelEdge(box, outerRing, 'front'))).toBe(true);
+    expect(chooseOutwardLabelEdge(grid[1], grid, 'back')).toBe('front');
+  });
+
   it('handles empty orders cleanly', () => {
     const plan = calculateMilkRunPlan(
       [],

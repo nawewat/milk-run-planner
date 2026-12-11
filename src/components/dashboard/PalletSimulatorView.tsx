@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
-import { boxesOverlap2D } from '../../engine';
+import { boxesOverlap2D, chooseOutwardLabelEdge, isBoxOutwardFacing } from '../../engine';
 import type { BoxMasterRecord } from '../../types/boxMaster';
 import type { FgMasterRecord } from '../../types/fgMaster';
 import {
@@ -31,7 +31,6 @@ import type {
 import {
   InteractivePalletDeck,
   Pallet3DView,
-  computeOutwardLabelEdge,
   drawIsometricBoxOnCanvas,
 } from '../visualizer';
 
@@ -103,6 +102,8 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   const [catalogRotMap, setCatalogRotMap] = useState<Record<string, boolean>>({});
   const [boxSearch, setBoxSearch] = useState<string>('');
   const [saveToast, setSaveToast] = useState<string | null>(null);
+  const [placementNotice, setPlacementNotice] = useState(false);
+  const dragOrigin = useRef<SimPlacedBox[]>([]);
 
   useEffect(() => {
     if (!supplierOptions.includes(supplier) && supplierOptions.length > 0) {
@@ -117,6 +118,16 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     }
     return m;
   }, [boxMasters]);
+
+  const footprintsForLayer = useCallback((boxes: SimPlacedBox[], layerIndex: number) =>
+    boxes.filter((box) => box.layerIndex === layerIndex).flatMap((box) => {
+      const master = boxMap.get(box.boxNo.trim().toUpperCase());
+      return master ? [{
+        id: box.id, x: box.x, y: box.y,
+        width: box.rotated ? master.length : master.width,
+        length: box.rotated ? master.width : master.length,
+      }] : [];
+    }), [boxMap]);
 
   // Filter boxes strictly to the ones mapped to the selected Supplier in FG Master
   const supplierBoxes = useMemo(() => {
@@ -171,7 +182,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   }, [savedPatterns, supplier, deliveryPoint]);
 
   // Compute live PalletPlan + PatternBoxes + Overflow flags from simBoxes
-  const { pallet, patternBoxes, overflowCount } = useMemo(() => {
+  const { pallet, patternBoxes, overflowCount, blockedTagCount } = useMemo(() => {
     const pw = settings.palletWidth;
     const pl = settings.palletLength;
     const netH = getNetStackableHeight(settings);
@@ -192,6 +203,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     let totalCount = 0;
     let anyNoPalletStack = false;
     let totalOverflow = 0;
+    let blockedTags = 0;
 
     let prevLayerPlaced: PlacedBox[] = [];
 
@@ -205,15 +217,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           if (!bm) return null;
           const w = item.rotated ? bm.length : bm.width;
           const l = item.rotated ? bm.width : bm.length;
-          const labelEdge = computeOutwardLabelEdge(
-            item.x,
-            item.y,
-            w,
-            l,
-            pw,
-            pl
-          );
-          return { item, bm, w, l, h: bm.height, labelEdge };
+          return { item, bm, w, l, h: bm.height, x: item.x, y: item.y, width: w, length: l };
         })
         .filter((x): x is NonNullable<typeof x> => x !== null);
 
@@ -224,6 +228,9 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       const zStart = round3(zCursor);
 
       const placedBoxes: PlacedBox[] = resolvedInLayer.map((r, idx) => {
+        const visibleEdge = chooseOutwardLabelEdge(r, resolvedInLayer, r.bm.tagSide);
+        const labelEdge = visibleEdge ?? r.bm.tagSide ?? 'front';
+        if (!visibleEdge) blockedTags++;
         const overlaps = resolvedInLayer.some(
           (other, oIdx) =>
             oIdx !== idx &&
@@ -240,30 +247,17 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
         );
 
         let unsupported = false;
-        let boxZ = 0;
+        const boxZ = li > 0 ? zStart : 0;
         if (li > 0) {
-          let supportedArea = 0;
-          let supportTopZ = 0;
-          for (const below of prevLayerPlaced) {
-            const ix = Math.max(
-              0,
-              Math.min(r.item.x + r.w, below.x + below.width) -
-                Math.max(r.item.x, below.x)
-            );
-            const iy = Math.max(
-              0,
-              Math.min(r.item.y + r.l, below.y + below.length) -
-                Math.max(r.item.y, below.y)
-            );
-            if (ix > 1e-4 && iy > 1e-4) {
-              supportedArea += ix * iy;
-              supportTopZ = Math.max(supportTopZ, below.z + below.height);
-            }
-          }
-          if (r.w * r.l > 1e-6 && supportedArea < r.w * r.l * 0.85 - 1e-4) {
-            unsupported = true;
-          }
-          boxZ = round3(supportedArea > 1e-6 ? supportTopZ : zStart);
+          const stackable = prevLayerPlaced.every((box) =>
+            boxMap.get(box.boxNo.trim().toUpperCase())?.boxStackable);
+          const supportedArea = prevLayerPlaced.reduce((area, below) => {
+            if (below.isOverflow || Math.abs(below.z + below.height - zStart) > 0.02) return area;
+            const ix = Math.max(0, Math.min(r.x + r.w, below.x + below.width) - Math.max(r.x, below.x));
+            const iy = Math.max(0, Math.min(r.y + r.l, below.y + below.length) - Math.max(r.y, below.y));
+            return area + ix * iy;
+          }, 0);
+          unsupported = !stackable || supportedArea + 1e-4 < r.w * r.l * 0.85;
         }
 
         const outOfBounds =
@@ -273,7 +267,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           r.item.y + r.l > pl + 1e-4 ||
           boxZ + r.h > netH + 1e-4;
 
-        const isOverflow = outOfBounds || overlaps || unsupported;
+        const isOverflow = outOfBounds || overlaps || unsupported || !visibleEdge;
         if (isOverflow) totalOverflow++;
         if (r.bm.noPalletStack) anyNoPalletStack = true;
         maxBoxTop = Math.max(maxBoxTop, boxZ + r.h);
@@ -293,12 +287,12 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           baseColor: r.bm.baseColor,
           noPalletStack: r.bm.noPalletStack,
           boxStackable: r.bm.boxStackable,
-          tagSide: r.labelEdge,
+          tagSide: labelEdge,
           x: round3(r.item.x),
           y: round3(r.item.y),
           z: boxZ,
           rotated: r.item.rotated,
-          labelEdge: r.labelEdge,
+          labelEdge: labelEdge,
           layerIndex: li,
         });
 
@@ -322,7 +316,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           length: r.l,
           height: r.h,
           rotated: r.item.rotated,
-          labelEdge: r.labelEdge,
+          labelEdge: labelEdge,
           isOverflow,
         };
       });
@@ -368,6 +362,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       pallet: builtPallet,
       patternBoxes: outPatternBoxes,
       overflowCount: totalOverflow,
+      blockedTagCount: blockedTags,
     };
   }, [simBoxes, layerCount, boxMap, settings, supplier, deliveryPoint]);
 
@@ -377,6 +372,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
 
   const handleBeginBoxDrag = useCallback(() => {
     setSimBoxes((cur) => {
+      dragOrigin.current = cur;
       setUndoStack((u) => [...u.slice(-29), cur]);
       return cur;
     });
@@ -399,12 +395,25 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       targetCy: number,
       preferRot: boolean,
       layerIdx: number,
-      otherBoxes: SimPlacedBox[]
+      otherBoxes: SimPlacedBox[],
+      allowAlternate = true,
     ): { x: number; y: number; rotated: boolean } | null => {
       const bm = boxMap.get(boxNo.trim().toUpperCase());
       if (!bm) return null;
       const pw = settings.palletWidth;
       const pl = settings.palletLength;
+
+      const footprints = footprintsForLayer(otherBoxes, layerIdx);
+      const lower = otherBoxes.filter((box) => box.layerIndex === layerIdx - 1);
+      if (layerIdx > 0 && lower.some((box) => !boxMap.get(box.boxNo.trim().toUpperCase())?.boxStackable)) return null;
+      const layerTop = Math.max(0, ...lower.map((box) => boxMap.get(box.boxNo.trim().toUpperCase())?.height ?? 0));
+      const heights = new Map<number, number>();
+      for (const box of otherBoxes) {
+        const height = boxMap.get(box.boxNo.trim().toUpperCase())?.height ?? 0;
+        heights.set(box.layerIndex, Math.max(heights.get(box.layerIndex) ?? 0, height));
+      }
+      heights.set(layerIdx, Math.max(heights.get(layerIdx) ?? 0, bm.height));
+      if ([...heights.values()].reduce((sum, height) => sum + height, 0) > getNetStackableHeight(settings) + 1e-4) return null;
 
       const isPlacementValid = (
         cx: number,
@@ -430,7 +439,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           for (const below of otherBoxes) {
             if (below.layerIndex !== layerIdx - 1) continue;
             const bbm = boxMap.get(below.boxNo.trim().toUpperCase());
-            if (!bbm) continue;
+            if (!bbm?.boxStackable || Math.abs(bbm.height - layerTop) > 0.02) continue;
             const bw = below.rotated ? bbm.length : bbm.width;
             const bl = below.rotated ? bbm.width : bbm.length;
             const ix = Math.max(0, Math.min(cx + cw, below.x + bw) - Math.max(cx, below.x));
@@ -441,7 +450,8 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             return false;
           }
         }
-        return true;
+        const layer = [...footprints, { x: cx, y: cy, width: cw, length: cl }];
+        return layer.every((box) => isBoxOutwardFacing(box, layer));
       };
 
       const w0 = preferRot ? bm.length : bm.width;
@@ -460,7 +470,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       for (const cand of [
         { rot: preferRot, cw: w0, cl: l0 },
         { rot: altRot, cw: w1, cl: l1 },
-      ]) {
+      ].slice(0, allowAlternate ? 2 : 1)) {
         if (cand.cw > pw + 1e-4 || cand.cl > pl + 1e-4) continue;
         let bestDist = Infinity;
         let bestSpot: { x: number; y: number; rotated: boolean } | null = null;
@@ -485,48 +495,22 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
 
       return null;
     },
-    [boxMap, settings.palletWidth, settings.palletLength]
+    [boxMap, footprintsForLayer, settings]
   );
 
   const handleDropNewBox = useCallback(
     (boxNo: string, mx: number, my: number, rotated: boolean) => {
       const bm = boxMap.get(boxNo.trim().toUpperCase());
       if (!bm) return;
+      const best = findBestValidSpot(boxNo, mx, my, rotated, activeLayerIndex, simBoxes);
+      setPlacementNotice(!best);
+      if (!best) return;
       const newId = `sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setSimBoxes((prev) => {
-        pushUndoSnapshot(prev);
-        const best = findBestValidSpot(boxNo, mx, my, rotated, activeLayerIndex, prev);
-        if (best) {
-          return [
-            ...prev,
-            {
-              id: newId,
-              boxNo: bm.boxNo,
-              layerIndex: activeLayerIndex,
-              x: best.x,
-              y: best.y,
-              rotated: best.rotated,
-            },
-          ];
-        }
-        // Truly full: keep drop position so it turns RED as overflow warning
-        const w0 = rotated ? bm.length : bm.width;
-        const l0 = rotated ? bm.width : bm.length;
-        return [
-          ...prev,
-          {
-            id: newId,
-            boxNo: bm.boxNo,
-            layerIndex: activeLayerIndex,
-            x: Math.round((mx - w0 / 2) * 100) / 100,
-            y: Math.round((my - l0 / 2) * 100) / 100,
-            rotated,
-          },
-        ];
-      });
+      pushUndoSnapshot(simBoxes);
+      setSimBoxes([...simBoxes, { ...best, id: newId, boxNo: bm.boxNo, layerIndex: activeLayerIndex }]);
       setSelectedBoxId(newId);
     },
-    [boxMap, activeLayerIndex, pushUndoSnapshot, findBestValidSpot]
+    [boxMap, activeLayerIndex, pushUndoSnapshot, findBestValidSpot, simBoxes]
   );
 
   const handleEndBoxDrag = useCallback(
@@ -547,7 +531,11 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           target.layerIndex,
           others
         );
-        if (!best) return prev; // truly full -> leave red
+        if (!best) {
+          setPlacementNotice(true);
+          const original = dragOrigin.current.find((box) => box.id === boxId);
+          return original ? prev.map((box) => box.id === boxId ? original : box) : prev;
+        }
         if (
           Math.abs(best.x - target.x) < 1e-4 &&
           Math.abs(best.y - target.y) < 1e-4 &&
@@ -580,21 +568,30 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           if (Math.abs(ny - below.y) <= 0.03) ny = below.y;
         }
       }
-      return prev.map((b) => (b.id === boxId ? { ...b, x: nx, y: ny } : b));
+      const next = prev.map((b) => b.id === boxId ? { ...b, x: nx, y: ny } : b);
+      const footprints = footprintsForLayer(next, target.layerIndex);
+      if (footprints.some((box) => !isBoxOutwardFacing(box, footprints))) {
+        setPlacementNotice(true);
+        return prev;
+      }
+      setPlacementNotice(false);
+      return next;
     });
-  }, []);
+  }, [footprintsForLayer]);
 
-  const handleRotateBox = useCallback(
-    (boxId: string) => {
-      setSimBoxes((prev) => {
-        pushUndoSnapshot(prev);
-        return prev.map((b) =>
-          b.id === boxId ? { ...b, rotated: !b.rotated } : b
-        );
-      });
-    },
-    [pushUndoSnapshot]
-  );
+  const handleRotateBox = (boxId: string) => {
+    const target = simBoxes.find((box) => box.id === boxId);
+    const master = target && boxMap.get(target.boxNo.trim().toUpperCase());
+    if (!target || !master) return;
+    const width = target.rotated ? master.length : master.width;
+    const length = target.rotated ? master.width : master.length;
+    const best = findBestValidSpot(target.boxNo, target.x + width / 2, target.y + length / 2,
+      !target.rotated, target.layerIndex, simBoxes.filter((box) => box.id !== boxId), false);
+    setPlacementNotice(!best);
+    if (!best) return;
+    pushUndoSnapshot(simBoxes);
+    setSimBoxes(simBoxes.map((box) => box.id === boxId ? { ...box, ...best } : box));
+  };
 
   const handleSelectBoxObj = useCallback((b: PlacedBox | null) => {
     setSelectedBoxId(b?.id ?? null);
@@ -611,22 +608,23 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     [pushUndoSnapshot]
   );
 
-  const handleChangeBoxLayer = useCallback(
-    (boxId: string, deltaLayer: number) => {
-      let targetLayer = 0;
-      setSimBoxes((prev) => {
-        pushUndoSnapshot(prev);
-        return prev.map((b) => {
-          if (b.id !== boxId) return b;
-          targetLayer = Math.max(0, b.layerIndex + deltaLayer);
-          return { ...b, layerIndex: targetLayer };
-        });
-      });
-      setLayerCount((c) => Math.max(c, targetLayer + 1));
-      setActiveLayerIndex(targetLayer);
-    },
-    [pushUndoSnapshot]
-  );
+  const handleChangeBoxLayer = (boxId: string, deltaLayer: number) => {
+    const target = simBoxes.find((box) => box.id === boxId);
+    const master = target && boxMap.get(target.boxNo.trim().toUpperCase());
+    if (!target || !master) return;
+    const targetLayer = Math.max(0, target.layerIndex + deltaLayer);
+    if (targetLayer === target.layerIndex) return;
+    const width = target.rotated ? master.length : master.width;
+    const length = target.rotated ? master.width : master.length;
+    const best = findBestValidSpot(target.boxNo, target.x + width / 2, target.y + length / 2,
+      target.rotated, targetLayer, simBoxes.filter((box) => box.id !== boxId));
+    setPlacementNotice(!best);
+    if (!best) return;
+    pushUndoSnapshot(simBoxes);
+    setSimBoxes(simBoxes.map((box) => box.id === boxId ? { ...box, ...best, layerIndex: targetLayer } : box));
+    setLayerCount((count) => Math.max(count, targetLayer + 1));
+    setActiveLayerIndex(targetLayer);
+  };
 
   const handleAddLayer = () => {
     setLayerCount((c) => {
@@ -639,6 +637,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   const handleClearAll = () => {
     if (simBoxes.length > 0) pushUndoSnapshot(simBoxes);
     setSimBoxes([]);
+    setPlacementNotice(false);
     setSelectedBoxId(null);
     setLayerCount(1);
     setActiveLayerIndex(0);
@@ -647,7 +646,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   const handleSave = () => {
     const sup = supplier.trim() || 'General';
     const dp = deliveryPoint.trim() || '7D';
-    if (patternBoxes.length === 0) return;
+    if (patternBoxes.length === 0 || overflowCount > 0) return;
 
     const itemCounts = new Map<string, number>();
     for (const pb of patternBoxes) {
@@ -692,6 +691,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     setLayerCount(maxLayer + 1);
     setActiveLayerIndex(0);
     setSimBoxes(loaded);
+    setPlacementNotice(false);
     setSelectedBoxId(null);
   };
 
@@ -774,7 +774,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             <button
               type="button"
               onClick={handleSave}
-              disabled={patternBoxes.length === 0}
+              disabled={patternBoxes.length === 0 || overflowCount > 0}
               className="btn-primary disabled:opacity-40"
             >
               <Save className="h-3.5 w-3.5" />
@@ -991,12 +991,14 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                 </strong>{' '}
                 / {getNetStackableHeight(settings).toFixed(2)}m
               </span>
-              {overflowCount > 0 && (
+              {(overflowCount > 0 || placementNotice) && (
                 <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
                   <AlertTriangle className="h-3.5 w-3.5" />
-                  {lang === 'th'
-                    ? `วางล้น/ซ้อนทับ ${overflowCount} ใบ (จำลองต่อได้)`
-                    : `${overflowCount} Overflow (Allowed)`}
+                  {blockedTagCount > 0
+                    ? (lang === 'th' ? `Tag ถูกบัง ${blockedTagCount} กล่อง` : `${blockedTagCount} blocked tags`)
+                    : placementNotice
+                      ? (lang === 'th' ? 'วางไม่ได้ ต้องเห็น Tag และมีพื้นที่รองรับ' : 'Cannot place. Check tag visibility and support.')
+                      : (lang === 'th' ? `ตรวจตำแหน่ง ${overflowCount} กล่องก่อนบันทึก` : `Check ${overflowCount} boxes before saving`)}
                 </span>
               )}
             </div>

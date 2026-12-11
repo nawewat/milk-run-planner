@@ -31,6 +31,8 @@ export function calculateMilkRunPlan(
   const t4 = settings.truck4W ?? DEFAULT_4W_SETTINGS;
   const t6 = settings.truck6W ?? DEFAULT_6W_SETTINGS;
   const normalizedSettings: PalletSettings = {
+    vehicleName: settings.vehicleName,
+    floorWheelArches: settings.floorWheelArches,
     vehicleType: settings.vehicleType === '4w' ? '4w' : '6w',
     truck4W: {
       width: Math.max(0.3, t4.width),
@@ -115,6 +117,7 @@ export {
   isBoxWithinPalletBounds,
   isTouchingOuterEdge,
   isBoxOutwardFacing,
+  chooseOutwardLabelEdge,
   boxesOverlap2D,
   buildPalletDraftsForRound,
 } from './palletizer';

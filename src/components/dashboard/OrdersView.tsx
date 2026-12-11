@@ -1,3 +1,4 @@
+import { VehicleSelect } from '../shared/VehicleSelect';
 import { DatePicker } from '../shared/DatePicker';
 import React, { useMemo, useRef, useState } from 'react';
 import {
@@ -19,7 +20,6 @@ import {
   type MilkRunPlanResult,
   type OrderRow,
   type PalletSettings,
-  type VehicleType,
 } from '../../types/milkrun';
 import {
   downloadOrderExcelTemplate,
@@ -36,7 +36,7 @@ export interface OrdersViewProps {
   settings: PalletSettings;
   plan: MilkRunPlanResult;
   lang: Lang;
-  onChangeVehicleType: (vehicleType: VehicleType) => void;
+  onSelectVehicle: (id: string) => void;
   onOpenSettings: () => void;
   onAddOrder: (order: Omit<OrderRow, 'id'>) => void;
   onUpdateOrder: (order: OrderRow) => void;
@@ -85,7 +85,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   settings,
   plan,
   lang,
-  onChangeVehicleType,
+  onSelectVehicle,
   onOpenSettings,
   onAddOrder,
   onUpdateOrder,
@@ -344,32 +344,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               </select>
             </div>
 
-            {/* 6W / 4W Quick Pill */}
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
-              <button
-                type="button"
-                onClick={() => onChangeVehicleType('6w')}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  settings.vehicleType === '6w'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-                }`}
-              >
-                6W
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeVehicleType('4w')}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                  settings.vehicleType === '4w'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
-                }`}
-              >
-                4W
-              </button>
-            </div>
-
+            <VehicleSelect settings={settings} lang={lang} onChange={onSelectVehicle} />
             <button type="button" className="btn-flat" onClick={onOpenSettings}>
               {t('navSettings')}
             </button>

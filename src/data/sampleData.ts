@@ -1,3 +1,4 @@
+import { readVehicleProfiles } from '../types/vehicleMaster';
 import {
   DEFAULT_4W_SETTINGS,
   DEFAULT_6W_SETTINGS,
@@ -121,6 +122,8 @@ export function loadSettings(): PalletSettings {
       s.vehicleType === '4w' || s.vehicleType === '6w' ? s.vehicleType : '6w';
 
     return {
+      vehicleProfiles: readVehicleProfiles(s.vehicleProfiles),
+      selectedVehicleId: typeof s.selectedVehicleId === 'string' ? s.selectedVehicleId : undefined,
       vehicleType,
       truck4W: {
         width:
@@ -219,15 +222,4 @@ export function saveSettings(settings: PalletSettings): void {
   } catch {
     // Ignore storage errors
   }
-}
-
-export function resetSettings(): PalletSettings {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      window.localStorage.removeItem(SETTINGS_STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-  }
-  return cloneDefaultSettings();
 }

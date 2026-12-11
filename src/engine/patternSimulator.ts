@@ -16,6 +16,7 @@ import type {
 import {
   buildPalletDraftsForRound,
   boxesOverlap2D,
+  chooseOutwardLabelEdge,
   EPS,
   getEffectivePackingSettings,
   isBoxWithinPalletBounds,
@@ -383,8 +384,16 @@ export function applySavedPatternsToOrders(
         };
       });
 
+      const hasBlockedTag = layers.some(({ boxes }) =>
+        boxes.some((box) => {
+          const edge = chooseOutwardLabelEdge(box, boxes, box.labelEdge);
+          if (!edge) return true;
+          box.labelEdge = edge;
+          return false;
+        })
+      );
       const usedHeight = round3(layers.reduce((s, l) => s + l.height, 0));
-      const invalid = consumed.length !== pat.boxes.length ||
+      const invalid = hasBlockedTag || consumed.length !== pat.boxes.length ||
         usedHeight > getNetStackableHeight(packingSettings) + EPS ||
         layers.some((layer, index) => {
           const overlaps = layer.boxes.some((box, boxIndex) => layer.boxes.slice(boxIndex + 1).some(

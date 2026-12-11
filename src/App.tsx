@@ -1,3 +1,4 @@
+import { planningSettingsForVehicle, selectedVehicleForSettings, vehiclesForSettings } from './types/vehicleMaster';
 import { resolveOrderRows } from './types/fgMaster';
 import { validateOrder } from './utils/orderValidation';
 import { roundKey } from './types/milkrun';
@@ -19,7 +20,6 @@ import {
   loadOrders,
   loadSettings,
   resetOrders,
-  resetSettings,
   saveOrders,
   saveSettings,
 } from './data/sampleData';
@@ -37,7 +37,7 @@ import {
   saveFgMasters,
   type FgMasterRecord,
 } from './types/fgMaster';
-import type { OrderRow, PalletSettings, VehicleType } from './types/milkrun';
+import type { OrderRow, PalletSettings } from './types/milkrun';
 import {
   loadPalletPatterns,
   savePalletPatterns,
@@ -79,7 +79,11 @@ export function App() {
     loadFgMasters()
   );
   const [orders, setOrders] = useState<OrderRow[]>(() => loadOrders());
-  const [settings, setSettings] = useState<PalletSettings>(() => loadSettings());
+  const [configuration, setSettings] = useState<PalletSettings>(() => {
+    const existing = loadSettings();
+    return { ...existing, vehicleProfiles: vehiclesForSettings(existing), selectedVehicleId: selectedVehicleForSettings(existing).id };
+  });
+  const settings = useMemo(() => planningSettingsForVehicle(configuration), [configuration]);
   const [savedPatterns, setSavedPatterns] = useState<PalletPatternTemplate[]>(() =>
     loadPalletPatterns()
   );
@@ -123,16 +127,9 @@ export function App() {
     });
   }, []);
 
-  const handleChangeVehicleType = useCallback(
-    (vehicleType: VehicleType) => {
-      handleUpdateSettings({ vehicleType });
-    },
-    [handleUpdateSettings]
-  );
-
-  const handleResetSettings = useCallback(() => {
-    setSettings(resetSettings());
-  }, []);
+  const handleSelectVehicle = (id: string) => {
+    handleUpdateSettings({ vehicleProfiles: vehiclesForSettings(configuration), selectedVehicleId: id });
+  };
 
   // Order CRUD + Persistence
   const updateOrders = useCallback(
@@ -495,7 +492,7 @@ export function App() {
           onExportExcel={handleExportExcel}
         />
 
-        <main className={`mx-auto w-full max-w-[1440px] flex-1 ${activePage === 'simulator' ? 'min-h-0 p-2 sm:px-4' : 'p-4 sm:p-6'}`}>
+        <main className={`mx-auto w-full flex-1 ${activePage === 'settings' ? 'max-w-none' : 'max-w-[1440px]'} ${activePage === 'simulator' ? 'min-h-0 p-2 sm:px-4' : 'p-4 sm:p-6'}`}>
           {activePage === 'simulator' && (
             <PalletSimulatorView
               boxMasters={boxMasters}
@@ -517,7 +514,7 @@ export function App() {
               lang={lang}
               darkMode={darkMode}
               onSelectBinTime={setSelectedBinTime}
-              onChangeVehicleType={handleChangeVehicleType}
+              onSelectVehicle={handleSelectVehicle}
               onOpenTruck3D={handleOpenTruck3D}
               onOpenOrders={() => setActivePage('orders')}
               onLoadSample={handleResetSample}
@@ -533,6 +530,7 @@ export function App() {
               lang={lang}
               darkMode={darkMode}
               onSelectBinTime={setSelectedBinTime}
+              onSelectVehicle={handleSelectVehicle}
             />
           )}
 
@@ -544,7 +542,7 @@ export function App() {
               settings={settings}
               plan={plan}
               lang={lang}
-              onChangeVehicleType={handleChangeVehicleType}
+              onSelectVehicle={handleSelectVehicle}
               onOpenSettings={() => setActivePage('settings')}
               onAddOrder={handleAddOrder}
               onUpdateOrder={handleUpdateOrder}
@@ -587,10 +585,9 @@ export function App() {
 
           {activePage === 'settings' && (
             <SettingsView
-              settings={settings}
+              settings={configuration}
               lang={lang}
               onUpdateSettings={handleUpdateSettings}
-              onResetSettings={handleResetSettings}
             />
           )}
 

@@ -642,6 +642,7 @@ function build6WWingBodyTruck(
 function build4WClosedBoxTruck(
   truck4W: Truck4WSettings,
   metrics: TruckGeometryMetrics,
+  useWheelArches: boolean,
 ): BuiltTruckShell {
   const group = new THREE.Group();
   const materials: THREE.Material[] = [];
@@ -862,7 +863,7 @@ function build4WClosedBoxTruck(
   const archStartX = -cargoLength * 0.5 + cargoLength * 0.56;
   const archCenterX = archStartX + archL * 0.5;
   const innerArchGeo = new THREE.BoxGeometry(archL, archH, archW);
-  for (const zSign of [-1, 1]) {
+  for (const zSign of useWheelArches ? [-1, 1] : []) {
     const innerArch = new THREE.Mesh(innerArchGeo, archMetalMat);
     innerArch.position.set(
       archCenterX,
@@ -1377,7 +1378,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
 
     const built =
       settings.vehicleType === '4w'
-        ? build4WClosedBoxTruck(settings.truck4W, metrics)
+        ? build4WClosedBoxTruck(settings.truck4W, metrics, settings.floorWheelArches !== false)
         : build6WWingBodyTruck(settings, metrics);
     built.updateOpenRatio(currentOpenRatioRef.current);
     scene.add(built.group);
@@ -1596,7 +1597,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
         <div className="flex items-center gap-2">
           <Truck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
           <span className="font-semibold text-slate-800 dark:text-slate-100">
-            {is4W ? t('vehicle4W') : t('view3DTruck')} (
+            {settings.vehicleName ?? (is4W ? t('vehicle4W') : t('view3DTruck'))} (
             {is4W
               ? `${settings.truck4W.width.toFixed(2)}×${settings.truck4W.length.toFixed(2)}×${settings.truck4W.height.toFixed(2)}m`
               : `${truckPallets.length}/${maxPalletsPerTruck}`}

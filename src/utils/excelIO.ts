@@ -503,7 +503,7 @@ export function exportPlanToExcel(
   const roundRows = plan.rounds.map((r) => ({
     Date: r.date ?? '',
     'Bin Time': r.binTime,
-    Vehicle: r.vehicleType.toUpperCase(),
+    Vehicle: plan.settings.vehicleName ?? r.vehicleType.toUpperCase(),
     Suppliers: r.suppliers.join(', '),
     'Trucks Used': r.trucksUsed,
     'Extra Truck': r.extraTruckRecommended ? 'YES' : 'NO',

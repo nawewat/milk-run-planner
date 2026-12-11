@@ -79,7 +79,26 @@ export const DEFAULT_6W_SETTINGS: Truck6WSettings = {
   height: 2.30,
 };
 
+export const VEHICLE_CATEGORIES = ['4-wheel', '6-wheel', '10-wheel', 'trailer', 'other'] as const;
+export type VehicleCategory = typeof VEHICLE_CATEGORIES[number];
+
+export interface VehicleProfile {
+  id: string;
+  name: string;
+  category: VehicleCategory;
+  loadingMode: 'floor' | 'pallet';
+  width: number;
+  length: number;
+  height: number;
+  floorBays?: number;
+  palletTiers?: number;
+}
+
 export interface PalletSettings {
+  vehicleProfiles?: VehicleProfile[];
+  selectedVehicleId?: string;
+  vehicleName?: string;
+  floorWheelArches?: boolean;
   vehicleType: VehicleType; // '6w' = 6W Pallet Truck, '4w' = 4W Closed Box Truck (Floor Load)
   truck4W: Truck4WSettings;
   truck6W: Truck6WSettings;
@@ -119,16 +138,7 @@ export const DEFAULT_TRUCK_SETTINGS: PalletSettings = {
   selectedPalletPresetId: 'preset-plastic-tgt',
 };
 
-export function applyPalletPreset(
-  current: PalletSettings,
-  preset: PalletPreset
-): Partial<PalletSettings> {
-  const calc = compute6WLayoutFromDims(
-    current.truck6W,
-    preset.width,
-    preset.length,
-    preset.maxTotalHeight
-  );
+export function applyPalletPreset(preset: PalletPreset): Partial<PalletSettings> {
   return {
     selectedPalletPresetId: preset.id,
     palletStyle: preset.style,
@@ -140,8 +150,6 @@ export function applyPalletPreset(
     palletScreenTextColor: preset.textColor,
     palletScreenBgColor: preset.screenBgColor ?? 'transparent',
     palletScreen: { ...preset.screen },
-    floorBays: calc.floorBays,
-    palletTiers: calc.palletTiers,
   };
 }
 

@@ -1,3 +1,4 @@
+import { VehicleSelect } from '../shared/VehicleSelect';
 import { roundKey } from '../../types/milkrun';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, LayoutGrid } from 'lucide-react';
@@ -15,6 +16,7 @@ export interface TruckViewProps {
   selectedBinTime: string;
   lang: Lang;
   darkMode: boolean;
+  onSelectVehicle: (id: string) => void;
   onSelectBinTime: (binTime: string) => void;
 }
 
@@ -24,6 +26,7 @@ export const TruckView: React.FC<TruckViewProps> = ({
   selectedBinTime,
   lang,
   darkMode,
+  onSelectVehicle,
   onSelectBinTime,
 }) => {
   const t = createT(lang);
@@ -77,7 +80,8 @@ export const TruckView: React.FC<TruckViewProps> = ({
   if (!activeRound) {
     return (
       <div className="panel-card py-16 text-center text-xs text-slate-400">
-        —
+        <VehicleSelect settings={settings} lang={lang} onChange={onSelectVehicle} />
+        <p>—</p>
       </div>
     );
   }
@@ -87,6 +91,7 @@ export const TruckView: React.FC<TruckViewProps> = ({
       {/* Top Bar: Bin Time Pills + Supplier Filter + 3D/2D Toggle */}
       <div className="no-print panel-card flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
+          <VehicleSelect settings={settings} lang={lang} onChange={onSelectVehicle} />
           {/* Bin Time Rounds */}
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">

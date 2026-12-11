@@ -1,3 +1,4 @@
+import { VehicleSelect } from '../shared/VehicleSelect';
 import { DatePicker, formatOrderDate } from '../shared/DatePicker';
 import { roundKey } from '../../types/milkrun';
 import React, { useMemo, useRef, useState } from 'react';
@@ -20,7 +21,6 @@ import { createT, type Lang } from '../../i18n/translations';
 import type {
   MilkRunPlanResult,
   PalletSettings,
-  VehicleType,
 } from '../../types/milkrun';
 import { PalletInspector, Truck3DView } from '../visualizer';
 
@@ -31,7 +31,7 @@ export interface DashboardViewProps {
   lang: Lang;
   darkMode: boolean;
   onSelectBinTime: (binTime: string) => void;
-  onChangeVehicleType: (vehicleType: VehicleType) => void;
+  onSelectVehicle: (id: string) => void;
   onOpenTruck3D: (binTime?: string) => void;
   onOpenOrders: () => void;
   onLoadSample: () => void;
@@ -45,7 +45,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   lang,
   darkMode,
   onSelectBinTime,
-  onChangeVehicleType,
+  onSelectVehicle,
   onOpenTruck3D,
   onOpenOrders,
   onLoadSample,
@@ -127,32 +127,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Top Toolbar: Vehicle 6W/4W Selector + Actions */}
       <div className="no-print flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          {/* 6W / 4W Segmented Vehicle Pill */}
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900">
-            <button
-              type="button"
-              onClick={() => onChangeVehicleType('6w')}
-              className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                settings.vehicleType === '6w'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-              }`}
-            >
-              {t('vehicle6W')}
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeVehicleType('4w')}
-              className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                settings.vehicleType === '4w'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-              }`}
-            >
-              {t('vehicle4W')}
-            </button>
-          </div>
-
+          <VehicleSelect settings={settings} lang={lang} onChange={onSelectVehicle} />
           <button type="button" onClick={onLoadSample} className="btn-flat">
             <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
             <span>{t('resetSample')}</span>
@@ -533,9 +508,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   {roundKey(modalRound)}
                 </span>
                 <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                  {settings.vehicleType === '4w'
-                    ? t('vehicle4W')
-                    : t('vehicle6W')}
+                  {settings.vehicleName ?? (settings.vehicleType === '4w' ? t('vehicle4W') : t('vehicle6W'))}
                 </span>
 
                 {/* Delivery Point Filter Pills (7D / 7E) */}

@@ -1,17 +1,15 @@
+import { VehicleMasterSettings } from './VehicleMasterSettings';
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, Check, Palette, Plus, RotateCcw, Save, Trash2, Truck, X } from 'lucide-react';
+import { Box, Check, Palette, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
 import {
   applyPalletPreset,
-  compute6WLayoutFromDims,
   DEFAULT_PALLET_PRESETS,
-  getMaxPalletsPerTruck,
   getNetStackableHeight,
   type PalletPreset,
   type PalletScreenSides,
   type PalletSettings,
   type PalletStyle,
-  type VehicleType,
 } from '../../types/milkrun';
 
 interface DimensionFieldProps {
@@ -89,35 +87,19 @@ export interface SettingsViewProps {
   settings: PalletSettings;
   lang: Lang;
   onUpdateSettings: (patch: Partial<PalletSettings>) => void;
-  onResetSettings: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
   lang,
   onUpdateSettings,
-  onResetSettings,
 }) => {
   const t = createT(lang);
   const [dimensionPreview, setDimensionPreview] = useState<Partial<PalletSettings>>();
   const displaySettings = { ...settings, ...dimensionPreview };
-  const maxPallets = getMaxPalletsPerTruck(displaySettings);
+  const [section, setSection] = useState<'vehicles' | 'pallets'>('vehicles');
   const netHeight = getNetStackableHeight(displaySettings);
 
-  const truck6Patch = (dimension: 'width' | 'length' | 'height', value: number) => {
-    const truck6W = { ...settings.truck6W, [dimension]: value };
-    const { floorBays, palletTiers } = compute6WLayoutFromDims(
-      truck6W, settings.palletWidth, settings.palletLength, settings.palletMaxTotalHeight
-    );
-    return { truck6W, floorBays, palletTiers };
-  };
-  const palletDimensionPatch = (dimension: 'palletWidth' | 'palletLength' | 'palletMaxTotalHeight', value: number) => {
-    const next = { ...settings, [dimension]: value };
-    const { floorBays, palletTiers } = compute6WLayoutFromDims(
-      next.truck6W, next.palletWidth, next.palletLength, next.palletMaxTotalHeight
-    );
-    return { [dimension]: value, floorBays, palletTiers };
-  };
   const presets =
     settings.palletPresets && settings.palletPresets.length > 0
       ? settings.palletPresets
@@ -214,7 +196,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const nextPresets = [...presets, newPreset];
     onUpdateSettings({
       palletPresets: nextPresets,
-      ...applyPalletPreset(settings, newPreset),
+      ...applyPalletPreset(newPreset),
     });
     setAddName('');
     setShowAddForm(false);
@@ -233,211 +215,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     });
   };
 
-  const handleVehicleType = (vehicleType: VehicleType) => {
-    onUpdateSettings({ vehicleType });
-  };
-
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      {/* Vehicle Type Card (6W Pallet vs 4W Floor Box Truck) */}
-      <div className="panel-card overflow-hidden">
+    <div className="w-full space-y-4">
+      <div className="flex gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900"
+        role="group" aria-label={t('navSettings')}>
+        <button type="button" aria-pressed={section === 'vehicles'} className={section === 'vehicles' ? 'btn-primary' : 'btn-flat'}
+          onClick={() => setSection('vehicles')}>{lang === 'th' ? 'รถ Master' : 'Vehicle master'}</button>
+        <button type="button" aria-pressed={section === 'pallets'} className={section === 'pallets' ? 'btn-primary' : 'btn-flat'}
+          onClick={() => setSection('pallets')}>{lang === 'th' ? 'พาเลท' : 'Pallets'}</button>
+      </div>
+
+      {section === 'vehicles' ? <VehicleMasterSettings settings={settings} lang={lang} onUpdateSettings={onUpdateSettings} /> :
+      <section className="panel-card overflow-hidden">
         <div className="panel-header">
-          <span>{t('settingsTitle')}</span>
-          <button
-            type="button"
-            onClick={onResetSettings}
-            className="btn-flat py-1 text-[11.5px]"
-          >
-            <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
-            <span>{t('resetDefaults')}</span>
-          </button>
+          <span>{lang === 'th' ? 'ตั้งค่าพาเลท' : 'Pallet settings'}</span>
+          <button type="button" className="btn-flat" onClick={() => {
+            const preset = DEFAULT_PALLET_PRESETS[1];
+            const previous = presets.filter((entry) => entry.id !== preset.id);
+            onUpdateSettings({ ...applyPalletPreset(preset), palletPresets: [preset, ...previous], usePalletBase: true });
+          }}><RotateCcw className="h-3.5 w-3.5" />{t('resetDefaults')}</button>
         </div>
-
-        <div className="divide-y divide-slate-100 dark:divide-slate-800">
-          {/* Vehicle Type Selector */}
-          <div className="space-y-3 p-5">
-            <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-              {t('vehicleType')}
-            </div>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => handleVehicleType('6w')}
-                className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all ${
-                  settings.vehicleType === '6w'
-                    ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600 dark:bg-indigo-950/50'
-                    : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
-                }`}
-              >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white">
-                  <Truck className="h-4 w-4" />
-                </span>
-                <div>
-                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                    {t('vehicle6W')}
-                  </div>
-                  <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                    {settings.floorBays}B × {settings.palletTiers}T = {maxPallets}P
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleVehicleType('4w')}
-                className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-all ${
-                  settings.vehicleType === '4w'
-                    ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600 dark:bg-indigo-950/50'
-                    : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:hover:bg-slate-800'
-                }`}
-              >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-600 text-white">
-                  <Truck className="h-4 w-4" />
-                </span>
-                <div>
-                  <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                    {t('vehicle4W')}
-                  </div>
-                  <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                    {settings.truck4W.width.toFixed(2)} ×{' '}
-                    {settings.truck4W.length.toFixed(2)} ×{' '}
-                    {settings.truck4W.height.toFixed(2)} m
-                  </div>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          {/* 4-Wheel Closed Box Truck Dimensions (No Pallet) */}
-          <div className="space-y-3.5 p-5">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
-              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-sky-50 text-sky-600 dark:bg-sky-950 dark:text-sky-400">
-                <Truck className="h-3.5 w-3.5" />
-              </span>
-              <span>{t('truck4WDimensions')}</span>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-              <div>
-                <DimensionField label={t('colWidth')} lang={lang} value={settings.truck4W.width}
-                  min={1} max={2.5}
-                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { truck4W: { ...settings.truck4W, width: value } })}
-                  onCommit={(value) => onUpdateSettings({ truck4W: { ...settings.truck4W, width: value } })}
-                />
-              </div>
-
-              <div>
-                <DimensionField label={t('colLength')} lang={lang} value={settings.truck4W.length}
-                  min={1.5} max={6}
-                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { truck4W: { ...settings.truck4W, length: value } })}
-                  onCommit={(value) => onUpdateSettings({ truck4W: { ...settings.truck4W, length: value } })}
-                />
-              </div>
-
-              <div>
-                <DimensionField label={t('colHeight')} lang={lang} value={settings.truck4W.height}
-                  min={1} max={2.5}
-                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { truck4W: { ...settings.truck4W, height: value } })}
-                  onCommit={(value) => onUpdateSettings({ truck4W: { ...settings.truck4W, height: value } })}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* 6-Wheel Truck Dimensions (Auto-calculates Bays & Tiers) */}
-          <div className="space-y-3.5 p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
-                <span className="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400">
-                  <Truck className="h-3.5 w-3.5" />
-                </span>
-                <span>{t('truck6WDimensions')}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const calc = compute6WLayoutFromDims(
-                    settings.truck6W,
-                    settings.palletWidth,
-                    settings.palletLength,
-                    settings.palletMaxTotalHeight
-                  );
-                  onUpdateSettings({
-                    floorBays: calc.floorBays,
-                    palletTiers: calc.palletTiers,
-                  });
-                }}
-                className="btn-flat py-1 text-[11px] text-indigo-600 dark:text-indigo-400"
-              >
-                <span>{t('autoCalcBaysTiers')}</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-              <div>
-                <DimensionField label={t('colWidth')} lang={lang} value={settings.truck6W.width}
-                  min={1.2} max={3}
-                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : truck6Patch('width', value))}
-                  onCommit={(value) => onUpdateSettings(truck6Patch('width', value))}
-                />
-              </div>
-              <div>
-                <DimensionField label={t('colLength')} lang={lang} value={settings.truck6W.length}
-                  min={2.5} max={14}
-                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : truck6Patch('length', value))}
-                  onCommit={(value) => onUpdateSettings(truck6Patch('length', value))}
-                />
-              </div>
-              <div>
-                <DimensionField label={t('colHeight')} lang={lang} value={settings.truck6W.height}
-                  min={1.2} max={3.5}
-                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : truck6Patch('height', value))}
-                  onCommit={(value) => onUpdateSettings(truck6Patch('height', value))}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* 6-Wheel Truck Layout */}
-          <div className="space-y-3.5 p-5">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
-              <span className="flex h-6 w-6 items-center justify-center rounded-md bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400">
-                <Truck className="h-3.5 w-3.5" />
-              </span>
-              <span>
-                {t('truckDimensions')} ({t('vehicle6W')})
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-              <div>
-                <DimensionField label={t('floorBays')} lang={lang} value={settings.floorBays}
-                  min={1} max={30} whole
-                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { floorBays: value })}
-                  onCommit={(value) => onUpdateSettings({ floorBays: value })}
-                />
-              </div>
-
-              <div>
-                <DimensionField label={t('palletTiers')} lang={lang} value={settings.palletTiers}
-                  min={1} max={4} whole
-                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { palletTiers: value })}
-                  onCommit={(value) => onUpdateSettings({ palletTiers: value })}
-                />
-              </div>
-
-              <div>
-                <div className="mb-1 text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {t('maxPalletsPerTruck')}
-                </div>
-                <div className="flex h-[30px] items-center rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 font-mono text-xs font-bold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
-                  {maxPallets} {t('palletsUnit')}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 6-Wheel Pallet Dimensions & Base Toggle */}
+        <div className="grid divide-y divide-slate-100 dark:divide-slate-800 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] xl:divide-x xl:divide-y-0">
           <div className="space-y-3.5 p-5">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
               <span className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400">
@@ -450,24 +248,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div>
                 <DimensionField label={t('palletWidth')} lang={lang} value={settings.palletWidth}
                   min={0.4} max={2.4}
-                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : palletDimensionPatch('palletWidth', value))}
-                  onCommit={(value) => onUpdateSettings(palletDimensionPatch('palletWidth', value))}
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { palletWidth: value })}
+                  onCommit={(value) => onUpdateSettings({ palletWidth: value })}
                 />
               </div>
 
               <div>
                 <DimensionField label={t('palletLength')} lang={lang} value={settings.palletLength}
                   min={0.4} max={2.4}
-                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : palletDimensionPatch('palletLength', value))}
-                  onCommit={(value) => onUpdateSettings(palletDimensionPatch('palletLength', value))}
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { palletLength: value })}
+                  onCommit={(value) => onUpdateSettings({ palletLength: value })}
                 />
               </div>
 
               <div>
                 <DimensionField label={t('palletMaxHeight')} lang={lang} value={settings.palletMaxTotalHeight}
                   min={0.5} max={2.5}
-                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : palletDimensionPatch('palletMaxTotalHeight', value))}
-                  onCommit={(value) => onUpdateSettings(palletDimensionPatch('palletMaxTotalHeight', value))}
+                  onPreview={(value) => setDimensionPreview(value === undefined ? undefined : { palletMaxTotalHeight: value })}
+                  onCommit={(value) => onUpdateSettings({ palletMaxTotalHeight: value })}
                 />
               </div>
             </div>
@@ -744,7 +542,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) => {
                       const found = presets.find((p) => p.id === e.target.value);
                       if (found) {
-                        onUpdateSettings(applyPalletPreset(settings, found));
+                        onUpdateSettings(applyPalletPreset(found));
                       }
                     }}
                     className="input-compact flex-1 font-medium"
@@ -977,7 +775,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
         </div>
-      </div>
+      </section>}
     </div>
   );
 };

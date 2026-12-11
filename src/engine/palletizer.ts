@@ -336,7 +336,7 @@ export function isBoxOutwardFacing(
   );
 }
 
-function chooseOutwardLabelEdge(
+export function chooseOutwardLabelEdge(
   box: Rect2D,
   allBoxes: readonly Rect2D[],
   preferred?: LabelEdge
@@ -1547,7 +1547,7 @@ function build4WFloorDraftsForRound(
   const netH = getNetStackableHeight(eff);
   if (netH <= EPS) return [];
 
-  const wheelArches = get4WWheelArchZones(eff.palletWidth, eff.palletLength);
+  const wheelArches = settings.floorWheelArches === false ? [] : get4WWheelArchZones(eff.palletWidth, eff.palletLength);
 
   // Build Layer 0 avoiding inner wheel arches using tight placement
   const buildFloorAwareLayers = (
