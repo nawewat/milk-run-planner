@@ -1815,25 +1815,76 @@ function build6WDraftsForDeliveryPoint(
     }
   }
 
-  // Within the SAME delivery point, consolidate remaining partial pallets across Box Types
-  // (e.g. TP-Box bottom + CB1/Color top) whenever it saves pallets!
-  if (remainderCandidates.length >= 2) {
-    const remStackable: BuiltLayer[] = [];
-    const remCaps: BuiltLayer[] = [];
-    for (const d of remainderCandidates) {
+  // Within the SAME delivery point:
+  // 1) Try placing single-layer remainders onto existing fullDrafts with flat full top & headroom
+  const unmergedRemainders: PalletDraft[] = [];
+  for (const cand of remainderCandidates) {
+    if (cand.layers.length === 1) {
+      const remL = cand.layers[0];
+      let merged = false;
+      for (let i = 0; i < fullDrafts.length; i++) {
+        const fd = fullDrafts[i];
+        if (fd.noPalletStack) continue;
+        if (fd.usedHeight + remL.height > netH + EPS) continue;
+        const topL = fd.layers[fd.layers.length - 1];
+        if (!topL || topL.isPartial || !topL.boxStackable || topL.noPalletStack) {
+          continue;
+        }
+        if (isLayerSupportedBy(remL, topL)) {
+          fullDrafts[i] = makeDraftFromLayers(
+            [...fd.layers, remL],
+            fd.primaryBoxType,
+            fd.isFloorZone
+          );
+          merged = true;
+          break;
+        }
+      }
+      if (merged) continue;
+    }
+    unmergedRemainders.push(cand);
+  }
+
+  // 2) Unpack & 2D-repack remaining partial pallets side-by-side before forming new pallets
+  if (unmergedRemainders.length >= 2) {
+    const orderCounts = new Map<string, { order: ResolvedOrderItem; qty: number }>();
+    for (const d of unmergedRemainders) {
       for (const l of d.layers) {
-        if (l.boxStackable && !l.noPalletStack) remStackable.push(l);
-        else remCaps.push(l);
+        for (const b of l.boxes) {
+          const k = `${b.order.id}||${b.order.boxNo}||${b.order.movedFromBinTime ?? ''}`;
+          const cur = orderCounts.get(k);
+          if (cur) cur.qty++;
+          else orderCounts.set(k, { order: b.order, qty: 1 });
+        }
       }
     }
+    const unpacked = Array.from(orderCounts.values()).map((v) => ({
+      ...v.order,
+      qtyBox: v.qty,
+    }));
+    const remStackableOrders = unpacked.filter((o) => o.boxStackable && !o.noPalletStack);
+    const remCapOrders = unpacked.filter((o) => !o.boxStackable || o.noPalletStack);
 
-    const consolidated = packLayersIntoDrafts(remStackable, remCaps, netH);
-    if (consolidated.length < remainderCandidates.length) {
+    const repackedStackable = buildLayersForBucket(
+      remStackableOrders,
+      remStackableOrders[0]?.boxType ?? 'Mixed',
+      true,
+      settings
+    );
+    const repackedCaps = buildLayersForBucket(
+      remCapOrders,
+      remCapOrders[0]?.boxType ?? 'Mixed',
+      false,
+      settings
+    );
+
+    const consolidated = packLayersIntoDrafts(repackedStackable, repackedCaps, netH);
+    if (consolidated.length < unmergedRemainders.length) {
       return [...fullDrafts, ...consolidated];
     }
   }
 
-  return [...fullDrafts, ...remainderCandidates];
+  return [...fullDrafts, ...unmergedRemainders];
 }
 
 /**
