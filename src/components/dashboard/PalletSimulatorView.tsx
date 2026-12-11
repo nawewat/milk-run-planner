@@ -348,6 +348,10 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     );
   }, []);
 
+  const handleSelectBoxObj = useCallback((b: PlacedBox | null) => {
+    setSelectedBoxId(b?.id ?? null);
+  }, []);
+
   const handleDeleteBox = useCallback((boxId: string) => {
     setSimBoxes((prev) => prev.filter((b) => b.id !== boxId));
     setSelectedBoxId((cur) => (cur === boxId ? null : cur));
@@ -730,7 +734,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               pallet={pallet}
               settings={settings}
               selectedBoxId={selectedBoxId}
-              onSelectBox={(b) => setSelectedBoxId(b?.id ?? null)}
+              onSelectBox={handleSelectBoxObj}
               lang={lang}
               darkMode={darkMode}
               interactiveMode

@@ -36,6 +36,7 @@ export interface BuiltLayer {
   boxes: LayerBoxPlacement[];
   areaUsed: number;
   areaUtilizationPct: number;
+  isPartial?: boolean;
 }
 
 export interface PalletDraft {
@@ -900,7 +901,8 @@ function finalizeLayer(
   boxType: string,
   boxStackable: boolean,
   boxes: LayerBoxPlacement[],
-  deckArea: number
+  deckArea: number,
+  isPartial = false
 ): BuiltLayer {
   let maxH = 0;
   let areaUsed = 0;
@@ -919,6 +921,7 @@ function finalizeLayer(
     boxes,
     areaUsed: roundCoord(areaUsed),
     areaUtilizationPct: areaPct,
+    isPartial,
   };
 }
 
@@ -1054,9 +1057,9 @@ function buildLayersForBucket(
 
   const layers: BuiltLayer[] = [];
 
-  // Phase 1: Full homogeneous layers (>= 80% deck area utilization)
+  // Phase 1: Full homogeneous layers (>= 65% deck area utilization)
   for (const pool of pools) {
-    if (pool.layerCapacity <= 0 || pool.homogeneousAreaPct < 80) continue;
+    if (pool.layerCapacity <= 0 || pool.homogeneousAreaPct < 65) continue;
     if (pool.remaining < pool.layerCapacity) continue;
 
     const template = computeBestHomogeneousLayer(
@@ -1072,7 +1075,8 @@ function buildLayersForBucket(
           boxType,
           boxStackable,
           template.map((b) => ({ ...b })),
-          deckArea
+          deckArea,
+          false
         )
       );
       pool.remaining -= template.length;
@@ -1088,8 +1092,13 @@ function buildLayersForBucket(
     const attempt = packMixedTightLayer(activePools, seed, eff, !is4W);
     if (attempt.boxes.length === 0) break;
 
+    const layerArea = attempt.boxes.reduce((s, b) => s + b.width * b.length, 0);
+    const areaPct = Math.min(100, round1((layerArea / deckArea) * 100));
+    const isPartial =
+      attempt.boxes.length < seed.layerCapacity && areaPct < 68;
+
     layers.push(
-      finalizeLayer(boxType, boxStackable, attempt.boxes, deckArea)
+      finalizeLayer(boxType, boxStackable, attempt.boxes, deckArea, isPartial)
     );
     for (const [poolId, qty] of attempt.consumed.entries()) {
       const pool = pools.find((p) => p.poolId === poolId);
@@ -1218,6 +1227,62 @@ export function selectBestLayerSubset(
   return { chosen, remaining };
 }
 
+function isLayerSupportedBy(upper: BuiltLayer, lower: BuiltLayer): boolean {
+  if (lower.isPartial) return false;
+  if (lower.boxes.length === 0) return false;
+  for (const ub of upper.boxes) {
+    const ubArea = ub.width * ub.length;
+    if (ubArea <= EPS) continue;
+    let supported = 0;
+    for (const lb of lower.boxes) {
+      const ix = Math.max(0, Math.min(ub.x + ub.width, lb.x + lb.width) - Math.max(ub.x, lb.x));
+      const iy = Math.max(0, Math.min(ub.y + ub.length, lb.y + lb.length) - Math.max(ub.y, lb.y));
+      supported += ix * iy;
+    }
+    if (supported < ubArea * 0.85 - EPS) return false;
+  }
+  return true;
+}
+
+function alignUpperLayerToLower(
+  upper: BuiltLayer,
+  lower: BuiltLayer
+): BuiltLayer {
+  if (upper.boxes.length === 0 || upper.boxes.length > lower.boxes.length) {
+    return upper;
+  }
+  const usedSlots = new Set<number>();
+  const aligned: LayerBoxPlacement[] = [];
+  for (const ub of upper.boxes) {
+    const uw = Math.min(ub.width, ub.length);
+    const ul = Math.max(ub.width, ub.length);
+    let matchIdx = -1;
+    for (let j = 0; j < lower.boxes.length; j++) {
+      if (usedSlots.has(j)) continue;
+      const lb = lower.boxes[j];
+      const lw = Math.min(lb.width, lb.length);
+      const ll = Math.max(lb.width, lb.length);
+      if (Math.abs(uw - lw) < 0.015 && Math.abs(ul - ll) < 0.015) {
+        matchIdx = j;
+        break;
+      }
+    }
+    if (matchIdx < 0) return upper;
+    usedSlots.add(matchIdx);
+    const slot = lower.boxes[matchIdx];
+    aligned.push({
+      ...ub,
+      x: slot.x,
+      y: slot.y,
+      width: slot.width,
+      length: slot.length,
+      rotated: slot.rotated,
+      labelEdge: slot.labelEdge,
+    });
+  }
+  return { ...upper, boxes: aligned };
+}
+
 function makeDraftFromLayers(
   layers: BuiltLayer[],
   fallbackBoxType?: string,
@@ -1227,11 +1292,19 @@ function makeDraftFromLayers(
     const aTier = !a.boxStackable ? 2 : a.noPalletStack ? 1 : 0;
     const bTier = !b.boxStackable ? 2 : b.noPalletStack ? 1 : 0;
     if (aTier !== bTier) return aTier - bTier;
+    const aPart = a.isPartial ? 1 : 0;
+    const bPart = b.isPartial ? 1 : 0;
+    if (aPart !== bPart) return aPart - bPart;
     if (Math.abs(b.areaUtilizationPct - a.areaUtilizationPct) > EPS) {
       return b.areaUtilizationPct - a.areaUtilizationPct;
     }
     return b.height - a.height;
   });
+
+  // Align upper boxes flush with matching lower slots so edges always line up
+  for (let i = 1; i < ordered.length; i++) {
+    ordered[i] = alignUpperLayerToLower(ordered[i], ordered[i - 1]);
+  }
 
   const distinctTypes = new Set<string>();
   const countByType = new Map<string, number>();
@@ -1301,36 +1374,68 @@ function packLayersIntoDrafts(
   isFloorZone?: boolean
 ): PalletDraft[] {
   const drafts: PalletDraft[] = [];
-  let remainingStackable = [...stackableLayers];
+  let fullStackable = stackableLayers.filter((l) => !l.isPartial);
+  const partialStackable = stackableLayers.filter((l) => Boolean(l.isPartial));
 
   const sortedCaps = [...capLayers].sort((a, b) => b.height - a.height);
   for (const cap of sortedCaps) {
     const headroom = round3(netH - cap.height);
     const base: BuiltLayer[] = [];
-    if (headroom > EPS && remainingStackable.length > 0) {
+    if (headroom > EPS && fullStackable.length > 0) {
       const { chosen, remaining } = selectBestLayerSubset(
-        remainingStackable,
+        fullStackable,
         headroom
       );
-      base.push(...chosen);
-      remainingStackable = remaining;
+      if (
+        chosen.length > 0 &&
+        (isFloorZone || isLayerSupportedBy(cap, chosen[chosen.length - 1]))
+      ) {
+        base.push(...chosen);
+        fullStackable = remaining;
+      }
     }
     drafts.push(
       makeDraftFromLayers([...base, cap], fallbackBoxType, isFloorZone)
     );
   }
 
-  while (remainingStackable.length > 0) {
+  while (fullStackable.length > 0) {
     const { chosen, remaining } = selectBestLayerSubset(
-      remainingStackable,
+      fullStackable,
       netH
     );
     if (chosen.length === 0) {
-      const single = remainingStackable.shift()!;
+      const single = fullStackable.shift()!;
       drafts.push(makeDraftFromLayers([single], fallbackBoxType, isFloorZone));
     } else {
       drafts.push(makeDraftFromLayers(chosen, fallbackBoxType, isFloorZone));
-      remainingStackable = remaining;
+      fullStackable = remaining;
+    }
+  }
+
+  // Partial stackable layers can ONLY sit on top of a full supporting base (never beneath another layer)
+  for (const part of partialStackable) {
+    let placedOnExisting = false;
+    for (let i = 0; i < drafts.length; i++) {
+      const d = drafts[i];
+      if (d.noPalletStack) continue;
+      if (d.usedHeight + part.height > netH + EPS) continue;
+      const topL = d.layers[d.layers.length - 1];
+      if (!topL || topL.isPartial || !topL.boxStackable || topL.noPalletStack) {
+        continue;
+      }
+      if (isFloorZone || isLayerSupportedBy(part, topL)) {
+        drafts[i] = makeDraftFromLayers(
+          [...d.layers, part],
+          fallbackBoxType,
+          isFloorZone
+        );
+        placedOnExisting = true;
+        break;
+      }
+    }
+    if (!placedOnExisting) {
+      drafts.push(makeDraftFromLayers([part], fallbackBoxType, isFloorZone));
     }
   }
 

@@ -100,12 +100,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const handleModalPalletClick = (palletNumber: number) => {
     setModalSelectedPalletNo(palletNumber);
-    window.setTimeout(() => {
-      modalInspectorRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'nearest',
-      });
-    }, 60);
   };
 
   return (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   BoxMasterManager,
   DashboardView,
@@ -327,6 +327,7 @@ export function App() {
     () => calculateMilkRunPlan(orders, fgMasters, boxMasters, settings, savedPatterns),
     [orders, fgMasters, boxMasters, settings, savedPatterns]
   );
+  const deferredPlan = useDeferredValue(plan);
 
   useEffect(() => {
     if (plan.rounds.length === 0) {
@@ -405,7 +406,7 @@ export function App() {
 
           {activePage === 'truck3d' && (
             <TruckView
-              plan={plan}
+              plan={deferredPlan}
               settings={settings}
               selectedBinTime={selectedBinTime}
               lang={lang}

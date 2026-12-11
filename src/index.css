@@ -18,7 +18,7 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    scroll-behavior: smooth;
+    overflow-anchor: none;
   }
 
   body {
@@ -27,6 +27,7 @@
     margin: 0;
     font-size: 13px;
     line-height: 1.5;
+    overflow-anchor: none;
   }
 
   .dark body {

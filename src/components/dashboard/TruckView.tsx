@@ -71,12 +71,6 @@ export const TruckView: React.FC<TruckViewProps> = ({
 
   const handleSelectPalletFrom3D = (palletNumber: number) => {
     setSelectedPalletNumber(palletNumber);
-    window.setTimeout(() => {
-      inspectorRef.current?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start',
-      });
-    }, 60);
   };
 
   if (!activeRound) {

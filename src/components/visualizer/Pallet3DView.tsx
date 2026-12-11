@@ -235,7 +235,7 @@ const Pallet3DSvgFallback: React.FC<{
   );
 };
 
-export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
+export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
   pallet,
   settings: rawSettings,
   highlightedLayerIndex = null,
@@ -293,7 +293,11 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const contentRootRef = useRef<THREE.Group | null>(null);
+  const selectOutlineRootRef = useRef<THREE.Group | null>(null);
   const boxLookupRef = useRef<Map<string, PlacedBox>>(new Map());
+  const boxCenterLookupRef = useRef<
+    Map<string, { box: PlacedBox; center: { x: number; y: number; z: number } }>
+  >(new Map());
   const textureFactoryRef = useRef<BoxTextureFactory | null>(null);
   const spriteDisposersRef = useRef<Array<() => void>>([]);
   const onSelectBoxRef = useRef(onSelectBox);
@@ -407,6 +411,10 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     const contentRoot = new THREE.Group();
     scene.add(contentRoot);
     contentRootRef.current = contentRoot;
+
+    const selectOutlineRoot = new THREE.Group();
+    scene.add(selectOutlineRoot);
+    selectOutlineRootRef.current = selectOutlineRoot;
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -551,6 +559,10 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
       if (contentRootRef.current) {
         disposeObjectGeometries(contentRootRef.current);
       }
+      if (selectOutlineRootRef.current) {
+        disposeObjectGeometries(selectOutlineRootRef.current);
+      }
+      selectOutlineRootRef.current = null;
       spriteDisposersRef.current.forEach((fn) => fn());
       spriteDisposersRef.current = [];
       textureFactoryRef.current?.dispose();
@@ -585,12 +597,14 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     disposeObjectGeometries(root);
     root.clear();
     boxLookupRef.current.clear();
+    boxCenterLookupRef.current.clear();
     spriteDisposersRef.current.forEach((fn) => fn());
     spriteDisposersRef.current = [];
-    textureFactoryRef.current?.dispose();
 
-    const factory = new BoxTextureFactory();
-    textureFactoryRef.current = factory;
+    if (!textureFactoryRef.current) {
+      textureFactoryRef.current = new BoxTextureFactory();
+    }
+    const factory = textureFactoryRef.current;
     const disposableMats: THREE.Material[] = [];
     const disposableTextures: THREE.Texture[] = [];
 
@@ -733,14 +747,14 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
 
       for (const box of layer.boxes) {
         boxLookupRef.current.set(box.id, box);
-        const isSelected = activeSelectedId === box.id;
         const geo = new THREE.BoxGeometry(box.width, box.height, box.length);
         const mats = factory.createMaterialsForPlacedBox(box, {
           dimmed: isDimmed,
-          highlighted: isSelected,
+          highlighted: false,
         });
         const mesh = new THREE.Mesh(geo, mats);
         const center = placedBoxToThreeCenter(box, settings, extraZ);
+        boxCenterLookupRef.current.set(box.id, { box, center });
         mesh.position.set(center.x, center.y, center.z);
         mesh.castShadow = !isDimmed;
         mesh.receiveShadow = true;
@@ -771,19 +785,6 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
           warnOutline.position.set(center.x, center.y, center.z);
           root.add(warnOutline);
         }
-
-        if (isSelected) {
-          const edges = new THREE.EdgesGeometry(
-            new THREE.BoxGeometry(
-              box.width + 0.012,
-              box.height + 0.012,
-              box.length + 0.012,
-            ),
-          );
-          const outline = new THREE.LineSegments(edges, selectOutlineMat);
-          outline.position.set(center.x, center.y, center.z);
-          root.add(outline);
-        }
       }
     });
 
@@ -797,9 +798,34 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     exploded,
     visibleLayers,
     highlightedLayerIndex,
-    activeSelectedId,
     webglError,
   ]);
+
+  // Lightweight selection outline update (instant 0ms click response without rebuilding 3D scene)
+  useEffect(() => {
+    const outlineRoot = selectOutlineRootRef.current;
+    if (!outlineRoot || webglError) return;
+    disposeObjectGeometries(outlineRoot);
+    outlineRoot.clear();
+    if (!activeSelectedId) return;
+    const entry = boxCenterLookupRef.current.get(activeSelectedId);
+    if (!entry) return;
+    const { box, center } = entry;
+    const edges = new THREE.EdgesGeometry(
+      new THREE.BoxGeometry(
+        box.width + 0.014,
+        box.height + 0.014,
+        box.length + 0.014,
+      ),
+    );
+    const mat = new THREE.LineBasicMaterial({ color: '#2563eb' });
+    const outline = new THREE.LineSegments(edges, mat);
+    outline.position.set(center.x, center.y, center.z);
+    outlineRoot.add(outline);
+    return () => {
+      mat.dispose();
+    };
+  }, [activeSelectedId, pallet, exploded, visibleLayers, settings, webglError]);
 
   const maxLayers = Math.max(1, pallet.layers.length);
   const netMax = getNetStackableHeight(settings);
@@ -1064,4 +1090,4 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
       </div>
     </div>
   );
-};
+});
