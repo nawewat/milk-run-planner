@@ -1862,8 +1862,8 @@ function build6WDraftsForDeliveryPoint(
       ...v.order,
       qtyBox: v.qty,
     }));
-    const remStackableOrders = unpacked.filter((o) => o.boxStackable && !o.noPalletStack);
-    const remCapOrders = unpacked.filter((o) => !o.boxStackable || o.noPalletStack);
+    const remStackableOrders = unpacked.filter((o) => o.boxStackable);
+    const remCapOrders = unpacked.filter((o) => !o.boxStackable);
 
     const repackedStackable = buildLayersForBucket(
       remStackableOrders,
