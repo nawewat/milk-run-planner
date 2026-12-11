@@ -202,9 +202,9 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
         </div>
       </div>
 
-      <div className="relative flex flex-1 flex-col items-center justify-center p-3">
+      <div className="relative min-h-0 flex-1 p-1.5">
         <div
-          className={`w-full max-w-[440px] rounded-xl border-2 border-dashed p-2 transition ${
+          className={`h-full w-full rounded-xl border border-dashed transition ${
             isDragOver
               ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/30'
               : 'border-slate-200 bg-slate-50/60 dark:border-slate-700 dark:bg-slate-900/50'
@@ -213,7 +213,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
           <svg
             ref={svgRef}
             viewBox={`0 0 ${vbW} ${vbH}`}
-            className="h-auto max-h-[clamp(12rem,calc(100dvh-26rem),32rem)] w-full select-none touch-none"
+            className="h-full w-full select-none touch-none"
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
@@ -444,23 +444,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
           </svg>
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
-          <span>
-            {lang === 'th'
-              ? '• ลากกล่องเพื่อย้ายตำแหน่งอิสระ'
-              : '• Drag boxes freely anywhere'}
-          </span>
-          <span>
-            {lang === 'th'
-              ? '• ดับเบิลคลิกที่กล่องเพื่อหมุน 90°'
-              : '• Double-click a box to rotate 90°'}
-          </span>
-          <span>
-            {lang === 'th'
-              ? '• Tag หันออกด้านนอกอัตโนมัติ'
-              : '• Tag faces outward automatically'}
-          </span>
-        </div>
+
       </div>
     </div>
   );

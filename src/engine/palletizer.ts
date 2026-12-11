@@ -1266,13 +1266,13 @@ export function isLayerSupportedBy(upper: BuiltLayer, lower: BuiltLayer, allowUn
   return true;
 }
 
-function placeRemainderOnUnevenLayer(
+function placeLayerOnSupport(
   remainder: BuiltLayer,
   top: BuiltLayer,
   settings: PalletSettings,
 ): BuiltLayer | undefined {
   const levelBoxes = top.boxes.filter((box) => Math.abs(top.height - box.height) <= EPS);
-  if (levelBoxes.length === top.boxes.length || !levelBoxes.length) return undefined;
+  if (!levelBoxes.length) return undefined;
   if (isLayerSupportedBy(remainder, top, true)) return remainder;
 
   // Translate the whole layer to a supporting edge. Box orientations and label sightlines stay intact.
@@ -1755,6 +1755,116 @@ function fillPartialLayersWithSmallRemainders(
 }
 
 /**
+ * Check pairs that were separated by SKU or the height-based remainder threshold.
+ * Work within one delivery point and only replace the originals if both fit on one deck.
+ */
+function mergeCompatibleDrafts(
+  drafts: PalletDraft[],
+  settings: PalletSettings,
+  netHeight: number,
+): PalletDraft[] {
+  const deckArea = settings.palletWidth * settings.palletLength;
+  const volume = (draft: PalletDraft) => draft.layers.reduce((total, layer) =>
+    total + layer.boxes.reduce((sum, box) => sum + box.width * box.length * box.height, 0), 0);
+  const candidates = drafts.map((draft) => ({ draft, volume: volume(draft) }));
+
+  const mergeStack = (lower: PalletDraft, upper: PalletDraft, uneven: boolean) => {
+    const supportingLayer = lower.layers.at(-1);
+    if (!supportingLayer?.boxStackable || lower.usedHeight + upper.usedHeight > netHeight + EPS) return;
+    const differentHeights = supportingLayer.boxes.some((box) => supportingLayer.height - box.height > EPS);
+    if (differentHeights !== uneven) return;
+    const bottom = placeLayerOnSupport(upper.layers[0], supportingLayer, settings);
+    if (!bottom) return;
+    // Translate the whole upper draft so support between its own layers stays the same.
+    const dx = bottom.boxes[0].x - upper.layers[0].boxes[0].x;
+    const dy = bottom.boxes[0].y - upper.layers[0].boxes[0].y;
+    const rest = upper.layers.slice(1).map((layer) => ({
+      ...layer,
+      boxes: layer.boxes.map((box) => ({ ...box, x: roundCoord(box.x + dx), y: roundCoord(box.y + dy) })),
+    }));
+    if (rest.some((layer) => layer.boxes.some((box) =>
+      !isBoxWithinPalletBounds(box.x, box.y, box.width, box.length, settings)))) return;
+    return {
+      ...lower,
+      layers: [...lower.layers, { ...bottom, unevenSupport: uneven || bottom.unevenSupport }, ...rest],
+      usedHeight: round3(lower.usedHeight + upper.usedHeight),
+      isMixedRemainder: lower.isMixedRemainder || upper.isMixedRemainder || lower.primaryBoxType !== upper.primaryBoxType,
+      noPalletStack: lower.noPalletStack || upper.noPalletStack || uneven,
+      hasMovedItems: lower.hasMovedItems || upper.hasMovedItems,
+    };
+  };
+
+  const repackTopLayer = (base: PalletDraft, extra: PalletDraft, uneven: boolean) => {
+    if (extra.layers.length !== 1) return;
+    const top = base.layers.at(-1)!;
+    const support = base.layers.at(-2);
+    const boxes = [...top.boxes, ...extra.layers[0].boxes];
+    const footprint = boxes.reduce((sum, box) => sum + box.width * box.length, 0);
+    if (footprint > deckArea + EPS) return;
+    const differentHeights = boxes.some((box) => Math.abs(box.height - boxes[0].height) > EPS);
+    if (differentHeights !== uneven) return;
+    const counts = new Map<string, { order: ResolvedOrderItem; qty: number }>();
+    for (const box of boxes) {
+      const entry = counts.get(box.order.id);
+      if (entry) entry.qty++;
+      else counts.set(box.order.id, { order: box.order, qty: 1 });
+    }
+    const pools: OrderPool[] = [...counts.values()].map(({ order, qty }, poolId) => ({
+      poolId, order, remaining: qty, layerCapacity: qty, homogeneousAreaPct: 0,
+    }));
+    for (const seed of pools) {
+      const packed = packMixedTightLayer(pools, seed, settings, true).boxes;
+      if (packed.length !== boxes.length ||
+        packed.some((box) => !isBoxOutwardFacing(box, packed, box.labelEdge))) continue;
+      const layer = finalizeLayer('Mixed', packed.every((box) => box.order.boxStackable), packed, deckArea);
+      const usedHeight = round3(base.usedHeight - top.height + layer.height);
+      if (usedHeight > netHeight + EPS) continue;
+      if (!support) {
+        const draft = makeDraftFromLayers([layer]);
+        return { ...draft, noPalletStack: draft.noPalletStack || uneven };
+      }
+      if (!support.boxStackable || !isLayerSupportedBy(layer, support, true)) continue;
+      const usesUnevenSupport = support.boxes.some((box) => support.height - box.height > EPS);
+      if (usesUnevenSupport && !uneven) continue;
+      return {
+        ...base,
+        layers: [...base.layers.slice(0, -1), { ...layer, unevenSupport: usesUnevenSupport }],
+        usedHeight,
+        isMixedRemainder: base.isMixedRemainder || extra.isMixedRemainder || base.primaryBoxType !== extra.primaryBoxType,
+        noPalletStack: base.noPalletStack || extra.noPalletStack || uneven,
+        hasMovedItems: base.hasMovedItems || extra.hasMovedItems,
+      };
+    }
+  };
+
+  for (const uneven of [false, true]) {
+    for (let i = 0; i < candidates.length; i++) {
+      const first = candidates[i];
+      for (let j = i + 1; j < candidates.length;) {
+        const second = candidates[j];
+        const totalVolume = first.volume + second.volume;
+        const merged = totalVolume <= deckArea * netHeight + EPS
+          ? repackTopLayer(first.draft, second.draft, uneven) ??
+            repackTopLayer(second.draft, first.draft, uneven) ??
+            mergeStack(first.draft, second.draft, uneven) ??
+            mergeStack(second.draft, first.draft, uneven)
+          : undefined;
+        if (!merged) {
+          j++;
+          continue;
+        }
+        first.draft = merged;
+        first.volume = totalVolume;
+        candidates.splice(j, 1);
+        // A successful repack can change the footprint enough to fit an earlier candidate.
+        j = i + 1;
+      }
+    }
+  }
+  return candidates.map(({ draft }) => draft);
+}
+
+/**
  * Pack all valid orders of a single Bin Time round into PalletDrafts:
  * - For '4w': direct floor-load packing inside truck4W (no pallets).
  * - For '6w':
@@ -1971,7 +2081,8 @@ function build6WDraftsForDeliveryPoint(
         const draft = fullDrafts[index];
         const top = draft.layers.at(-1);
         if (!top?.boxStackable || draft.usedHeight + remainder.height > netH + EPS) continue;
-        const placement = placeRemainderOnUnevenLayer(remainder, top, settings);
+        if (top.boxes.every((box) => top.height - box.height <= EPS)) continue;
+        const placement = placeLayerOnSupport(remainder, top, settings);
         if (!placement) continue;
         fullDrafts[index] = {
           ...draft,
@@ -1989,7 +2100,7 @@ function build6WDraftsForDeliveryPoint(
     finalRemainders.push(cand);
   }
 
-  return [...fullDrafts, ...finalRemainders];
+  return mergeCompatibleDrafts([...fullDrafts, ...finalRemainders], settings, netH);
 }
 
 /**

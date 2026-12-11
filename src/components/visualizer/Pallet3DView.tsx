@@ -842,7 +842,9 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
   const netMax = getNetStackableHeight(settings);
 
   return (
-    <div className="panel-card flex h-full flex-col overflow-hidden">
+    <div className="panel-card flex h-full flex-col overflow-hidden"
+      role="region"
+      aria-label={`3D · ${settings.palletWidth.toFixed(2)} × ${settings.palletLength.toFixed(2)} × ${settings.palletMaxTotalHeight.toFixed(2)} m`}>
       <div className="panel-header flex-wrap gap-2">
         <div className="flex items-center gap-1.5">
           <Box className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
@@ -928,7 +930,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
       {/* 3D Canvas */}
       <div
         className={`relative flex-1 w-full bg-slate-100 dark:bg-slate-900 select-none ${
-          interactiveMode ? 'h-[clamp(13rem,calc(100dvh-26rem),32rem)]' : compact ? 'min-h-[380px]' : 'min-h-[460px]'
+          interactiveMode ? 'min-h-0 overflow-hidden' : compact ? 'min-h-[380px]' : 'min-h-[460px]'
         }`}
       >
         {webglError ? (
@@ -941,7 +943,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
         ) : (
           <div
             ref={mountRef}
-            className="h-full w-full"
+            className="absolute inset-0 h-full w-full"
             onDragOver={(e) => {
               if (!interactiveMode) return;
               e.preventDefault();

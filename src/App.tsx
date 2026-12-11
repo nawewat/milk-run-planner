@@ -434,7 +434,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100">
+    <div className={`flex bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 ${activePage === 'simulator' ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}>
       {exportReview && (
         <div className="fixed inset-0 z-[60] grid place-items-center bg-slate-950/50 p-4">
           <section role="dialog" aria-modal="true" aria-labelledby="export-review-title"
@@ -495,7 +495,7 @@ export function App() {
           onExportExcel={handleExportExcel}
         />
 
-        <main className={`mx-auto w-full max-w-[1440px] flex-1 ${activePage === 'simulator' ? 'p-2 sm:px-4' : 'p-4 sm:p-6'}`}>
+        <main className={`mx-auto w-full max-w-[1440px] flex-1 ${activePage === 'simulator' ? 'min-h-0 p-2 sm:px-4' : 'p-4 sm:p-6'}`}>
           {activePage === 'simulator' && (
             <PalletSimulatorView
               boxMasters={boxMasters}

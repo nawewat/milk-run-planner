@@ -555,6 +555,32 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
     expect(floorLoad.rounds[0].pallets[0].totalHeightWithBase).toBeCloseTo(1.20, 3);
   });
 
+  it.each([0.65, 0.75])('combines two tall partial pallets with enough deck area (second height %s)', (secondHeight) => {
+    const boxMasters: BoxMasterRecord[] = [
+      { ...DEFAULT_BOX_MASTERS[0], boxNo: 'A', boxType: 'Type A', width: 0.5, length: 0.55, height: 0.65, boxStackable: false },
+      { ...DEFAULT_BOX_MASTERS[1], boxNo: 'B', boxType: 'Type B', width: 0.5, length: 0.55, height: secondHeight, boxStackable: false },
+    ];
+    const fgMasters: FgMasterRecord[] = [
+      { id: 'fg-a', fgCode: 'A', partName: 'Part A', supplier: 'MITH', boxNo: 'A' },
+      { id: 'fg-b', fgCode: 'B', partName: 'Part B', supplier: 'MITH', boxNo: 'B' },
+    ];
+    const options = { qtyBox: 1, binTime: '10:00', date: '2026-12-11', deliveryPoint: '7E' } as const;
+    const orders: OrderRow[] = [
+      { ...options, id: 'a', fgCode: 'A', partName: 'Part A' },
+      { ...options, id: 'b', fgCode: 'B', partName: 'Part B' },
+    ];
+    const plan = calculateMilkRunPlan(orders, fgMasters, boxMasters, DEFAULT_TRUCK_SETTINGS);
+    assertAllPlanInvariants(plan, orders);
+    expect(plan.totalPallets).toBe(1);
+    expect(plan.rounds[0].pallets[0].layers).toHaveLength(1);
+
+    const differentDocks = [orders[0], { ...orders[1], deliveryPoint: '7D' }];
+    expect(calculateMilkRunPlan(differentDocks, fgMasters, boxMasters, DEFAULT_TRUCK_SETTINGS).totalPallets).toBe(2);
+
+    const tooWide = boxMasters.map((box) => ({ ...box, width: 0.8, length: 0.86 }));
+    expect(calculateMilkRunPlan(orders, fgMasters, tooWide, DEFAULT_TRUCK_SETTINGS).totalPallets).toBe(2);
+  });
+
   it('balances Bin Time rounds sequentially (pull, spill, extraTruckRecommended) and validates DEFAULT_SAMPLE_ORDERS', () => {
     const seqOrders: OrderRow[] = [
       { id: 'r1-tp', fgCode: 'FG-1001', partName: 'TP', qtyBox: 240, binTime: '08:00' },

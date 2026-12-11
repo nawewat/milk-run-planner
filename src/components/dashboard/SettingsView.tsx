@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Box, Check, Palette, Plus, RotateCcw, Save, Trash2, Truck, X } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
 import {
@@ -27,33 +27,41 @@ interface DimensionFieldProps {
 }
 
 function DimensionField({ label, lang, value, min, max, whole, disabled, onPreview, onCommit }: DimensionFieldProps) {
-  const [draft, setDraft] = useState<string>();
+  const field = useRef<HTMLInputElement>(null);
   const [invalid, setInvalid] = useState(false);
   const parse = (raw: string) => {
     if (!(whole ? /^\d+$/ : /^(?:\d+(?:[.,]\d*)?|[.,]\d+)$/).test(raw.trim())) return undefined;
     const parsed = Number(raw.trim().replace(',', '.'));
     return parsed >= min && parsed <= max ? parsed : undefined;
   };
+  useEffect(() => {
+    const input = field.current;
+    if (input && document.activeElement !== input) {
+      input.value = String(value);
+      setInvalid(false);
+    }
+  }, [value]);
+
   return (
     <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
       {label}
-      <input type="text" inputMode={whole ? 'numeric' : 'decimal'}
+      <input ref={field} type="text" inputMode={whole ? 'numeric' : 'decimal'}
         className="input-compact mt-1 font-mono font-bold"
         disabled={disabled} aria-invalid={invalid}
-        value={draft ?? String(value)}
+        defaultValue={String(value)}
         onChange={(event) => {
           const next = event.target.value;
           const parsed = parse(next);
-          setDraft(next);
+
           setInvalid(parsed === undefined);
           onPreview(parsed);
         }}
-        onBlur={() => {
-          if (draft === undefined) return;
-          const parsed = parse(draft);
+        onBlur={(event) => {
+          const parsed = parse(event.currentTarget.value);
+          setInvalid(parsed === undefined);
           if (parsed !== undefined) {
             if (parsed !== value) onCommit(parsed);
-            setDraft(undefined);
+            event.currentTarget.value = String(parsed);
           }
           onPreview(undefined);
         }}
@@ -63,7 +71,7 @@ function DimensionField({ label, lang, value, min, max, whole, disabled, onPrevi
             event.currentTarget.blur();
           }
           if (event.key === 'Escape') {
-            setDraft(undefined);
+            event.currentTarget.value = String(value);
             setInvalid(false);
             onPreview(undefined);
           }

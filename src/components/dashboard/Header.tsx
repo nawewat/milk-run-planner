@@ -26,7 +26,7 @@ export const Header: React.FC<HeaderProps> = ({
   const pageTitle = t(PAGE_LABEL_KEY[activePage]);
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 dark:border-slate-800 dark:bg-slate-900 sm:px-6">
+    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 dark:border-slate-800 dark:bg-slate-900 sm:px-6">
       {/* Left: Mobile Trigger + Active Page Title & Breadcrumb */}
       <div className="flex min-w-0 items-center gap-3">
         <button

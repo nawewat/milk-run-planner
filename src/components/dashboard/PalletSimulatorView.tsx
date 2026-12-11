@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  GripVertical,
+  Box,
+  ChevronLeft,
+  ChevronRight,
   Layers,
   Plus,
-  RotateCw,
   Save,
   Search,
   Trash2,
@@ -29,7 +30,6 @@ import type {
   PalletPatternTemplate,
 } from '../../types/palletPattern';
 import {
-  Box3DPreview,
   InteractivePalletDeck,
   Pallet3DView,
   computeOutwardLabelEdge,
@@ -67,7 +67,7 @@ function round3(v: number): number {
 export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   boxMasters,
   fgMasters,
-  settings,
+  settings: vehicleSettings,
   savedPatterns,
   lang,
   darkMode,
@@ -75,6 +75,12 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   onDeletePattern,
 }) => {
   const t = createT(lang);
+  const settings = useMemo<PalletSettings>(() => ({
+    ...vehicleSettings,
+    vehicleType: '6w',
+  }), [vehicleSettings]);
+  const [catalogPage, setCatalogPage] = useState(0);
+  const [mobileView, setMobileView] = useState<'2d' | '3d'>('2d');
 
   // 1. Real Supplier dropdown list from FG Master
   const supplierOptions = useMemo(() => {
@@ -145,6 +151,13 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
         (b.boxName ?? '').toLowerCase().includes(q)
     );
   }, [supplierBoxes, boxSearch]);
+
+  const catalogPageSize = 6;
+  const catalogPageCount = Math.max(1, Math.ceil(filteredSupplierBoxes.length / catalogPageSize));
+  const visibleCatalogPage = Math.min(catalogPage, catalogPageCount - 1);
+  const visibleBoxes = filteredSupplierBoxes.slice(
+    visibleCatalogPage * catalogPageSize, (visibleCatalogPage + 1) * catalogPageSize
+  );
 
   const activeSavedPattern = useMemo(() => {
     const sk = supplier.trim().toUpperCase();
@@ -687,12 +700,12 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     pallet.layers.find((l) => l.layerIndex === activeLayerIndex)?.boxes ?? [];
 
   return (
-    <div className="space-y-2">
+    <div className="flex h-full min-h-0 flex-col gap-2">
       {/* Top Bar: Real Supplier Dropdown + Delivery Point + Save Pattern */}
-      <div className="panel-card p-2.5">
+      <div className="panel-card shrink-0 p-2">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-wrap items-end gap-3">
-            <div className="w-52">
+            <div className="w-28 sm:w-40">
               <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                 {t('supplier')}
               </label>
@@ -700,6 +713,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                 value={supplier}
                 onChange={(e) => {
                   setSupplier(e.target.value);
+                  setCatalogPage(0);
                   setSelectedBoxId(null);
                 }}
                 className="input-compact font-mono font-semibold"
@@ -712,7 +726,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               </select>
             </div>
 
-            <div className="w-32">
+            <div className="w-20 sm:w-28">
               <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                 {t('colDeliveryPoint')}
               </label>
@@ -772,9 +786,9 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       </div>
 
       {/* Main 2-Column Simulator: Left Supplier 3D Box Catalog (Drag Source) | Right Live 3D + Interactive 2D Deck */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-2 lg:grid-cols-[minmax(11rem,15rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
         {/* Left Panel: Show ALL 3D Box Models belonging to the selected Supplier */}
-        <div className="panel-card flex flex-col overflow-hidden lg:col-span-3 lg:max-h-[clamp(18rem,calc(100dvh-13rem),38rem)]">
+        <div className="panel-card flex min-h-0 flex-col overflow-hidden">
           <div className="panel-header">
             <span className="inline-flex items-center gap-1.5">
               <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
@@ -801,7 +815,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               <input
                 type="text"
                 value={boxSearch}
-                onChange={(e) => setBoxSearch(e.target.value)}
+                onChange={(e) => { setBoxSearch(e.target.value); setCatalogPage(0); }}
                 placeholder={
                   lang === 'th' ? 'ค้นหากล่อง (เช่น T-513, CB1)...' : 'Search box no...'
                 }
@@ -810,7 +824,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               {boxSearch && (
                 <button
                   type="button"
-                  onClick={() => setBoxSearch('')}
+                  onClick={() => { setBoxSearch(''); setCatalogPage(0); }}
                   className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -819,9 +833,9 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2">
+          <div className="grid grid-cols-2 content-start gap-1 p-1.5 lg:grid-cols-1">
             {filteredSupplierBoxes.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 py-12 text-center text-xs text-slate-400 dark:border-slate-700">
+              <div className="col-span-full rounded-lg border border-dashed border-slate-200 py-2 text-center text-xs text-slate-400 dark:border-slate-700">
                 {supplierBoxes.length === 0
                   ? lang === 'th'
                     ? `ยังไม่มีข้อมูลกล่องสำหรับ Supplier "${supplier}" ใน FG Master`
@@ -831,7 +845,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                     : `No boxes matching "${boxSearch}"`}
               </div>
             ) : (
-              filteredSupplierBoxes.map((bm) => {
+              visibleBoxes.map((bm) => {
                 const isRot = Boolean(catalogRotMap[bm.boxNo]);
                 return (
                   <div
@@ -871,99 +885,58 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                       e.dataTransfer.setDragImage(dragCanvas, 55, 42);
                       window.setTimeout(() => dragCanvas.remove(), 0);
                     }}
-                    className="group grid cursor-grab grid-cols-[3rem_minmax(0,1fr)] items-center gap-1 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 transition hover:border-indigo-400 hover:shadow-sm active:cursor-grabbing dark:border-slate-700 dark:bg-slate-800/50 dark:hover:border-indigo-500"
+                    className="flex h-8 min-w-0 cursor-grab items-center gap-1.5 rounded-md border border-slate-200 px-1.5 hover:border-indigo-400 active:cursor-grabbing dark:border-slate-700"
+                    title={`${bm.boxNo} · ${bm.boxType} · ${bm.width} × ${bm.length} × ${bm.height} m`}
                   >
-                    <div className="col-start-2 row-start-1 flex min-w-0 flex-wrap items-center justify-between gap-1">
-                      <div className="flex min-w-0 items-center gap-1.5">
-                        <GripVertical className="h-4 w-4 shrink-0 text-slate-400" />
-                        <span
-                          className="h-3 w-3 shrink-0 rounded-xs border border-black/20"
-                          style={{ backgroundColor: bm.color }}
-                        />
-                        <span className="truncate font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
-                          {bm.boxNo}
-                        </span>
-                        <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
-                          {bm.boxType}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCatalogRotMap((prev) => ({
-                              ...prev,
-                              [bm.boxNo]: !prev[bm.boxNo],
-                            }))
-                          }
-                          className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
-                          title={lang === 'th' ? 'สลับมุมวางเริ่มต้น 0°/90°' : 'Toggle 0°/90°'}
-                        >
-                          <RotateCw className="mr-0.5 inline h-2.5 w-2.5" />
-                          {isRot ? '90°' : '0°'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleDropNewBox(
-                              bm.boxNo,
-                              settings.palletWidth / 2,
-                              settings.palletLength / 2,
-                              isRot
-                            )
-                          }
-                          className="rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-indigo-700"
-                          title={t('addToPallet')}
-                        >
-                          <Plus className="inline h-3 w-3" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="col-start-1 row-start-1">
-                    <Box3DPreview
-                      color={bm.color}
-                      rimColor={bm.rimColor}
-                      baseColor={bm.baseColor}
-                      tagSide={bm.tagSide}
-                      boxNo={bm.boxNo}
-                      boxType={bm.boxType}
-                      width={isRot ? bm.length : bm.width}
-                      length={isRot ? bm.width : bm.length}
-                      height={bm.height}
-                      noPalletStack={bm.noPalletStack}
-                      heightClassName="h-10"
-                      darkMode={darkMode}
-                      compactModelOnly
-                    />
-                    </div>
+                    <Box className="h-4 w-4 shrink-0" style={{ color: bm.color }} aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate font-mono text-[11px] font-semibold">{bm.boxNo}</span>
+                    <button
+                      type="button"
+                      onClick={() => setCatalogRotMap((prev) => ({ ...prev, [bm.boxNo]: !prev[bm.boxNo] }))}
+                      className="shrink-0 rounded border border-slate-200 px-1 py-0.5 font-mono text-[10px] dark:border-slate-700"
+                      aria-label={`${lang === 'th' ? 'หมุน' : 'Rotate'} ${bm.boxNo}`}
+                    >{isRot ? '90°' : '0°'}</button>
+                    <button
+                      type="button"
+                      onClick={() => handleDropNewBox(bm.boxNo, settings.palletWidth / 2, settings.palletLength / 2, isRot)}
+                      className="rounded bg-indigo-600 p-0.5 text-white"
+                      aria-label={`${t('addToPallet')} ${bm.boxNo}`}
+                    ><Plus className="h-3.5 w-3.5" /></button>
                   </div>
                 );
               })
             )}
           </div>
+          {catalogPageCount > 1 && (
+            <nav className="flex items-center justify-center gap-2 border-t border-slate-100 p-1 text-xs dark:border-slate-800"
+              aria-label={lang === 'th' ? 'หน้ารายการกล่อง' : 'Box catalog pages'}>
+              <button type="button" className="btn-flat p-1 disabled:opacity-40"
+                aria-label={lang === 'th' ? 'หน้าก่อน' : 'Previous boxes'} disabled={visibleCatalogPage === 0}
+                onClick={() => setCatalogPage(visibleCatalogPage - 1)}><ChevronLeft className="h-3.5 w-3.5" /></button>
+              <span>{visibleCatalogPage + 1} / {catalogPageCount}</span>
+              <button type="button" className="btn-flat p-1 disabled:opacity-40"
+                aria-label={lang === 'th' ? 'หน้าถัดไป' : 'Next boxes'} disabled={visibleCatalogPage + 1 === catalogPageCount}
+                onClick={() => setCatalogPage(visibleCatalogPage + 1)}><ChevronRight className="h-3.5 w-3.5" /></button>
+            </nav>
+          )}
         </div>
 
         {/* Right Panel: Layer Selector + Live 3D View + Drag-and-Drop 2D Deck */}
-        <div className="space-y-3 lg:col-span-9 min-w-0">
+        <div className="flex min-h-0 min-w-0 flex-col gap-2">
           {/* Layer Tabs & Status Strip */}
-          <div className="panel-card flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+          <div className="panel-card flex shrink-0 flex-wrap items-center justify-between gap-1 px-2 py-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              {Array.from({ length: layerCount }, (_, li) => (
-                <button
-                  key={li}
-                  type="button"
-                  onClick={() => setActiveLayerIndex(li)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                    activeLayerIndex === li
-                      ? 'bg-indigo-600 text-white shadow-xs'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  Layer {li + 1}
-                </button>
-              ))}
+              <select className="input-compact w-auto"
+                aria-label={t('simpleLayer')} value={activeLayerIndex}
+                onChange={(event) => setActiveLayerIndex(Number(event.target.value))}>
+                {Array.from({ length: layerCount }, (_, index) => (
+                  <option key={index} value={index}>{t('simpleLayer')} {index + 1}</option>
+                ))}
+              </select>
+              <button type="button" className="btn-flat lg:hidden"
+                onClick={() => setMobileView((view) => view === '2d' ? '3d' : '2d')}>
+                {mobileView === '2d' ? '3D' : '2D'}
+              </button>
               <button
                 type="button"
                 onClick={handleAddLayer}
@@ -1017,7 +990,8 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           </div>
 
           {/* Equal-height 3D + Interactive 2D Deck */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-stretch">
+          <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] gap-2 lg:grid-cols-2">
+            <div className={`min-h-0 min-w-0 ${mobileView === '3d' ? '' : 'hidden lg:block'}`}>
             <Pallet3DView
               pallet={pallet}
               settings={settings}
@@ -1039,6 +1013,8 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               onEndBoxDrag={handleEndBoxDrag}
             />
 
+            </div>
+            <div className={`min-h-0 min-w-0 ${mobileView === '2d' ? '' : 'hidden lg:block'}`}>
             <InteractivePalletDeck
               boxes={activeLayerPlacedBoxes}
               layerIndex={activeLayerIndex}
@@ -1054,12 +1030,13 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               onBeginBoxDrag={handleBeginBoxDrag}
               onEndBoxDrag={handleEndBoxDrag}
             />
+            </div>
           </div>
         </div>
       </div>
 
       {/* Saved Patterns Table */}
-      <details className="panel-card relative">
+      <details className="panel-card relative shrink-0">
         <summary className="cursor-pointer px-3 py-2 text-xs font-semibold">
           <span>
             {t('savedPatternsTitle')} ({savedPatterns.length})
