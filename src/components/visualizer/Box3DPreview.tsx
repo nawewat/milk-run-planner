@@ -21,6 +21,7 @@ export interface Box3DPreviewProps {
   noPalletStack?: boolean;
   heightClassName?: string;
   darkMode?: boolean;
+  compactModelOnly?: boolean;
 }
 
 function createTurntableMatTexture(): THREE.CanvasTexture {
@@ -78,6 +79,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
   noPalletStack = false,
   heightClassName = 'h-72',
   darkMode = false,
+  compactModelOnly = false,
 }) => {
   const [webglError, setWebglError] = useState<boolean>(false);
   const [autoSpin, setAutoSpin] = useState<boolean>(false);
@@ -101,14 +103,14 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
     if (!cam || !ctrl) return;
-    // Use a fixed 0.75m reference floor so boxes of equal height (e.g. 0.16m)
-    // appear at identical 1:1 visual height and true relative WxL size.
-    const refSpan = Math.max(0.75, Math.max(safeW, safeL, safeH));
-    const radius = refSpan * 1.85;
-    cam.position.set(radius * 0.62, radius * 0.72, radius * 1.15);
+    const refSpan = compactModelOnly
+      ? Math.max(0.55, Math.sqrt(safeW * safeW + safeL * safeL + safeH * safeH))
+      : Math.max(0.75, Math.max(safeW, safeL, safeH));
+    const radius = compactModelOnly ? refSpan * 1.75 : refSpan * 1.85;
+    cam.position.set(radius * 0.62, radius * 0.68, radius * 1.15);
     ctrl.target.set(0, safeH * 0.5, 0);
     ctrl.update();
-  }, [safeW, safeL, safeH]);
+  }, [safeW, safeL, safeH, compactModelOnly]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -118,6 +120,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: true,
+        alpha: compactModelOnly,
         powerPreference: 'high-performance',
       });
     } catch {
@@ -136,7 +139,9 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(darkMode ? '#0f172a' : '#f8fafc');
+    scene.background = compactModelOnly
+      ? null
+      : new THREE.Color(darkMode ? '#0f172a' : '#f8fafc');
     sceneRef.current = scene;
 
     const camera = new THREE.PerspectiveCamera(35, w / h, 0.03, 25);
@@ -181,6 +186,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI * 0.5;
     floor.receiveShadow = true;
+    floor.visible = !compactModelOnly;
     scene.add(floor);
 
     const matTex = createTurntableMatTexture();
@@ -193,6 +199,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     const matMesh = new THREE.Mesh(matGeo, matMaterial);
     matMesh.rotation.x = -Math.PI * 0.5;
     matMesh.position.y = 0.002;
+    matMesh.visible = !compactModelOnly;
     scene.add(matMesh);
     matMeshRef.current = matMesh;
 
@@ -247,14 +254,14 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
   // Dynamically switch canvas background/floor on darkMode toggle
   useEffect(() => {
     if (sceneRef.current) {
-      sceneRef.current.background = new THREE.Color(
-        darkMode ? '#0f172a' : '#f8fafc',
-      );
+      sceneRef.current.background = compactModelOnly
+        ? null
+        : new THREE.Color(darkMode ? '#0f172a' : '#f8fafc');
     }
     if (floorMatRef.current) {
       floorMatRef.current.color.set(darkMode ? '#1e293b' : '#f1f5f9');
     }
-  }, [darkMode]);
+  }, [darkMode, compactModelOnly]);
 
   useEffect(() => {
     const group = boxGroupRef.current;
@@ -309,6 +316,31 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
     webglError,
     resetFrontCamera,
   ]);
+
+  if (compactModelOnly) {
+    return (
+      <div className={`relative w-full overflow-hidden rounded-lg ${heightClassName}`}>
+        {webglError ? (
+          <div className="flex h-full items-center justify-center p-2">
+            <div
+              className="flex h-16 w-24 flex-col items-center justify-center rounded-md border-2 text-xs font-bold text-white"
+              style={{
+                backgroundColor: color,
+                borderColor: rimColor || '#0f172a',
+              }}
+            >
+              <span>{boxNo}</span>
+            </div>
+          </div>
+        ) : (
+          <div ref={mountRef} className="pointer-events-none h-full w-full" />
+        )}
+        <div className="pointer-events-none absolute bottom-1 left-1 rounded bg-white/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 shadow-xs dark:bg-slate-800/90 dark:text-slate-200">
+          {safeW.toFixed(2)}×{safeL.toFixed(2)}×{safeH.toFixed(2)}m
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="panel-card overflow-hidden">

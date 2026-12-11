@@ -352,6 +352,19 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     setSelectedBoxId((cur) => (cur === boxId ? null : cur));
   }, []);
 
+  const handleChangeBoxLayer = useCallback((boxId: string, deltaLayer: number) => {
+    let targetLayer = 0;
+    setSimBoxes((prev) =>
+      prev.map((b) => {
+        if (b.id !== boxId) return b;
+        targetLayer = Math.max(0, b.layerIndex + deltaLayer);
+        return { ...b, layerIndex: targetLayer };
+      })
+    );
+    setLayerCount((c) => Math.max(c, targetLayer + 1));
+    setActiveLayerIndex(targetLayer);
+  }, []);
+
   const handleAddLayer = () => {
     setLayerCount((c) => {
       const next = c + 1;
@@ -612,8 +625,9 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                       length={isRot ? bm.width : bm.length}
                       height={bm.height}
                       noPalletStack={bm.noPalletStack}
-                      heightClassName="h-32"
+                      heightClassName="h-28"
                       darkMode={darkMode}
+                      compactModelOnly
                     />
                   </div>
                 );
@@ -691,6 +705,16 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               onSelectBox={(b) => setSelectedBoxId(b?.id ?? null)}
               lang={lang}
               darkMode={darkMode}
+              interactiveMode
+              activeLayerZ={
+                pallet.layers.find((l) => l.layerIndex === activeLayerIndex)
+                  ?.zStart ?? pallet.usedHeight
+              }
+              onDropNewBox={handleDropNewBox}
+              onMoveBox={handleMoveBox}
+              onChangeBoxLayer={handleChangeBoxLayer}
+              onRotateBox={handleRotateBox}
+              onDeleteBox={handleDeleteBox}
             />
 
             <InteractivePalletDeck

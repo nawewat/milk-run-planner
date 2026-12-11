@@ -22,6 +22,7 @@ export interface PalletPreset {
   maxTotalHeight: number;
   bgColor: string;
   textColor: string;
+  screenBgColor?: string; // 'transparent' or hex color
   screen: PalletScreenSides;
 }
 
@@ -36,6 +37,7 @@ export const DEFAULT_PALLET_PRESETS: PalletPreset[] = [
     maxTotalHeight: 1.23,
     bgColor: '#c48f52',
     textColor: '#ffffff',
+    screenBgColor: 'transparent',
     screen: { front: '', back: '', left: '', right: '' },
   },
   {
@@ -48,6 +50,7 @@ export const DEFAULT_PALLET_PRESETS: PalletPreset[] = [
     maxTotalHeight: 1.23,
     bgColor: '#1e293b',
     textColor: '#ffffff',
+    screenBgColor: 'transparent',
     screen: { front: 'TGT1-G', back: 'TGT1-G', left: 'TGT1-G', right: 'TGT1-G' },
   },
 ];
@@ -90,6 +93,7 @@ export interface PalletSettings {
   palletStyle?: PalletStyle; // 'wood' | 'plastic'
   palletColor?: string; // background/body color of pallet base
   palletScreenTextColor?: string; // screen text color
+  palletScreenBgColor?: string; // 'transparent' or hex color for screen plate background
   palletScreen?: PalletScreenSides; // centered text on front/back/left/right
   palletPresets?: PalletPreset[];
   selectedPalletPresetId?: string;
@@ -109,6 +113,7 @@ export const DEFAULT_TRUCK_SETTINGS: PalletSettings = {
   palletStyle: 'wood',
   palletColor: '#c48f52',
   palletScreenTextColor: '#ffffff',
+  palletScreenBgColor: 'transparent',
   palletScreen: { front: '', back: '', left: '', right: '' },
   palletPresets: DEFAULT_PALLET_PRESETS,
   selectedPalletPresetId: 'preset-wood-std',
@@ -133,6 +138,7 @@ export function applyPalletPreset(
     palletMaxTotalHeight: preset.maxTotalHeight,
     palletColor: preset.bgColor,
     palletScreenTextColor: preset.textColor,
+    palletScreenBgColor: preset.screenBgColor ?? 'transparent',
     palletScreen: { ...preset.screen },
     floorBays: calc.floorBays,
     palletTiers: calc.palletTiers,

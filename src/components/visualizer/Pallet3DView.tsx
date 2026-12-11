@@ -2,13 +2,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
+  ArrowDown,
   ArrowRightLeft,
+  ArrowUp,
   Box,
   Camera,
   Layers,
   Lock,
   RotateCcw,
+  RotateCw,
   Tag,
+  Trash2,
 } from 'lucide-react';
 import type { Lang } from '../../i18n/translations';
 import { createT } from '../../i18n/translations';
@@ -36,6 +40,13 @@ export interface Pallet3DViewProps {
   compact?: boolean;
   lang: Lang;
   darkMode?: boolean;
+  interactiveMode?: boolean;
+  activeLayerZ?: number;
+  onDropNewBox?: (boxNo: string, x: number, y: number, rotated: boolean) => void;
+  onMoveBox?: (boxId: string, x: number, y: number) => void;
+  onChangeBoxLayer?: (boxId: string, deltaLayer: number) => void;
+  onRotateBox?: (boxId: string) => void;
+  onDeleteBox?: (boxId: string) => void;
 }
 
 type PalletCameraPreset = 'front-right' | 'front-left' | 'back-right' | 'top-iso';
@@ -233,6 +244,13 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
   compact = false,
   lang,
   darkMode = false,
+  interactiveMode = false,
+  activeLayerZ = 0,
+  onDropNewBox,
+  onMoveBox,
+  onChangeBoxLayer,
+  onRotateBox,
+  onDeleteBox,
 }) => {
   const settings = useMemo(
     () => getEffectiveSettingsForPlan(pallet, rawSettings),
@@ -282,6 +300,15 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
   onSelectBoxRef.current = onSelectBox;
   const activeSelectedIdRef = useRef(activeSelectedId);
   activeSelectedIdRef.current = activeSelectedId;
+  const interactiveModeRef = useRef(interactiveMode);
+  interactiveModeRef.current = interactiveMode;
+  const activeLayerZRef = useRef(activeLayerZ);
+  activeLayerZRef.current = activeLayerZ;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const onMoveBoxRef = useRef(onMoveBox);
+  onMoveBoxRef.current = onMoveBox;
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
 
   const applyCameraPreset = useCallback(
     (preset: PalletCameraPreset) => {
@@ -322,6 +349,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    rendererRef.current = renderer;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -382,8 +410,28 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
+    const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const hitVec = new THREE.Vector3();
     let downX = 0;
     let downY = 0;
+    let draggingBox: { id: string; layerZ: number; dx: number; dy: number } | null = null;
+
+    const raycastPlaneAtY = (
+      clientX: number,
+      clientY: number,
+      planeY: number,
+    ): { mx: number; my: number } | null => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      dragPlane.constant = -planeY;
+      if (!raycaster.ray.intersectPlane(dragPlane, hitVec)) return null;
+      const curS = settingsRef.current;
+      const mx = Math.round((hitVec.x + curS.palletWidth * 0.5) * 100) / 100;
+      const my = Math.round((curS.palletLength * 0.5 - hitVec.z) * 100) / 100;
+      return { mx, my };
+    };
 
     const pickBoxFromEvent = (e: PointerEvent): PlacedBox | null => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -403,9 +451,32 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     const handlePointerDown = (e: PointerEvent) => {
       downX = e.clientX;
       downY = e.clientY;
+      if (interactiveModeRef.current && e.button === 0) {
+        const box = pickBoxFromEvent(e);
+        if (box) {
+          const curBaseH = getEffectiveBaseHeight(settingsRef.current);
+          const hit = raycastPlaneAtY(e.clientX, e.clientY, curBaseH + box.z);
+          if (hit) {
+            controls.enabled = false;
+            draggingBox = {
+              id: box.id,
+              layerZ: box.z,
+              dx: hit.mx - box.x,
+              dy: hit.my - box.y,
+            };
+            setInternalSelectedId(box.id);
+            onSelectBoxRef.current?.(box);
+          }
+        }
+      }
     };
 
     const handlePointerUp = (e: PointerEvent) => {
+      if (draggingBox) {
+        draggingBox = null;
+        controls.enabled = true;
+        return;
+      }
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
       const box = pickBoxFromEvent(e);
       if (box) {
@@ -419,12 +490,30 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
     };
 
     const handlePointerMove = (e: PointerEvent) => {
+      if (draggingBox) {
+        const curBaseH = getEffectiveBaseHeight(settingsRef.current);
+        const hit = raycastPlaneAtY(e.clientX, e.clientY, curBaseH + draggingBox.layerZ);
+        if (hit) {
+          const curS = settingsRef.current;
+          const nx = Math.round(Math.max(-0.3, Math.min(curS.palletWidth + 0.3, hit.mx - draggingBox.dx)) * 100) / 100;
+          const ny = Math.round(Math.max(-0.3, Math.min(curS.palletLength + 0.3, hit.my - draggingBox.dy)) * 100) / 100;
+          onMoveBoxRef.current?.(draggingBox.id, nx, ny);
+        }
+        renderer.domElement.style.cursor = 'grabbing';
+        return;
+      }
       const box = pickBoxFromEvent(e);
-      renderer.domElement.style.cursor = box ? 'pointer' : 'grab';
+      renderer.domElement.style.cursor = box ? (interactiveModeRef.current ? 'move' : 'pointer') : 'grab';
       setHoveredBox((cur) => (cur?.id === box?.id ? cur : box));
     };
 
-    const handlePointerLeave = () => setHoveredBox(null);
+    const handlePointerLeave = () => {
+      if (draggingBox) {
+        draggingBox = null;
+        controls.enabled = true;
+      }
+      setHoveredBox(null);
+    };
 
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
@@ -470,6 +559,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
       floorMat.dispose();
       floorMatRef.current = null;
       sceneRef.current = null;
+      rendererRef.current = null;
       renderer.dispose();
       if (renderer.domElement.parentElement === container) {
         container.removeChild(renderer.domElement);
@@ -805,7 +895,57 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
             exploded={exploded}
           />
         ) : (
-          <div ref={mountRef} className="h-full w-full" />
+          <div
+            ref={mountRef}
+            className="h-full w-full"
+            onDragOver={(e) => {
+              if (!interactiveMode) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+            }}
+            onDrop={(e) => {
+              if (!interactiveMode || !onDropNewBox) return;
+              e.preventDefault();
+              const raw =
+                e.dataTransfer.getData('application/json') ||
+                e.dataTransfer.getData('text/plain');
+              if (!raw) return;
+              let boxNo = raw;
+              let rotated = false;
+              try {
+                const parsed = JSON.parse(raw) as { boxNo?: string; rotated?: boolean };
+                if (parsed.boxNo) {
+                  boxNo = parsed.boxNo;
+                  rotated = Boolean(parsed.rotated);
+                }
+              } catch {
+                // plain text boxNo
+              }
+              const cam = cameraRef.current;
+              const dom = rendererRef.current?.domElement;
+              if (!cam || !dom) {
+                onDropNewBox(boxNo, settings.palletWidth * 0.5, settings.palletLength * 0.5, rotated);
+                return;
+              }
+              const rect = dom.getBoundingClientRect();
+              const ndc = new THREE.Vector2(
+                ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+                -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
+              );
+              const rc = new THREE.Raycaster();
+              rc.setFromCamera(ndc, cam);
+              const planeY = getEffectiveBaseHeight(settings) + activeLayerZ;
+              const dropPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -planeY);
+              const hitPt = new THREE.Vector3();
+              if (rc.ray.intersectPlane(dropPlane, hitPt)) {
+                const mx = Math.round((hitPt.x + settings.palletWidth * 0.5) * 100) / 100;
+                const my = Math.round((settings.palletLength * 0.5 - hitPt.z) * 100) / 100;
+                onDropNewBox(boxNo, mx, my, rotated);
+              } else {
+                onDropNewBox(boxNo, settings.palletWidth * 0.5, settings.palletLength * 0.5, rotated);
+              }
+            }}
+          />
         )}
 
         {/* Compact Hover/Click Box Tooltip */}
@@ -859,6 +999,53 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
                   </span>
                 )}
               </div>
+
+              {interactiveMode && (
+                <div className="col-span-2 mt-1 flex flex-wrap items-center gap-1 border-t border-slate-200 pt-1.5 dark:border-slate-700">
+                  {onChangeBoxLayer && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onChangeBoxLayer(activeBox.id, 1)}
+                        className="inline-flex flex-1 items-center justify-center gap-0.5 rounded bg-indigo-50 px-1.5 py-1 text-[10.5px] font-bold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/70 dark:text-indigo-300"
+                        title={lang === 'th' ? 'ยกขึ้นชั้นบน (Layer +1)' : 'Move Up 1 Layer'}
+                      >
+                        <ArrowUp className="h-3 w-3" />
+                        <span>{lang === 'th' ? 'ขึ้นชั้นบน' : 'Layer +1'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onChangeBoxLayer(activeBox.id, -1)}
+                        className="inline-flex flex-1 items-center justify-center gap-0.5 rounded bg-slate-100 px-1.5 py-1 text-[10.5px] font-bold text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200"
+                        title={lang === 'th' ? 'ย้ายลงชั้นล่าง (Layer -1)' : 'Move Down 1 Layer'}
+                      >
+                        <ArrowDown className="h-3 w-3" />
+                        <span>{lang === 'th' ? 'ลงชั้นล่าง' : 'Layer -1'}</span>
+                      </button>
+                    </>
+                  )}
+                  {onRotateBox && (
+                    <button
+                      type="button"
+                      onClick={() => onRotateBox(activeBox.id)}
+                      className="rounded border border-slate-200 bg-white px-2 py-1 text-[10.5px] font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                      title={lang === 'th' ? 'หมุน 90°' : 'Rotate 90°'}
+                    >
+                      <RotateCw className="h-3 w-3" />
+                    </button>
+                  )}
+                  {onDeleteBox && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteBox(activeBox.id)}
+                      className="rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[10.5px] font-bold text-rose-600 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+                      title={lang === 'th' ? 'ลบกล่อง' : 'Delete Box'}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}

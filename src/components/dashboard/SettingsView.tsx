@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Box, Palette, Plus, RotateCcw, Trash2, Truck } from 'lucide-react';
+import { Box, Check, Palette, Plus, RotateCcw, Save, Trash2, Truck, X } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
 import {
   applyPalletPreset,
@@ -37,13 +37,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const activeStyle: PalletStyle = settings.palletStyle ?? 'wood';
   const activeBg = settings.palletColor ?? (activeStyle === 'plastic' ? '#1e293b' : '#c48f52');
   const activeTextColor = settings.palletScreenTextColor ?? '#ffffff';
+  const activeScreenBg = settings.palletScreenBgColor ?? 'transparent';
   const activeScreen: PalletScreenSides = settings.palletScreen ?? {
     front: '',
     back: '',
     left: '',
     right: '',
   };
-  const [newPresetName, setNewPresetName] = useState<string>('');
+
+  // Separate Add New Pallet Type form state
+  const [showAddForm, setShowAddForm] = useState<boolean>(false);
+  const [addName, setAddName] = useState<string>('');
+  const [addStyle, setAddStyle] = useState<PalletStyle>('plastic');
+  const [addW, setAddW] = useState<string>('1.10');
+  const [addL, setAddL] = useState<string>('1.20');
+  const [addBaseH, setAddBaseH] = useState<string>('0.13');
+  const [addMaxH, setAddMaxH] = useState<string>('1.23');
+  const [addBgColor, setAddBgColor] = useState<string>('#1e293b');
+  const [addTextColor, setAddTextColor] = useState<string>('#ffffff');
+  const [addScreenBgColor, setAddScreenBgColor] = useState<string>('transparent');
+  const [addScreenText, setAddScreenText] = useState<string>('TGT1-G');
+  const [savedNotice, setSavedNotice] = useState<boolean>(false);
 
   const updateScreenSide = (side: keyof PalletScreenSides, val: string) => {
     onUpdateSettings({
@@ -63,27 +77,59 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     });
   };
 
-  const handleSavePreset = () => {
-    const name = newPresetName.trim();
+  const handleUpdateSelectedPreset = () => {
+    const selId = settings.selectedPalletPresetId ?? presets[0]?.id;
+    if (!selId) return;
+    const nextPresets = presets.map((p) =>
+      p.id === selId
+        ? {
+            ...p,
+            style: activeStyle,
+            width: settings.palletWidth,
+            length: settings.palletLength,
+            baseHeight: settings.palletBaseHeight,
+            maxTotalHeight: settings.palletMaxTotalHeight,
+            bgColor: activeBg,
+            textColor: activeTextColor,
+            screenBgColor: activeScreenBg,
+            screen: { ...activeScreen },
+          }
+        : p
+    );
+    onUpdateSettings({ palletPresets: nextPresets });
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 2000);
+  };
+
+  const handleCreateNewPreset = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = addName.trim();
     if (!name) return;
+    const w = Math.max(0.4, Math.min(2.4, Number(addW) || 1.1));
+    const l = Math.max(0.4, Math.min(2.4, Number(addL) || 1.2));
+    const baseH = Math.max(0, Math.min(0.3, Number(addBaseH) || 0.13));
+    const maxH = Math.max(0.5, Math.min(2.5, Number(addMaxH) || 1.23));
+    const txt = addScreenText.trim();
     const newPreset: PalletPreset = {
       id: `preset-${Date.now()}`,
       name,
-      style: activeStyle,
-      width: settings.palletWidth,
-      length: settings.palletLength,
-      baseHeight: settings.palletBaseHeight,
-      maxTotalHeight: settings.palletMaxTotalHeight,
-      bgColor: activeBg,
-      textColor: activeTextColor,
-      screen: { ...activeScreen },
+      style: addStyle,
+      width: Math.round(w * 100) / 100,
+      length: Math.round(l * 100) / 100,
+      baseHeight: Math.round(baseH * 100) / 100,
+      maxTotalHeight: Math.round(maxH * 100) / 100,
+      bgColor: addBgColor,
+      textColor: addTextColor,
+      screenBgColor: addScreenBgColor,
+      screen: { front: txt, back: txt, left: txt, right: txt },
     };
     const nextPresets = [...presets, newPreset];
     onUpdateSettings({
       palletPresets: nextPresets,
-      selectedPalletPresetId: newPreset.id,
+      ...applyPalletPreset(settings, newPreset),
     });
-    setNewPresetName('');
+    setAddName('');
+    setShowAddForm(false);
   };
 
   const handleDeletePreset = (id: string) => {
@@ -569,9 +615,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          {/* Pallet Type, Color & Side Screen Config */}
+          {/* Pallet Type, Color & Side Screen Config (Separated Edit vs Add) */}
           <div className="space-y-4 p-5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
                 <span className="flex h-6 w-6 items-center justify-center rounded-md bg-violet-50 text-violet-600 dark:bg-violet-950 dark:text-violet-400">
                   <Palette className="h-3.5 w-3.5" />
@@ -582,13 +628,220 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     : 'Pallet Type, Colors & Side Screen'}
                 </span>
               </div>
+
+              <div className="flex items-center gap-2">
+                {savedNotice && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                    <Check className="h-3 w-3" />
+                    {lang === 'th' ? 'อัปเดตแล้ว' : 'Updated'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowAddForm((v) => !v)}
+                  className="btn-flat py-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400"
+                >
+                  {showAddForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+                  <span>
+                    {showAddForm
+                      ? lang === 'th'
+                        ? 'ปิดหน้าเพิ่มใหม่'
+                        : 'Close Add Form'
+                      : lang === 'th'
+                        ? 'เพิ่มประเภทพาเลทใหม่'
+                        : 'Add New Pallet Type'}
+                  </span>
+                </button>
+              </div>
             </div>
 
-            {/* Preset Selector + Save New Preset */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
+            {/* Separate ADD NEW PALLET TYPE panel (with full dimensions, style, colors & screen) */}
+            {showAddForm && (
+              <form
+                onSubmit={handleCreateNewPreset}
+                className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 dark:border-indigo-900 dark:bg-indigo-950/20"
+              >
+                <div className="text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                  {lang === 'th'
+                    ? '+ เพิ่มประเภทพาเลทใหม่ (กำหนดขนาด, สี และ Screen แยกต่างหาก)'
+                    : '+ Add New Pallet Type (Custom Dimensions, Colors & Screen)'}
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      {lang === 'th' ? 'ชื่อประเภทพาเลท' : 'Pallet Type Name'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={addName}
+                      onChange={(e) => setAddName(e.target.value)}
+                      placeholder={lang === 'th' ? 'เช่น พาเลทพลาสติก TGT1-G' : 'e.g. Plastic TGT1-G'}
+                      className="input-compact"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      {lang === 'th' ? 'รูปแบบพาเลท' : 'Pallet Style'}
+                    </label>
+                    <select
+                      value={addStyle}
+                      onChange={(e) => {
+                        const st = e.target.value as PalletStyle;
+                        setAddStyle(st);
+                        setAddBgColor(st === 'plastic' ? '#1e293b' : '#c48f52');
+                      }}
+                      className="input-compact"
+                    >
+                      <option value="wood">{lang === 'th' ? 'พาเลทไม้ (Wood)' : 'Wooden Pallet'}</option>
+                      <option value="plastic">{lang === 'th' ? 'พาเลทพลาสติก (Plastic)' : 'Plastic Pallet'}</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      {t('palletWidth')}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.40"
+                      max="2.40"
+                      value={addW}
+                      onChange={(e) => setAddW(e.target.value)}
+                      className="input-compact font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      {t('palletLength')}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.40"
+                      max="2.40"
+                      value={addL}
+                      onChange={(e) => setAddL(e.target.value)}
+                      className="input-compact font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      {t('palletBaseHeight')}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.00"
+                      max="0.30"
+                      value={addBaseH}
+                      onChange={(e) => setAddBaseH(e.target.value)}
+                      className="input-compact font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      {t('palletMaxHeight')}
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.50"
+                      max="2.50"
+                      value={addMaxH}
+                      onChange={(e) => setAddMaxH(e.target.value)}
+                      className="input-compact font-mono font-bold"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      {lang === 'th' ? 'ข้อความ Screen' : 'Screen Text'}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={14}
+                      value={addScreenText}
+                      onChange={(e) => setAddScreenText(e.target.value)}
+                      placeholder="TGT1-G"
+                      className="input-compact font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      {lang === 'th' ? 'สีตัวพาเลท' : 'Pallet Color'}
+                    </label>
+                    <input
+                      type="color"
+                      value={addBgColor}
+                      onChange={(e) => setAddBgColor(e.target.value)}
+                      className="h-[30px] w-full cursor-pointer rounded border border-slate-300 bg-transparent p-0.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      {lang === 'th' ? 'สีตัวอักษร Screen' : 'Text Color'}
+                    </label>
+                    <input
+                      type="color"
+                      value={addTextColor}
+                      onChange={(e) => setAddTextColor(e.target.value)}
+                      className="h-[30px] w-full cursor-pointer rounded border border-slate-300 bg-transparent p-0.5"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      {lang === 'th' ? 'สีพื้นหลัง Screen' : 'Screen Bg'}
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setAddScreenBgColor('transparent')}
+                        className={`rounded border px-2 py-1 text-[10.5px] font-semibold ${
+                          addScreenBgColor === 'transparent'
+                            ? 'border-indigo-600 bg-indigo-600 text-white'
+                            : 'border-slate-300 bg-white text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {lang === 'th' ? 'ไม่มีพื้นหลัง' : 'None'}
+                      </button>
+                      <input
+                        type="color"
+                        value={addScreenBgColor === 'transparent' ? '#0f172a' : addScreenBgColor}
+                        onChange={(e) => setAddScreenBgColor(e.target.value)}
+                        className="h-[28px] w-8 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddForm(false)}
+                    className="btn-flat py-1 text-xs"
+                  >
+                    {t('cancel')}
+                  </button>
+                  <button type="submit" className="btn-primary py-1 text-xs">
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{lang === 'th' ? 'เพิ่มประเภทพาเลท' : 'Create Pallet Type'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* EDIT SELECTED PALLET TYPE */}
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[220px] flex-1">
                 <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {lang === 'th' ? 'เลือกประเภทพาเลทที่บันทึกไว้' : 'Saved Pallet Type'}
+                  {lang === 'th' ? 'เลือกแก้ไขประเภทพาเลท' : 'Select & Edit Pallet Type'}
                 </label>
                 <div className="flex gap-1.5">
                   <select
@@ -620,29 +873,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
-                  {lang === 'th' ? 'บันทึกเป็นประเภทใหม่' : 'Save as New Pallet Type'}
-                </label>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={newPresetName}
-                    onChange={(e) => setNewPresetName(e.target.value)}
-                    placeholder={lang === 'th' ? 'เช่น พาเลทพลาสติก TGT1-G' : 'e.g. Plastic TGT1-G'}
-                    className="input-compact flex-1"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSavePreset}
-                    disabled={!newPresetName.trim()}
-                    className="btn-primary py-1 text-xs disabled:opacity-40"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>{lang === 'th' ? 'เพิ่ม' : 'Add'}</span>
-                  </button>
-                </div>
-              </div>
+              <button
+                type="button"
+                onClick={handleUpdateSelectedPreset}
+                className="btn-primary py-1.5 text-xs"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{lang === 'th' ? 'บันทึกการแก้ไขประเภทนี้' : 'Save Edits'}</span>
+              </button>
             </div>
 
             {/* Style Toggle: Wood vs Plastic */}
@@ -681,18 +919,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </button>
             </div>
 
-            {/* Background Color & Screen Text Color */}
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            {/* Pallet Body Color, Screen Text Color, and Screen Background Color (or Transparent) */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                 <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  {lang === 'th' ? 'สีพื้นหลังพาเลท' : 'Pallet Background Color'}
+                  {lang === 'th' ? 'สีตัวพาเลท' : 'Pallet Body Color'}
                 </label>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <input
                     type="color"
                     value={activeBg}
                     onChange={(e) => onUpdateSettings({ palletColor: e.target.value })}
-                    className="h-7 w-9 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5"
+                    className="h-7 w-8 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5"
                   />
                   {['#1e293b', '#0f172a', '#c48f52', '#1d4ed8', '#15803d', '#b91c1c'].map(
                     (c) => (
@@ -700,7 +938,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         key={c}
                         type="button"
                         onClick={() => onUpdateSettings({ palletColor: c })}
-                        className={`h-6 w-6 rounded border transition ${
+                        className={`h-5 w-5 rounded border transition ${
                           activeBg.toLowerCase() === c
                             ? 'ring-2 ring-indigo-500 ring-offset-1'
                             : 'border-slate-300'
@@ -723,7 +961,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) =>
                       onUpdateSettings({ palletScreenTextColor: e.target.value })
                     }
-                    className="h-7 w-9 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5"
+                    className="h-7 w-8 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5"
                   />
                   {['#ffffff', '#facc15', '#38bdf8', '#4ade80', '#f87171', '#0f172a'].map(
                     (c) => (
@@ -731,7 +969,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         key={c}
                         type="button"
                         onClick={() => onUpdateSettings({ palletScreenTextColor: c })}
-                        className={`h-6 w-6 rounded border transition ${
+                        className={`h-5 w-5 rounded border transition ${
                           activeTextColor.toLowerCase() === c
                             ? 'ring-2 ring-indigo-500 ring-offset-1'
                             : 'border-slate-300'
@@ -740,6 +978,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       />
                     )
                   )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  {lang === 'th' ? 'สีพื้นหลัง Screen' : 'Screen Background'}
+                </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateSettings({ palletScreenBgColor: 'transparent' })}
+                    className={`rounded border px-2 py-1 text-[10.5px] font-semibold transition ${
+                      activeScreenBg === 'transparent'
+                        ? 'border-indigo-600 bg-indigo-600 text-white'
+                        : 'border-slate-300 bg-white text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {lang === 'th' ? 'ไม่มีสีพื้นหลัง' : 'None'}
+                  </button>
+                  <input
+                    type="color"
+                    value={activeScreenBg === 'transparent' ? '#0f172a' : activeScreenBg}
+                    onChange={(e) =>
+                      onUpdateSettings({ palletScreenBgColor: e.target.value })
+                    }
+                    className="h-7 w-8 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5"
+                  />
+                  {['#0f172a', '#1d4ed8', '#dc2626', '#ffffff'].map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => onUpdateSettings({ palletScreenBgColor: c })}
+                      className={`h-5 w-5 rounded border transition ${
+                        activeScreenBg.toLowerCase() === c
+                          ? 'ring-2 ring-indigo-500 ring-offset-1'
+                          : 'border-slate-300'
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  ))}
                 </div>
               </div>
             </div>
