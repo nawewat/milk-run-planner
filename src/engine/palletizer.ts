@@ -1235,6 +1235,8 @@ function isLayerSupportedBy(upper: BuiltLayer, lower: BuiltLayer): boolean {
     if (ubArea <= EPS) continue;
     let supported = 0;
     for (const lb of lower.boxes) {
+      // Only boxes whose top is flush with lower.height can physically support upper boxes
+      if (Math.abs(lb.height - lower.height) > 0.02) continue;
       const ix = Math.max(0, Math.min(ub.x + ub.width, lb.x + lb.width) - Math.max(ub.x, lb.x));
       const iy = Math.max(0, Math.min(ub.y + ub.length, lb.y + lb.length) - Math.max(ub.y, lb.y));
       supported += ix * iy;
@@ -1578,8 +1580,15 @@ function fillPartialLayersWithSmallRemainders(
 
       for (const rb of remBoxes) {
         if (rb.qty <= 0) continue;
-        // Must fit within this layer's height so top remains flat
+        // Must fit within this layer's height; if there is an upper layer above this one,
+        // require exact matching height so the supporting surface stays 100% flat.
         if (rb.order.height > layer.height + 0.015) continue;
+        if (
+          li < draft.layers.length - 1 &&
+          Math.abs(rb.order.height - layer.height) > 0.02
+        ) {
+          continue;
+        }
         if (rb.order.noPalletStack !== layer.noPalletStack && !layer.noPalletStack) {
           continue;
         }
