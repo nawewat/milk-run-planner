@@ -15,11 +15,13 @@ import {
 import { createT, type Lang } from '../../i18n/translations';
 import type { BoxMasterRecord } from '../../types/boxMaster';
 import { resolveOrderRows, type FgMasterRecord } from '../../types/fgMaster';
-import type {
-  MilkRunPlanResult,
-  OrderRow,
-  PalletSettings,
-  VehicleType,
+import {
+  applyPalletPreset,
+  DEFAULT_PALLET_PRESETS,
+  type MilkRunPlanResult,
+  type OrderRow,
+  type PalletSettings,
+  type VehicleType,
 } from '../../types/milkrun';
 import {
   downloadOrderExcelTemplate,
@@ -35,6 +37,7 @@ export interface OrdersViewProps {
   plan: MilkRunPlanResult;
   lang: Lang;
   onChangeVehicleType: (vehicleType: VehicleType) => void;
+  onUpdateSettings?: (patch: Partial<PalletSettings>) => void;
   onAddOrder: (order: Omit<OrderRow, 'id'>) => void;
   onUpdateOrder: (order: OrderRow) => void;
   onDeleteOrder: (id: string) => void;
@@ -80,6 +83,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   plan,
   lang,
   onChangeVehicleType,
+  onUpdateSettings,
   onAddOrder,
   onUpdateOrder,
   onDeleteOrder,
@@ -342,6 +346,41 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 4W
               </button>
             </div>
+
+            {settings.vehicleType === '6w' && onUpdateSettings && (
+              <div className="w-48">
+                <select
+                  value={
+                    settings.selectedPalletPresetId ??
+                    (settings.palletStyle === 'plastic'
+                      ? 'preset-plastic-tgt'
+                      : 'preset-wood-std')
+                  }
+                  onChange={(e) => {
+                    const presets =
+                      settings.palletPresets && settings.palletPresets.length > 0
+                        ? settings.palletPresets
+                        : DEFAULT_PALLET_PRESETS;
+                    const found = presets.find((p) => p.id === e.target.value);
+                    if (found) {
+                      onUpdateSettings(applyPalletPreset(settings, found));
+                    }
+                  }}
+                  aria-label={lang === 'th' ? 'เลือกประเภทพาเลท' : 'Pallet Type'}
+                  title={lang === 'th' ? 'เลือกประเภทพาเลท' : 'Select Pallet Type'}
+                  className="input-compact font-medium"
+                >
+                  {(settings.palletPresets && settings.palletPresets.length > 0
+                    ? settings.palletPresets
+                    : DEFAULT_PALLET_PRESETS
+                  ).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.width.toFixed(2)}×{p.length.toFixed(2)}m)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

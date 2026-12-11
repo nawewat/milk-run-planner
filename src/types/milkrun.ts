@@ -3,6 +3,54 @@
  */
 
 export type VehicleType = '6w' | '4w';
+export type PalletStyle = 'wood' | 'plastic';
+
+export interface PalletScreenSides {
+  front: string;
+  back: string;
+  left: string;
+  right: string;
+}
+
+export interface PalletPreset {
+  id: string;
+  name: string;
+  style: PalletStyle;
+  width: number;
+  length: number;
+  baseHeight: number;
+  maxTotalHeight: number;
+  bgColor: string;
+  textColor: string;
+  screen: PalletScreenSides;
+}
+
+export const DEFAULT_PALLET_PRESETS: PalletPreset[] = [
+  {
+    id: 'preset-wood-std',
+    name: 'พาเลทไม้มาตรฐาน (Wood)',
+    style: 'wood',
+    width: 1.10,
+    length: 1.20,
+    baseHeight: 0.13,
+    maxTotalHeight: 1.23,
+    bgColor: '#c48f52',
+    textColor: '#ffffff',
+    screen: { front: '', back: '', left: '', right: '' },
+  },
+  {
+    id: 'preset-plastic-tgt',
+    name: 'พาเลทพลาสติก (Plastic TGT1-G)',
+    style: 'plastic',
+    width: 1.10,
+    length: 1.20,
+    baseHeight: 0.13,
+    maxTotalHeight: 1.23,
+    bgColor: '#1e293b',
+    textColor: '#ffffff',
+    screen: { front: 'TGT1-G', back: 'TGT1-G', left: 'TGT1-G', right: 'TGT1-G' },
+  },
+];
 
 export interface Truck4WSettings {
   width: number; // meters (default 1.70)
@@ -39,6 +87,12 @@ export interface PalletSettings {
   palletMaxTotalHeight: number; // meters including base (default 1.23)
   usePalletBase: boolean; // Whether physical pallet base height is deducted (default true)
   palletBaseHeight: number; // meters (default 0.13)
+  palletStyle?: PalletStyle; // 'wood' | 'plastic'
+  palletColor?: string; // background/body color of pallet base
+  palletScreenTextColor?: string; // screen text color
+  palletScreen?: PalletScreenSides; // centered text on front/back/left/right
+  palletPresets?: PalletPreset[];
+  selectedPalletPresetId?: string;
 }
 
 export const DEFAULT_TRUCK_SETTINGS: PalletSettings = {
@@ -52,7 +106,38 @@ export const DEFAULT_TRUCK_SETTINGS: PalletSettings = {
   palletMaxTotalHeight: 1.23,
   usePalletBase: true,
   palletBaseHeight: 0.13,
+  palletStyle: 'wood',
+  palletColor: '#c48f52',
+  palletScreenTextColor: '#ffffff',
+  palletScreen: { front: '', back: '', left: '', right: '' },
+  palletPresets: DEFAULT_PALLET_PRESETS,
+  selectedPalletPresetId: 'preset-wood-std',
 };
+
+export function applyPalletPreset(
+  current: PalletSettings,
+  preset: PalletPreset
+): Partial<PalletSettings> {
+  const calc = compute6WLayoutFromDims(
+    current.truck6W,
+    preset.width,
+    preset.length,
+    preset.maxTotalHeight
+  );
+  return {
+    selectedPalletPresetId: preset.id,
+    palletStyle: preset.style,
+    palletWidth: preset.width,
+    palletLength: preset.length,
+    palletBaseHeight: preset.baseHeight,
+    palletMaxTotalHeight: preset.maxTotalHeight,
+    palletColor: preset.bgColor,
+    palletScreenTextColor: preset.textColor,
+    palletScreen: { ...preset.screen },
+    floorBays: calc.floorBays,
+    palletTiers: calc.palletTiers,
+  };
+}
 
 export function compute6WLayoutFromDims(
   truck6W: Truck6WSettings,

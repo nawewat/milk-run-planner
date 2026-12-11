@@ -423,6 +423,7 @@ export function App() {
               plan={plan}
               lang={lang}
               onChangeVehicleType={handleChangeVehicleType}
+              onUpdateSettings={handleUpdateSettings}
               onAddOrder={handleAddOrder}
               onUpdateOrder={handleUpdateOrder}
               onDeleteOrder={handleDeleteOrder}

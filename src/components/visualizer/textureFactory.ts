@@ -810,6 +810,40 @@ export class BoxTextureFactory {
     });
   }
 
+  private createPalletSideScreenMaterial(
+    text: string,
+    bgColor: string,
+    textColor: string,
+    keySuffix: string,
+  ): THREE.MeshStandardMaterial {
+    const tex = this.getProceduralTexture(
+      `pallet-screen-${text}-${bgColor}-${textColor}-${keySuffix}`,
+      256,
+      64,
+      (ctx, w, h) => {
+        ctx.fillStyle = bgColor;
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(1, 1, w - 2, h - 2);
+        if (text.trim()) {
+          ctx.fillStyle = textColor;
+          ctx.font = 'bold 30px "JetBrains Mono", Arial, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(text.trim().slice(0, 14), w / 2, h / 2 + 1);
+        }
+      },
+    );
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.55,
+      metalness: 0.06,
+    });
+    this.materialPool.push(mat);
+    return mat;
+  }
+
   public createPalletBaseMesh(settings: PalletSettings): THREE.Group {
     const group = new THREE.Group();
     const baseH = getEffectiveBaseHeight(settings);
@@ -817,68 +851,210 @@ export class BoxTextureFactory {
 
     const pW = settings.palletWidth;
     const pL = settings.palletLength;
+    const isPlastic = settings.palletStyle === 'plastic';
+    const bgColor = settings.palletColor || (isPlastic ? '#1e293b' : '#c48f52');
+    const textColor = settings.palletScreenTextColor || '#ffffff';
+    const screen = settings.palletScreen ?? {
+      front: '',
+      back: '',
+      left: '',
+      right: '',
+    };
 
-    const deckWood = new THREE.MeshStandardMaterial({
-      color: '#c48f52',
-      roughness: 0.85,
-      metalness: 0.02,
-    });
-    const blockWood = new THREE.MeshStandardMaterial({
-      color: '#8f5f2e',
-      roughness: 0.9,
-      metalness: 0.02,
-    });
-    this.materialPool.push(deckWood, blockWood);
+    if (isPlastic) {
+      // Molded plastic pallet (grid top deck + 9-leg & perimeter-runner base)
+      const mainMat = new THREE.MeshStandardMaterial({
+        color: bgColor,
+        roughness: 0.45,
+        metalness: 0.08,
+      });
+      const darkColor = new THREE.Color(bgColor).multiplyScalar(0.76);
+      const innerMat = new THREE.MeshStandardMaterial({
+        color: darkColor,
+        roughness: 0.55,
+        metalness: 0.06,
+      });
+      this.materialPool.push(mainMat, innerMat);
 
-    const deckH = Math.min(0.024, baseH * 0.25);
-    const runnerH = Math.min(0.022, baseH * 0.22);
-    const blockH = Math.max(0.01, baseH - deckH - runnerH);
+      const deckH = Math.min(0.036, baseH * 0.30);
+      const runnerH = Math.min(0.022, baseH * 0.18);
+      const legH = Math.max(0.01, baseH - deckH - runnerH);
 
-    const plankCount = 6;
-    const plankDepth = Math.min(0.15, (pL / plankCount) * 0.78);
-    const plankGeo = new THREE.BoxGeometry(pW, deckH, plankDepth);
-    for (let i = 0; i < plankCount; i++) {
-      const z =
-        -pL * 0.5 +
-        plankDepth * 0.5 +
-        (i / (plankCount - 1)) * (pL - plankDepth);
-      const plank = new THREE.Mesh(plankGeo, deckWood);
-      plank.position.set(0, baseH - deckH * 0.5, z);
-      plank.castShadow = true;
-      plank.receiveShadow = true;
-      group.add(plank);
-    }
+      // Top molded perimeter frame + recessed ribbed deck
+      const deckBaseGeo = new THREE.BoxGeometry(pW - 0.04, deckH * 0.55, pL - 0.04);
+      const deckBase = new THREE.Mesh(deckBaseGeo, innerMat);
+      deckBase.position.set(0, baseH - deckH * 0.5, 0);
+      deckBase.castShadow = true;
+      deckBase.receiveShadow = true;
+      group.add(deckBase);
 
-    const runnerWidth = Math.min(0.13, pW * 0.13);
-    const runnerGeo = new THREE.BoxGeometry(runnerWidth, runnerH, pL);
-    const xPositions = [
-      -pW * 0.5 + runnerWidth * 0.5,
-      0,
-      pW * 0.5 - runnerWidth * 0.5,
-    ];
-    for (const rx of xPositions) {
-      const runner = new THREE.Mesh(runnerGeo, blockWood);
-      runner.position.set(rx, runnerH * 0.5, 0);
-      runner.castShadow = true;
-      runner.receiveShadow = true;
-      group.add(runner);
-    }
-
-    const blockDepth = Math.min(0.14, pL * 0.13);
-    const blockGeo = new THREE.BoxGeometry(runnerWidth, blockH, blockDepth);
-    const zPositions = [
-      -pL * 0.5 + blockDepth * 0.5,
-      0,
-      pL * 0.5 - blockDepth * 0.5,
-    ];
-    for (const bx of xPositions) {
-      for (const bz of zPositions) {
-        const block = new THREE.Mesh(blockGeo, blockWood);
-        block.position.set(bx, runnerH + blockH * 0.5, bz);
-        block.castShadow = true;
-        block.receiveShadow = true;
-        group.add(block);
+      // Molded grid ribs across top deck
+      const ribH = deckH * 0.95;
+      const ribW = 0.028;
+      const xRibs = 5;
+      const xRibGeo = new THREE.BoxGeometry(ribW, ribH, pL - 0.02);
+      for (let i = 0; i < xRibs; i++) {
+        const rx = -pW * 0.5 + 0.03 + (i / (xRibs - 1)) * (pW - 0.06);
+        const rib = new THREE.Mesh(xRibGeo, mainMat);
+        rib.position.set(rx, baseH - deckH * 0.5, 0);
+        rib.castShadow = true;
+        rib.receiveShadow = true;
+        group.add(rib);
       }
+      const zRibs = 5;
+      const zRibGeo = new THREE.BoxGeometry(pW - 0.02, ribH, ribW);
+      for (let i = 0; i < zRibs; i++) {
+        const rz = -pL * 0.5 + 0.03 + (i / (zRibs - 1)) * (pL - 0.06);
+        const rib = new THREE.Mesh(zRibGeo, mainMat);
+        rib.position.set(0, baseH - deckH * 0.5, rz);
+        rib.castShadow = true;
+        rib.receiveShadow = true;
+        group.add(rib);
+      }
+
+      // Perimeter top rim beams (front/back/left/right)
+      const rimThick = 0.05;
+      const fbRimGeo = new THREE.BoxGeometry(pW, deckH, rimThick);
+      for (const rz of [-pL * 0.5 + rimThick * 0.5, pL * 0.5 - rimThick * 0.5]) {
+        const rim = new THREE.Mesh(fbRimGeo, mainMat);
+        rim.position.set(0, baseH - deckH * 0.5, rz);
+        rim.castShadow = true;
+        rim.receiveShadow = true;
+        group.add(rim);
+      }
+      const lrRimGeo = new THREE.BoxGeometry(rimThick, deckH, pL - rimThick * 2);
+      for (const rx of [-pW * 0.5 + rimThick * 0.5, pW * 0.5 - rimThick * 0.5]) {
+        const rim = new THREE.Mesh(lrRimGeo, mainMat);
+        rim.position.set(rx, baseH - deckH * 0.5, 0);
+        rim.castShadow = true;
+        rim.receiveShadow = true;
+        group.add(rim);
+      }
+
+      // 3 bottom runners along Z + 2 cross runners along X (4-way entry look)
+      const runnerW = Math.min(0.11, pW * 0.11);
+      const runnerZGeo = new THREE.BoxGeometry(runnerW, runnerH, pL);
+      const xPos = [-pW * 0.5 + runnerW * 0.5, 0, pW * 0.5 - runnerW * 0.5];
+      for (const rx of xPos) {
+        const r = new THREE.Mesh(runnerZGeo, mainMat);
+        r.position.set(rx, runnerH * 0.5, 0);
+        r.castShadow = true;
+        r.receiveShadow = true;
+        group.add(r);
+      }
+
+      // 9 sturdy plastic legs
+      const legD = Math.min(0.12, pL * 0.12);
+      const legGeo = new THREE.BoxGeometry(runnerW, legH, legD);
+      const zPos = [-pL * 0.5 + legD * 0.5, 0, pL * 0.5 - legD * 0.5];
+      for (const bx of xPos) {
+        for (const bz of zPos) {
+          const leg = new THREE.Mesh(legGeo, mainMat);
+          leg.position.set(bx, runnerH + legH * 0.5, bz);
+          leg.castShadow = true;
+          leg.receiveShadow = true;
+          group.add(leg);
+        }
+      }
+    } else {
+      // Standard Wooden Pallet
+      const deckWood = new THREE.MeshStandardMaterial({
+        color: bgColor,
+        roughness: 0.85,
+        metalness: 0.02,
+      });
+      const darkWoodColor = new THREE.Color(bgColor).multiplyScalar(0.74);
+      const blockWood = new THREE.MeshStandardMaterial({
+        color: darkWoodColor,
+        roughness: 0.9,
+        metalness: 0.02,
+      });
+      this.materialPool.push(deckWood, blockWood);
+
+      const deckH = Math.min(0.024, baseH * 0.25);
+      const runnerH = Math.min(0.022, baseH * 0.22);
+      const blockH = Math.max(0.01, baseH - deckH - runnerH);
+
+      const plankCount = 6;
+      const plankDepth = Math.min(0.15, (pL / plankCount) * 0.78);
+      const plankGeo = new THREE.BoxGeometry(pW, deckH, plankDepth);
+      for (let i = 0; i < plankCount; i++) {
+        const z =
+          -pL * 0.5 +
+          plankDepth * 0.5 +
+          (i / (plankCount - 1)) * (pL - plankDepth);
+        const plank = new THREE.Mesh(plankGeo, deckWood);
+        plank.position.set(0, baseH - deckH * 0.5, z);
+        plank.castShadow = true;
+        plank.receiveShadow = true;
+        group.add(plank);
+      }
+
+      const runnerWidth = Math.min(0.13, pW * 0.13);
+      const runnerGeo = new THREE.BoxGeometry(runnerWidth, runnerH, pL);
+      const xPositions = [
+        -pW * 0.5 + runnerWidth * 0.5,
+        0,
+        pW * 0.5 - runnerWidth * 0.5,
+      ];
+      for (const rx of xPositions) {
+        const runner = new THREE.Mesh(runnerGeo, blockWood);
+        runner.position.set(rx, runnerH * 0.5, 0);
+        runner.castShadow = true;
+        runner.receiveShadow = true;
+        group.add(runner);
+      }
+
+      const blockDepth = Math.min(0.14, pL * 0.13);
+      const blockGeo = new THREE.BoxGeometry(runnerWidth, blockH, blockDepth);
+      const zPositions = [
+        -pL * 0.5 + blockDepth * 0.5,
+        0,
+        pL * 0.5 - blockDepth * 0.5,
+      ];
+      for (const bx of xPositions) {
+        for (const bz of zPositions) {
+          const block = new THREE.Mesh(blockGeo, blockWood);
+          block.position.set(bx, runnerH + blockH * 0.5, bz);
+          block.castShadow = true;
+          block.receiveShadow = true;
+          group.add(block);
+        }
+      }
+    }
+
+    // Centered side Screen plates (e.g. TGT1-G) on Front (-Z), Back (+Z), Left (-X), Right (+X)
+    const plateH = Math.min(baseH * 0.52, 0.065);
+    const plateY = baseH - plateH * 0.5 - 0.004;
+    const plateThickness = 0.006;
+
+    if (screen.front?.trim()) {
+      const mat = this.createPalletSideScreenMaterial(screen.front, bgColor, textColor, 'front');
+      const geo = new THREE.BoxGeometry(Math.min(pW * 0.42, 0.42), plateH, plateThickness);
+      const plate = new THREE.Mesh(geo, mat);
+      plate.position.set(0, plateY, -pL * 0.5 - plateThickness * 0.45);
+      group.add(plate);
+    }
+    if (screen.back?.trim()) {
+      const mat = this.createPalletSideScreenMaterial(screen.back, bgColor, textColor, 'back');
+      const geo = new THREE.BoxGeometry(Math.min(pW * 0.42, 0.42), plateH, plateThickness);
+      const plate = new THREE.Mesh(geo, mat);
+      plate.position.set(0, plateY, pL * 0.5 + plateThickness * 0.45);
+      group.add(plate);
+    }
+    if (screen.left?.trim()) {
+      const mat = this.createPalletSideScreenMaterial(screen.left, bgColor, textColor, 'left');
+      const geo = new THREE.BoxGeometry(plateThickness, plateH, Math.min(pL * 0.42, 0.42));
+      const plate = new THREE.Mesh(geo, mat);
+      plate.position.set(-pW * 0.5 - plateThickness * 0.45, plateY, 0);
+      group.add(plate);
+    }
+    if (screen.right?.trim()) {
+      const mat = this.createPalletSideScreenMaterial(screen.right, bgColor, textColor, 'right');
+      const geo = new THREE.BoxGeometry(plateThickness, plateH, Math.min(pL * 0.42, 0.42));
+      const plate = new THREE.Mesh(geo, mat);
+      plate.position.set(pW * 0.5 + plateThickness * 0.45, plateY, 0);
+      group.add(plate);
     }
 
     return group;

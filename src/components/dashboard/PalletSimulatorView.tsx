@@ -203,8 +203,14 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           (other, oIdx) =>
             oIdx !== idx &&
             boxesOverlap2D(
-              { x: r.item.x, y: r.item.y, width: r.w, length: r.l },
-              { x: other.item.x, y: other.item.y, width: other.w, length: other.l }
+              r.item.x,
+              r.item.y,
+              r.w,
+              r.l,
+              other.item.x,
+              other.item.y,
+              other.w,
+              other.l
             )
         );
 
