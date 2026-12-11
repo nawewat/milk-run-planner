@@ -183,7 +183,7 @@ function createTurntableMatTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
+export const Box3DPreview: React.FC<Box3DPreviewProps> = React.memo(({
   color,
   rimColor,
   baseColor,
@@ -560,4 +560,4 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = ({
       </div>
     </div>
   );
-};
+});

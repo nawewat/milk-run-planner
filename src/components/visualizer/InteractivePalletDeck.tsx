@@ -46,7 +46,7 @@ function snapCm(v: number): number {
   return Math.round(v * 100) / 100;
 }
 
-export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = ({
+export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React.memo(({
   boxes,
   layerIndex,
   settings,
@@ -468,4 +468,4 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = ({
       </div>
     </div>
   );
-};
+});

@@ -322,10 +322,29 @@ export function App() {
     });
   }, []);
 
-  // Live Load Plan Computation
+  // Defer heavy load-plan recalculation so input typing & button clicks respond immediately (< 16ms)
+  const deferredOrders = useDeferredValue(orders);
+  const deferredFgMasters = useDeferredValue(fgMasters);
+  const deferredBoxMasters = useDeferredValue(boxMasters);
+  const deferredSettings = useDeferredValue(settings);
+  const deferredSavedPatterns = useDeferredValue(savedPatterns);
+
   const plan = useMemo(
-    () => calculateMilkRunPlan(orders, fgMasters, boxMasters, settings, savedPatterns),
-    [orders, fgMasters, boxMasters, settings, savedPatterns]
+    () =>
+      calculateMilkRunPlan(
+        deferredOrders,
+        deferredFgMasters,
+        deferredBoxMasters,
+        deferredSettings,
+        deferredSavedPatterns
+      ),
+    [
+      deferredOrders,
+      deferredFgMasters,
+      deferredBoxMasters,
+      deferredSettings,
+      deferredSavedPatterns,
+    ]
   );
   const deferredPlan = useDeferredValue(plan);
 
