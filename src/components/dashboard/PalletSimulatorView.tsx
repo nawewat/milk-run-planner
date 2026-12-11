@@ -164,6 +164,8 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     let anyNoPalletStack = false;
     let totalOverflow = 0;
 
+    let prevLayerPlaced: PlacedBox[] = [];
+
     for (let li = 0; li <= maxLayerIdx; li++) {
       const layerItems = simBoxes.filter((b) => b.layerIndex === li);
       if (layerItems.length === 0 && li > 0 && li >= layerCount) continue;
@@ -215,7 +217,28 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             )
         );
 
-        const isOverflow = outOfBounds || overlaps;
+        let unsupported = false;
+        if (li > 0) {
+          let supportedArea = 0;
+          for (const below of prevLayerPlaced) {
+            const ix = Math.max(
+              0,
+              Math.min(r.item.x + r.w, below.x + below.width) -
+                Math.max(r.item.x, below.x)
+            );
+            const iy = Math.max(
+              0,
+              Math.min(r.item.y + r.l, below.y + below.length) -
+                Math.max(r.item.y, below.y)
+            );
+            supportedArea += ix * iy;
+          }
+          if (r.w * r.l > 1e-6 && supportedArea < r.w * r.l * 0.85 - 1e-4) {
+            unsupported = true;
+          }
+        }
+
+        const isOverflow = outOfBounds || overlaps || unsupported;
         if (isOverflow) totalOverflow++;
         if (r.bm.noPalletStack) anyNoPalletStack = true;
 
@@ -269,6 +292,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       });
 
       const areaUsed = resolvedInLayer.reduce((s, r) => s + r.w * r.l, 0);
+      prevLayerPlaced = placedBoxes;
       if (placedBoxes.length > 0 || li === 0) {
         layers.push({
           layerIndex: li,
@@ -337,9 +361,22 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   );
 
   const handleMoveBox = useCallback((boxId: string, x: number, y: number) => {
-    setSimBoxes((prev) =>
-      prev.map((b) => (b.id === boxId ? { ...b, x, y } : b))
-    );
+    setSimBoxes((prev) => {
+      const target = prev.find((b) => b.id === boxId);
+      if (!target) return prev;
+      let nx = x;
+      let ny = y;
+      if (target.layerIndex > 0) {
+        const belowBoxes = prev.filter(
+          (b) => b.layerIndex === target.layerIndex - 1
+        );
+        for (const below of belowBoxes) {
+          if (Math.abs(nx - below.x) <= 0.03) nx = below.x;
+          if (Math.abs(ny - below.y) <= 0.03) ny = below.y;
+        }
+      }
+      return prev.map((b) => (b.id === boxId ? { ...b, x: nx, y: ny } : b));
+    });
   }, []);
 
   const handleRotateBox = useCallback((boxId: string) => {
