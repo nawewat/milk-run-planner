@@ -110,13 +110,13 @@ export const DEFAULT_TRUCK_SETTINGS: PalletSettings = {
   palletMaxTotalHeight: 1.23,
   usePalletBase: true,
   palletBaseHeight: 0.13,
-  palletStyle: 'wood',
-  palletColor: '#c48f52',
+  palletStyle: 'plastic',
+  palletColor: '#1e293b',
   palletScreenTextColor: '#ffffff',
   palletScreenBgColor: 'transparent',
-  palletScreen: { front: '', back: '', left: '', right: '' },
+  palletScreen: { front: 'TGT1-G', back: 'TGT1-G', left: 'TGT1-G', right: 'TGT1-G' },
   palletPresets: DEFAULT_PALLET_PRESETS,
-  selectedPalletPresetId: 'preset-wood-std',
+  selectedPalletPresetId: 'preset-plastic-tgt',
 };
 
 export function applyPalletPreset(

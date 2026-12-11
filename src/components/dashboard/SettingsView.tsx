@@ -932,7 +932,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onChange={(e) => onUpdateSettings({ palletColor: e.target.value })}
                     className="h-7 w-8 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5"
                   />
-                  {['#1e293b', '#0f172a', '#c48f52', '#1d4ed8', '#15803d', '#b91c1c'].map(
+                  {['#1e293b', '#0f172a', '#c48f52', '#1d4ed8', '#15803d', '#b91c1c', '#ec4899'].map(
                     (c) => (
                       <button
                         key={c}
@@ -1005,7 +1005,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     }
                     className="h-7 w-8 cursor-pointer rounded border border-slate-300 bg-transparent p-0.5"
                   />
-                  {['#0f172a', '#1d4ed8', '#dc2626', '#ffffff'].map((c) => (
+                  {['#0f172a', '#1d4ed8', '#dc2626', '#ec4899', '#ffffff'].map((c) => (
                     <button
                       key={c}
                       type="button"
