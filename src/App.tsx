@@ -1,3 +1,4 @@
+import { writeOrders, previousOrders, downloadOrders, parseOrderRows } from './data/orderDatabase';
 import { getSupplierBoxCodes, palletPatternKey } from './types/palletPattern';
 import { findPalletStackBlock } from './engine/palletStacking';
 import { planningSettingsForVehicle, selectedVehicleForSettings, vehiclesForSettings } from './types/vehicleMaster';
@@ -19,10 +20,9 @@ import {
   type AppPageId,
 } from './components/dashboard';
 import {
-  loadOrders,
   loadSettings,
-  resetOrders,
-  saveOrders,
+
+
   saveSettings,
 } from './data/sampleData';
 import { calculateMilkRunPlan } from './engine';
@@ -69,7 +69,7 @@ function loadInitialDarkMode(): boolean {
   }
 }
 
-export function App() {
+export function App({ initial }: { initial: { revision: number; rows: OrderRow[] } }) {
   const [activePage, setActivePage] = useState<AppPageId>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [lang, setLang] = useState<Lang>(() => loadInitialLang());
@@ -80,7 +80,8 @@ export function App() {
   const [fgMasters, setFgMasters] = useState<FgMasterRecord[]>(() =>
     loadFgMasters()
   );
-  const [orders, setOrders] = useState<OrderRow[]>(() => loadOrders());
+  const [snapshot, setSnapshot] = useState(initial);
+  const orders = snapshot.rows;
   const [configuration, setSettings] = useState<PalletSettings>(() => {
     const existing = loadSettings();
     return { ...existing, vehicleProfiles: vehiclesForSettings(existing), selectedVehicleId: selectedVehicleForSettings(existing).id };
@@ -135,27 +136,28 @@ export function App() {
 
   // Order CRUD + Persistence
   const updateOrders = useCallback(
-    (updater: (prev: OrderRow[]) => OrderRow[]) => {
-      setOrders((prev) => {
-        const next = updater(prev);
-        saveOrders(next);
-        return next;
-      });
-    },
-    []
+    async (updater: (prev: OrderRow[]) => OrderRow[]) => {
+      try {
+        setSnapshot(await writeOrders(snapshot, updater(snapshot.rows)));
+        return true;
+      } catch (error) {
+        window.alert(error instanceof Error ? error.message : 'บันทึกไม่สำเร็จ');
+        return false;
+      }
+    }, [snapshot]
   );
 
   const handleAddOrder = useCallback(
     (order: Omit<OrderRow, 'id'>) => {
       const id = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      updateOrders((prev) => [...prev, { id, ...order }]);
+      return updateOrders((prev) => [...prev, { id, ...order }]);
     },
     [updateOrders]
   );
 
   const handleUpdateOrder = useCallback(
     (updated: OrderRow) => {
-      updateOrders((prev) =>
+      return updateOrders((prev) =>
         prev.map((o) => (o.id === updated.id ? updated : o))
       );
     },
@@ -164,7 +166,7 @@ export function App() {
 
   const handleDeleteOrder = useCallback(
     (id: string) => {
-      updateOrders((prev) => prev.filter((o) => o.id !== id));
+      return updateOrders((prev) => prev.filter((o) => o.id !== id));
     },
     [updateOrders]
   );
@@ -175,7 +177,7 @@ export function App() {
 
   const handleQuickQtyChange = useCallback(
     (id: string, qtyBox: number) => {
-      updateOrders((prev) =>
+      return updateOrders((prev) =>
         prev.map((o) => (o.id === id ? { ...o, qtyBox } : o))
       );
     },
@@ -184,16 +186,14 @@ export function App() {
 
   const handleImportOrders = useCallback(
     (imported: OrderRow[], mode: 'replace' | 'append') => {
-      updateOrders((prev) =>
+      return updateOrders((prev) =>
         mode === 'replace' ? imported : [...prev, ...imported]
       );
     },
     [updateOrders]
   );
 
-  const handleResetSample = useCallback(() => {
-    setOrders(resetOrders());
-  }, []);
+
 
   // FG Master CRUD + Persistence
   const updateFgMasters = useCallback(
@@ -536,7 +536,6 @@ export function App() {
               onSelectVehicle={handleSelectVehicle}
               onOpenTruck3D={handleOpenTruck3D}
               onOpenOrders={() => setActivePage('orders')}
-              onLoadSample={handleResetSample}
               onExportExcel={handleExportExcel}
             />
           )}
@@ -570,7 +569,6 @@ export function App() {
               onQuickQtyChange={handleQuickQtyChange}
               onImportOrders={handleImportOrders}
               onExport={setExportFormat}
-              onResetSample={handleResetSample}
             />
           )}
 
@@ -602,6 +600,31 @@ export function App() {
             />
           )}
 
+          {activePage === 'settings' && <section className="panel-card mb-4 flex flex-wrap items-center gap-3 p-4">
+            <h2 className="font-semibold">{lang === 'th' ? 'สำรองและกู้คืนออเดอร์' : 'Order backups'}</h2>
+            <button className="btn-flat" onClick={() => downloadOrders(JSON.stringify({format:'milk-run-orders-v1', rows:orders}), 'milk-run-orders.json')}>
+              {lang === 'th' ? 'ดาวน์โหลดสำเนา' : 'Download backup'}
+            </button>
+            <button className="btn-flat" onClick={async () => {
+              try {
+                const rows = await previousOrders();
+                if (window.confirm(lang === 'th' ? 'กู้คืนออเดอร์ก่อนบันทึกล่าสุด?' : 'Restore the previous orders?')) await updateOrders(() => rows);
+              } catch (error) { window.alert(String(error)); }
+            }}>{lang === 'th' ? 'ย้อนการบันทึกล่าสุด' : 'Restore previous save'}</button>
+            <label>{lang === 'th' ? 'กู้คืนจากไฟล์' : 'Restore from file'}
+              <input type="file" accept=".json" className="block max-w-full" onChange={async event => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (!file) return;
+                try {
+                  const data = JSON.parse(await file.text());
+                  if (data.format !== 'milk-run-orders-v1') throw Error('รูปแบบไฟล์สำรองไม่ถูกต้อง');
+                  const rows = parseOrderRows(data.rows);
+                  if (window.confirm((lang === 'th' ? 'แทนที่ออเดอร์ด้วยสำเนานี้ ' : 'Replace orders with backup: ') + rows.length + '?')) await updateOrders(() => rows);
+                } catch (error) { window.alert(String(error)); }
+              }}/>
+            </label>
+          </section>}
           {activePage === 'settings' && (
             <SettingsView
               settings={configuration}

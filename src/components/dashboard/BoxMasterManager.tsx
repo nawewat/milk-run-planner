@@ -540,7 +540,6 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
           className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]"
           role="dialog"
           aria-modal="true"
-          onClick={() => setModalOpen(false)}
         >
           <div
             className="panel-card w-full max-w-md overflow-hidden shadow-xl"

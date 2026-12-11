@@ -7,7 +7,6 @@ import {
   FileSpreadsheet,
   Pencil,
   Plus,
-  RotateCcw,
   Search,
   Trash2,
   Upload,
@@ -38,13 +37,12 @@ export interface OrdersViewProps {
   lang: Lang;
   onSelectVehicle: (id: string) => void;
   onOpenSettings: () => void;
-  onAddOrder: (order: Omit<OrderRow, 'id'>) => void;
-  onUpdateOrder: (order: OrderRow) => void;
+  onAddOrder: (order: Omit<OrderRow, 'id'>) => Promise<boolean>;
+  onUpdateOrder: (order: OrderRow) => Promise<boolean>;
   onDeleteOrder: (id: string) => void;
   onDeleteAllOrders: () => void;
   onQuickQtyChange: (id: string, qtyBox: number) => void;
-  onImportOrders: (orders: OrderRow[], mode: 'replace' | 'append') => void;
-  onResetSample: () => void;
+  onImportOrders: (orders: OrderRow[], mode: 'replace' | 'append') => Promise<boolean>;
   onExport: (format: 'xlsx' | 'csv') => void;
 }
 
@@ -67,10 +65,10 @@ const DEFAULT_ORDER_FORM: OrderFormState = {
   id: null,
   fgCode: '',
   partName: '',
-  qtyBox: '24',
-  binTime: '08:00',
+  qtyBox: '',
+  binTime: '',
   date: '',
-  deliveryPoint: '7D',
+  deliveryPoint: '',
   boxNoOverride: '',
   boxTypeOverride: '',
   widthOverride: '',
@@ -93,7 +91,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onDeleteAllOrders,
   onQuickQtyChange,
   onImportOrders,
-  onResetSample,
   onExport,
 }) => {
   const t = createT(lang);
@@ -191,14 +188,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   };
 
   const openAddModal = () => {
-    const firstFg = fgMasters[0];
-    setForm({
-      ...DEFAULT_ORDER_FORM,
-      fgCode: firstFg?.fgCode ?? '',
-      partName: firstFg?.partName ?? '',
-      date: dateFilter === 'ALL' ? '' : dateFilter,
-      binTime: roundFilter !== 'ALL' ? roundFilter : '08:00',
-    });
+    setForm({ ...DEFAULT_ORDER_FORM });
     setFormError(null);
     setModalOpen(true);
   };
@@ -235,7 +225,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     }));
   };
 
-  const handleSubmitOrder = (e: React.FormEvent) => {
+  const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     const fgCode = form.fgCode.trim();
     const optionalNumber = (raw: string) => raw.trim() ? Number(raw) : undefined;
@@ -259,9 +249,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
     }
 
     if (form.id) {
-      onUpdateOrder({ id: form.id, ...payload });
+      if (!await onUpdateOrder({ id: form.id, ...payload })) return;
     } else {
-      onAddOrder(payload);
+      if (!await onAddOrder(payload)) return;
     }
     setModalOpen(false);
   };
@@ -409,10 +399,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               {lang === 'th' ? 'ส่งออกออเดอร์ CSV' : 'Export orders CSV'}
             </button>
 
-            <button type="button" onClick={onResetSample} className="btn-flat">
-              <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
-              <span>{t('resetSample')}</span>
-            </button>
+
 
             <button
               type="button"
@@ -661,7 +648,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]"
           role="dialog"
           aria-modal="true"
-          onClick={() => { setImportPreview([]); setUploadModalOpen(false); }}
         >
           <div
             className="panel-card w-full max-w-md overflow-hidden shadow-xl"
@@ -709,7 +695,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       {order.date ?? '—'} · {order.binTime} · {order.fgCode} · {order.qtyBox}
                     </li>)}
                   </ul>
-                  <button type="button" className="btn-primary" onClick={() => {
+                  <button type="button" className="btn-primary" onClick={async () => {
                     const existingIds = new Set(orders.map((order) => order.id));
                     const conflict = importMode === 'append'
                       ? importPreview.findIndex((order) => existingIds.has(order.id)) : -1;
@@ -717,7 +703,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       setUploadErrors([`Row ${conflict + 2}: Order ID already exists. Use Replace or assign a new ID.`]);
                       return;
                     }
-                    onImportOrders(importPreview, importMode);
+                    if (!await onImportOrders(importPreview, importMode)) return;
                     setImportPreview([]);
                     setUploadModalOpen(false);
                   }}>{lang === 'th' ? 'ยืนยันนำเข้า' : 'Confirm import'}</button>
@@ -763,7 +749,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
           className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[1px]"
           role="dialog"
           aria-modal="true"
-          onClick={() => setModalOpen(false)}
         >
           <div
             className="panel-card w-full max-w-lg overflow-hidden shadow-xl"

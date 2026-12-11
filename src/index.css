@@ -319,3 +319,19 @@
     background: #ffffff !important;
   }
 }
+
+select.input-compact {
+  max-width: 100%;
+  min-width: 0;
+  appearance: none;
+  padding-inline-end: 2rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='%23647890' stroke-width='2'/%3E%3C/svg%3E");
+  background-size: 14px;
+  background-position: right .55rem center;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
+@media (max-width: 640px) {
+  .btn-flat, .btn-primary { max-width: 100%; white-space: nowrap; }
+  [role="dialog"] > .panel-card { max-height: 94dvh; overflow-y: auto; }
+}

@@ -13,7 +13,6 @@ import {
   FileSpreadsheet,
   Gauge,
   LayoutGrid,
-  RotateCcw,
   Truck,
   X,
 } from 'lucide-react';
@@ -34,7 +33,6 @@ export interface DashboardViewProps {
   onSelectVehicle: (id: string) => void;
   onOpenTruck3D: (binTime?: string) => void;
   onOpenOrders: () => void;
-  onLoadSample: () => void;
   onExportExcel: () => void;
 }
 
@@ -48,7 +46,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSelectVehicle,
   onOpenTruck3D,
   onOpenOrders,
-  onLoadSample,
   onExportExcel,
 }) => {
   const t = createT(lang);
@@ -128,10 +125,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="no-print flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <VehicleSelect settings={settings} lang={lang} onChange={onSelectVehicle} />
-          <button type="button" onClick={onLoadSample} className="btn-flat">
-            <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
-            <span>{t('resetSample')}</span>
-          </button>
+
           <button type="button" onClick={onExportExcel} className="btn-flat">
             <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>{t('exportPlan')}</span>
@@ -495,7 +489,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-[2px] sm:p-5"
           role="dialog"
           aria-modal="true"
-          onClick={close3DModal}
         >
           <div
             className="panel-card flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden shadow-2xl"
