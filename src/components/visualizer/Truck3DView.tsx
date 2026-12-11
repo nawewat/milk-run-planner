@@ -99,7 +99,7 @@ function getBayCenter(
   const clamped = Math.max(1, Math.min(maxBays, bayNumber)) - 1;
   const col = Math.floor(clamped / metrics.bayRows);
   const row = clamped % metrics.bayRows;
-  const startX = -((metrics.bayCols - 1) * metrics.bayStepX) * 0.5;
+  const startX = (metrics.bayStepX - metrics.cargoLength) * 0.5;
   return {
     x: startX + col * metrics.bayStepX,
     z: (row - (metrics.bayRows - 1) * 0.5) * metrics.bayStepZ,
@@ -107,8 +107,7 @@ function getBayCenter(
 }
 
 function createBayFloorTexture(
-  bayCols: number,
-  bayRows: number,
+  metrics: TruckGeometryMetrics,
   floorBays: number,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -128,30 +127,25 @@ function createBayFloorTexture(
     ctx.lineWidth = 10;
     ctx.strokeRect(12, 12, canvas.width - 24, canvas.height - 24);
 
-    const padX = 28;
-    const padY = 24;
-    const cellW = (canvas.width - padX * 2) / bayCols;
-    const cellH = (canvas.height - padY * 2) / bayRows;
+    const cellW = metrics.bayStepX / metrics.cargoLength * canvas.width;
+    const cellH = metrics.bayStepZ / metrics.cargoWidth * canvas.height;
+    for (let bay = 1; bay <= floorBays; bay++) {
+      const bayNum = bay;
+      const center = getBayCenter(bay, metrics, floorBays);
+      const x = (center.x / metrics.cargoLength + 0.5) * canvas.width - cellW / 2;
+      const y = (center.z / metrics.cargoWidth + 0.5) * canvas.height - cellH / 2;
 
-    for (let col = 0; col < bayCols; col++) {
-      for (let row = 0; row < bayRows; row++) {
-        const bayNum = col * bayRows + row + 1;
-        if (bayNum > floorBays) continue;
-        const x = padX + col * cellW;
-        const y = padY + row * cellH;
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.42)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 8]);
+      ctx.strokeRect(x + 8, y + 8, cellW - 16, cellH - 16);
+      ctx.setLineDash([]);
 
-        ctx.strokeStyle = 'rgba(226, 232, 240, 0.42)';
-        ctx.lineWidth = 3;
-        ctx.setLineDash([12, 8]);
-        ctx.strokeRect(x + 8, y + 8, cellW - 16, cellH - 16);
-        ctx.setLineDash([]);
-
-        ctx.fillStyle = 'rgba(226, 232, 240, 0.42)';
-        ctx.font = 'bold 44px "JetBrains Mono", monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`B${bayNum}`, x + cellW * 0.5, y + cellH * 0.5);
-      }
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.42)';
+      ctx.font = 'bold 44px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`B${bayNum}`, x + cellW * 0.5, y + cellH * 0.5);
     }
   }
 
@@ -232,7 +226,7 @@ function build6WWingBodyTruck(
   const materials: THREE.Material[] = [];
   const textures: THREE.Texture[] = [];
 
-  const { cargoLength, cargoWidth, cargoHeight, bayCols, deckY } = metrics;
+  const { cargoLength, cargoWidth, cargoHeight, deckY } = metrics;
 
   const chassisMat = new THREE.MeshStandardMaterial({
     color: '#1e293b',
@@ -302,9 +296,8 @@ function build6WWingBodyTruck(
     emissiveIntensity: 0.55,
   });
   const floorTex = createBayFloorTexture(
-    bayCols,
-    metrics.bayRows,
-    Math.max(1, Math.floor(settings.floorBays)),
+    metrics,
+    Math.min(metrics.bayCols * metrics.bayRows, Math.max(1, Math.floor(settings.floorBays))),
   );
   textures.push(floorTex);
   const floorMat = new THREE.MeshStandardMaterial({
@@ -355,7 +348,7 @@ function build6WWingBodyTruck(
     frameMat,
   );
   bulkhead.position.set(
-    -cargoLength * 0.5 - 0.04,
+    -cargoLength * 0.5 - 0.06,
     deckY + cargoHeight * 0.5,
     0,
   );
@@ -1407,6 +1400,10 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
     textureFactoryRef.current = factory;
 
     const selLineMat = new THREE.LineBasicMaterial({ color: '#4f46e5' });
+    const dockLineMaterials = {
+      '7D': new THREE.LineBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.8 }),
+      '7E': new THREE.LineBasicMaterial({ color: '#c084fc', transparent: true, opacity: 0.8 }),
+    };
     const maxBays = Math.max(1, Math.floor(settings.floorBays));
     const baseH6W = settings.usePalletBase
       ? Math.max(0, settings.palletBaseHeight)
@@ -1488,6 +1485,21 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
         }
       }
 
+      const dock = pallet.deliveryPoint.trim().toUpperCase();
+      const dockMaterial = dock === '7D' || dock === '7E' ? dockLineMaterials[dock] : undefined;
+      if (!isFloor && dockMaterial) {
+        const halfWidth = effSettings.palletWidth * 0.5 + 0.003;
+        const halfLength = effSettings.palletLength * 0.5 + 0.003;
+        const y = Math.max(0.006, baseH6W + 0.005);
+        const outline = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(-halfWidth, y, -halfLength),
+          new THREE.Vector3(halfWidth, y, -halfLength),
+          new THREE.Vector3(halfWidth, y, halfLength),
+          new THREE.Vector3(-halfWidth, y, halfLength),
+        ]);
+        palletGroup.add(new THREE.LineLoop(outline, dockMaterial));
+      }
+
       const boxH = Math.max(0.2, actualH + 0.02);
       const selEdges = new THREE.EdgesGeometry(
         new THREE.BoxGeometry(
@@ -1518,6 +1530,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
 
     return () => {
       selLineMat.dispose();
+      Object.values(dockLineMaterials).forEach((material) => material.dispose());
     };
   }, [
     truckPallets,
@@ -1589,6 +1602,10 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
               : `${truckPallets.length}/${maxPalletsPerTruck}`}
             )
           </span>
+          {!is4W && <span className="inline-flex gap-2 text-[10px] font-semibold">
+            <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-800 dark:bg-sky-950 dark:text-sky-300">7D</span>
+            <span className="rounded bg-purple-100 px-1.5 py-0.5 text-purple-800 dark:bg-purple-950 dark:text-purple-300">7E</span>
+          </span>}
           {!is4W && !settings.usePalletBase && (
             <span className="border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-300 rounded-md">
               {t('floorZone')}

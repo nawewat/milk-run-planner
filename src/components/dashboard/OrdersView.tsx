@@ -1,3 +1,4 @@
+import { DatePicker } from '../shared/DatePicker';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -304,13 +305,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               />
             </div>
 
-            <select value={dateFilter} onChange={(e) => setDateFilter(e.target.value)}
-              aria-label={dateLabel} className="input-compact w-auto">
-              <option value="ALL">{lang === 'th' ? 'ทุกวันที่' : 'All dates'}</option>
-              {dates.map((date) => <option key={date} value={date}>
-                {date || (lang === 'th' ? 'ยังไม่ระบุวันที่' : 'Undated')}
-              </option>)}
-            </select>
+            <DatePicker value={dateFilter} onChange={setDateFilter} label={dateLabel} lang={lang} filter dates={dates} />
             <select value={pointFilter} onChange={(e) => setPointFilter(e.target.value)}
               aria-label={t('colDeliveryPoint')} className="input-compact w-auto">
               <option value="ALL">{lang === 'th' ? 'ทุกจุดส่ง' : 'All delivery points'}</option>
@@ -382,11 +377,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
           {dateFilter === '' && filteredOrders.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-2">
-                {dateLabel}
-                <input type="date" className="input-compact" value={batchDate}
-                  onChange={(event) => setBatchDate(event.target.value)} />
-              </label>
+              <DatePicker value={batchDate} onChange={setBatchDate} label={dateLabel} lang={lang} />
               <button type="button" className="btn-flat" disabled={!validOrderDate(batchDate)}
                 onClick={() => {
                   const ids = new Set(filteredOrders.map((order) => order.id));
@@ -878,11 +869,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-semibold">
-                    {dateLabel} *
-                    <input type="date" required className="input-compact" value={form.date}
-                      onChange={(e) => setForm((prev) => ({ ...prev, date: e.target.value }))} />
-                  </label>
+                  <span className="mb-1 block font-semibold">{dateLabel} *</span>
+                  <DatePicker value={form.date} onChange={(date) => setForm((prev) => ({ ...prev, date }))}
+                    label={dateLabel} lang={lang} />
                 </div>
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">

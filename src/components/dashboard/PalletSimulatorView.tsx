@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
-  Box,
   ChevronLeft,
   ChevronRight,
   Layers,
@@ -847,6 +846,11 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             ) : (
               visibleBoxes.map((bm) => {
                 const isRot = Boolean(catalogRotMap[bm.boxNo]);
+                const width = isRot ? bm.length : bm.width;
+                const length = isRot ? bm.width : bm.length;
+                const scale = 19 / Math.max(width, length);
+                const footprint = [width * scale, length * scale];
+                const dimensions = [width, length, bm.height].map((value) => value.toFixed(2)).join('×');
                 return (
                   <div
                     key={bm.id}
@@ -885,11 +889,20 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                       e.dataTransfer.setDragImage(dragCanvas, 55, 42);
                       window.setTimeout(() => dragCanvas.remove(), 0);
                     }}
-                    className="flex h-8 min-w-0 cursor-grab items-center gap-1.5 rounded-md border border-slate-200 px-1.5 hover:border-indigo-400 active:cursor-grabbing dark:border-slate-700"
+                    className="flex h-9 min-w-0 cursor-grab items-center gap-1.5 rounded-md border border-slate-200 px-1.5 hover:border-indigo-400 active:cursor-grabbing dark:border-slate-700"
                     title={`${bm.boxNo} · ${bm.boxType} · ${bm.width} × ${bm.length} × ${bm.height} m`}
                   >
-                    <Box className="h-4 w-4 shrink-0" style={{ color: bm.color }} aria-hidden="true" />
-                    <span className="min-w-0 flex-1 truncate font-mono text-[11px] font-semibold">{bm.boxNo}</span>
+                    <svg viewBox="0 0 24 24" className="h-6 w-6 shrink-0" aria-hidden="true">
+                      <rect x={(24 - footprint[0]) / 2} y={(24 - footprint[1]) / 2}
+                        width={footprint[0]} height={footprint[1]} rx="1.5"
+                        fill={bm.color} stroke={bm.rimColor ?? '#64748b'} />
+                      <rect x={(24 - footprint[0]) / 2 + 2} y={(24 + footprint[1]) / 2 - 4}
+                        width={Math.max(0, footprint[0] - 4)} height="2" rx="0.5" fill="#f8fafc" />
+                    </svg>
+                    <span className="min-w-0 flex-1 font-mono leading-tight">
+                      <span className="block truncate text-[11px] font-semibold">{bm.boxNo}</span>
+                      <span className="block truncate text-[9px] text-slate-500 dark:text-slate-400">{dimensions} m</span>
+                    </span>
                     <button
                       type="button"
                       onClick={() => setCatalogRotMap((prev) => ({ ...prev, [bm.boxNo]: !prev[bm.boxNo] }))}

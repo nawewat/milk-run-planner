@@ -581,6 +581,28 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
     expect(calculateMilkRunPlan(orders, fgMasters, tooWide, DEFAULT_TRUCK_SETTINGS).totalPallets).toBe(2);
   });
 
+  it('repacks two multi-layer pallets after reducing quantities, without mixing docks', () => {
+    const masters: BoxMasterRecord[] = ['A', 'B'].map((code, index) => ({
+      ...DEFAULT_BOX_MASTERS[index], boxNo: code, boxType: code, width: 0.50, length: 0.55,
+      height: 0.35, boxStackable: true, noPalletStack: false,
+    }));
+    const fg: FgMasterRecord[] = masters.map((master) => ({
+      id: master.boxNo, fgCode: master.boxNo, partName: master.boxNo, supplier: 'MITH', boxNo: master.boxNo,
+    }));
+    const orders: OrderRow[] = fg.map((item) => ({
+      id: item.id, fgCode: item.fgCode, partName: item.partName, date: '2026-12-11',
+      binTime: '08:00', deliveryPoint: '7D', qtyBox: 7,
+    }));
+    expect(calculateMilkRunPlan(orders, fg, masters).totalPallets).toBe(2);
+    const reduced = orders.map((order) => ({ ...order, qtyBox: 5 }));
+    const merged = calculateMilkRunPlan(reduced, fg, masters);
+    assertAllPlanInvariants(merged, reduced);
+    expect(merged.totalPallets).toBe(1);
+    expect(merged.totalBoxes).toBe(10);
+    const separated = [reduced[0], { ...reduced[1], deliveryPoint: '7E' }];
+    expect(calculateMilkRunPlan(separated, fg, masters).totalPallets).toBe(2);
+  });
+
   it('balances Bin Time rounds sequentially (pull, spill, extraTruckRecommended) and validates DEFAULT_SAMPLE_ORDERS', () => {
     const seqOrders: OrderRow[] = [
       { id: 'r1-tp', fgCode: 'FG-1001', partName: 'TP', qtyBox: 240, binTime: '08:00' },

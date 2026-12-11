@@ -181,6 +181,14 @@ export function allocatePalletsToTrucks(
         }
       }
 
+      // Keep each feasible stack intact. Group equally sized positions by Dock for loading.
+      bayColumns.sort((a, b) =>
+        b.length - a.length ||
+        Number(Boolean(b.at(-1)?.noPalletStack)) - Number(Boolean(a.at(-1)?.noPalletStack)) ||
+        (a[0]?.deliveryPoint ?? '').localeCompare(b[0]?.deliveryPoint ?? '') ||
+        (a.at(-1)?.deliveryPoint ?? '').localeCompare(b.at(-1)?.deliveryPoint ?? '')
+      );
+
       // Emit positioned drafts ordered by tier asc, bayNumber asc (consistent pallet numbering)
       for (let tierIdx = 0; tierIdx < palletTiers; tierIdx++) {
         for (let b = 0; b < floorBays; b++) {

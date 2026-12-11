@@ -1,3 +1,4 @@
+import { DatePicker, formatOrderDate } from '../shared/DatePicker';
 import { roundKey } from '../../types/milkrun';
 import React, { useMemo, useRef, useState } from 'react';
 import {
@@ -62,9 +63,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     null
   );
 
+  const [dateFilter, setDateFilter] = useState('ALL');
+  const dates = [...new Set([
+    ...plan.rounds.map((round) => round.date ?? ''),
+    ...plan.unplacedOrders.map(({ order }) => order.date ?? ''),
+  ])].sort();
+  const visibleRounds = dateFilter === 'ALL' ? plan.rounds : plan.rounds.filter((round) => (round.date ?? '') === dateFilter);
+  const visibleUnplaced = dateFilter === 'ALL' ? plan.unplacedOrders
+    : plan.unplacedOrders.filter(({ order }) => (order.date ?? '') === dateFilter);
+  const summary = visibleRounds.reduce((totals, round) => ({
+    trucks: totals.trucks + round.trucksUsed,
+    extra: totals.extra + Math.max(0, round.trucksUsed - 1),
+    pallets: totals.pallets + round.totalPallets,
+    boxes: totals.boxes + round.pallets.reduce((sum, pallet) => sum + pallet.boxCount, 0),
+    utilization: totals.utilization + (round.trucksUsed > 0 ? round.overallUtilizationPct : 0),
+    active: totals.active + Number(round.trucksUsed > 0),
+  }), { trucks: 0, extra: 0, pallets: 0, boxes: 0, utilization: 0, active: 0 });
+  const avgUtilization = summary.active ? summary.utilization / summary.active : 0;
+
   const activeRound =
-    plan.rounds.find((r) => roundKey(r) === selectedBinTime) ??
-    plan.rounds[0] ??
+    visibleRounds.find((r) => roundKey(r) === selectedBinTime) ??
+    visibleRounds[0] ??
     null;
 
   const modalRound = useMemo(
@@ -152,7 +171,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onOpenTruck3D(activeRound && roundKey(activeRound))}
+            disabled={!activeRound}
+            onClick={() => activeRound && onOpenTruck3D(roundKey(activeRound))}
             className="btn-primary"
           >
             <Truck className="h-3.5 w-3.5" />
@@ -160,6 +180,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
+      </div>
+
+      <div className="inline-flex items-center gap-2 text-sm font-semibold">
+        <span>{lang === 'th' ? 'วันที่จัดส่ง' : 'Delivery date'}</span>
+        <DatePicker value={dateFilter} onChange={setDateFilter}
+          label={lang === 'th' ? 'เลือกวันที่จัดส่ง' : 'Select delivery date'} lang={lang} dates={dates} filter />
       </div>
 
       {/* 4 Clean White KPI Cards */}
@@ -175,14 +201,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="mt-2.5 flex items-center gap-2">
             <span className="font-mono text-2xl font-bold text-slate-900 dark:text-slate-100">
-              {plan.totalTrucks}
+              {summary.trucks}
             </span>
             <span className="text-xs font-medium text-slate-400">
               {t('trucksUnit')}
             </span>
-            {plan.extraTrucksNeeded > 0 && (
+            {summary.extra > 0 && (
               <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800">
-                +{plan.extraTrucksNeeded} {t('extraTruck')}
+                +{summary.extra} {t('extraTruck')}
               </span>
             )}
           </div>
@@ -201,7 +227,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="mt-2.5 flex items-baseline gap-1.5">
             <span className="font-mono text-2xl font-bold text-slate-900 dark:text-slate-100">
-              {plan.totalPallets}
+              {summary.pallets}
             </span>
             <span className="text-xs font-medium text-slate-400">
               {settings.vehicleType === '4w'
@@ -218,7 +244,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </span>
             <span
               className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-                plan.avgUtilizationPct >= 85
+                avgUtilization >= 85
                   ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400'
                   : 'bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-400'
               }`}
@@ -229,15 +255,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="mt-2.5 flex items-baseline gap-2">
             <span
               className={`font-mono text-2xl font-bold ${
-                plan.avgUtilizationPct >= 85
+                avgUtilization >= 85
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : 'text-amber-600 dark:text-amber-400'
               }`}
             >
-              {plan.avgUtilizationPct.toFixed(1)}%
+              {avgUtilization.toFixed(1)}%
             </span>
             <span className="text-xs text-slate-400">
-              {plan.rounds.length} {t('colBinTime')}
+              {visibleRounds.length} {t('colBinTime')}
             </span>
           </div>
         </div>
@@ -253,14 +279,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="mt-2.5 flex items-center gap-2">
             <span className="font-mono text-2xl font-bold text-slate-900 dark:text-slate-100">
-              {plan.totalBoxes}
+              {summary.boxes}
             </span>
             <span className="text-xs font-medium text-slate-400">
               {t('boxesUnit')}
             </span>
-            {plan.unplacedOrders.length > 0 && (
+            {visibleUnplaced.length > 0 && (
               <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800">
-                ! {plan.unplacedOrders.length}
+                ! {visibleUnplaced.length}
               </span>
             )}
           </div>
@@ -280,6 +306,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <table className="data-table min-w-[740px]">
             <thead>
               <tr>
+                <th>{lang === 'th' ? 'วันที่จัดส่ง' : 'Delivery date'}</th>
                 <th>{t('colBinTime')}</th>
                 <th>{t('supplier')}</th>
                 <th className="text-center">{t('totalTrucks')}</th>
@@ -293,17 +320,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </tr>
             </thead>
             <tbody>
-              {plan.rounds.length === 0 ? (
+              {visibleRounds.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={9}
                     className="py-10 text-center text-xs text-slate-400"
                   >
                     —
                   </td>
                 </tr>
               ) : (
-                plan.rounds.map((r) => {
+                visibleRounds.map((r) => {
                   const isSelected = activeRound && roundKey(activeRound) === roundKey(r);
                   const pulledTotal = r.pulledFromNext.reduce(
                     (s, m) => s + m.qtyBox,
@@ -322,6 +349,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         isSelected ? 'bg-indigo-50/50 dark:bg-indigo-950/30' : ''
                       }`}
                     >
+                      <td className="whitespace-nowrap">{formatOrderDate(r.date ?? '', lang)}</td>
                       <td className="font-mono font-bold text-slate-900 dark:text-slate-100">
                         <span className="inline-flex items-center gap-2">
                           <span
@@ -329,7 +357,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               isSelected ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-600'
                             }`}
                           />
-                          {roundKey(r)}
+                          {r.binTime}
                         </span>
                       </td>
                       <td>
@@ -458,13 +486,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </section>
 
       {/* Unplaced Orders Alert */}
-      {plan.unplacedOrders.length > 0 && (
+      {visibleUnplaced.length > 0 && (
         <section className="panel-card border-rose-200 bg-rose-50/70 p-4 text-xs text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 font-bold">
               <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
               <span>
-                {t('unplacedOrders')} ({plan.unplacedOrders.length})
+                {t('unplacedOrders')} ({visibleUnplaced.length})
               </span>
             </span>
             <button
@@ -476,7 +504,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
           <ul className="mt-2 list-disc space-y-0.5 pl-5">
-            {plan.unplacedOrders.map((u, idx) => (
+            {visibleUnplaced.map((u, idx) => (
               <li key={`${u.order.id}-${idx}`}>
                 <strong className="font-mono">{u.order.fgCode}</strong> (
                 {u.order.binTime}, ×{u.unplacedQty}): {u.reason}

@@ -1794,6 +1794,16 @@ function mergeCompatibleDrafts(
     };
   };
 
+  const collectOrders = (boxes: LayerBoxPlacement[]): ResolvedOrderItem[] => {
+    const counts = new Map<string, ResolvedOrderItem>();
+    for (const { order } of boxes) {
+      const entry = counts.get(order.id);
+      if (entry) entry.qtyBox++;
+      else counts.set(order.id, { ...order, qtyBox: 1 });
+    }
+    return [...counts.values()];
+  };
+
   const repackTopLayer = (base: PalletDraft, extra: PalletDraft, uneven: boolean) => {
     if (extra.layers.length !== 1) return;
     const top = base.layers.at(-1)!;
@@ -1803,14 +1813,8 @@ function mergeCompatibleDrafts(
     if (footprint > deckArea + EPS) return;
     const differentHeights = boxes.some((box) => Math.abs(box.height - boxes[0].height) > EPS);
     if (differentHeights !== uneven) return;
-    const counts = new Map<string, { order: ResolvedOrderItem; qty: number }>();
-    for (const box of boxes) {
-      const entry = counts.get(box.order.id);
-      if (entry) entry.qty++;
-      else counts.set(box.order.id, { order: box.order, qty: 1 });
-    }
-    const pools: OrderPool[] = [...counts.values()].map(({ order, qty }, poolId) => ({
-      poolId, order, remaining: qty, layerCapacity: qty, homogeneousAreaPct: 0,
+    const pools: OrderPool[] = collectOrders(boxes).map((order, poolId) => ({
+      poolId, order, remaining: order.qtyBox, layerCapacity: order.qtyBox, homogeneousAreaPct: 0,
     }));
     for (const seed of pools) {
       const packed = packMixedTightLayer(pools, seed, settings, true).boxes;
@@ -1837,6 +1841,34 @@ function mergeCompatibleDrafts(
     }
   };
 
+  const repackMultipleLayers = (first: PalletDraft, second: PalletDraft) => {
+    if (first.layers.length < 2 || second.layers.length < 2) return;
+    const orders = collectOrders([...first.layers, ...second.layers].flatMap((layer) => layer.boxes));
+    const byHeightAndStackability = new Map<string, ResolvedOrderItem[]>();
+    for (const order of orders) {
+      const key = `${order.height}|${order.boxStackable}`;
+      const group = byHeightAndStackability.get(key) ?? [];
+      group.push(order);
+      byHeightAndStackability.set(key, group);
+    }
+    const layers = [...byHeightAndStackability.values()].flatMap((group) =>
+      buildLayersForBucket(group, 'Mixed', group[0].boxStackable, settings));
+    if (layers.reduce((sum, layer) => sum + layer.height, 0) > netHeight + EPS) return;
+    const expectedBoxes = orders.reduce((sum, order) => sum + order.qtyBox, 0);
+    const result = packLayersIntoDrafts(
+      layers.filter((layer) => layer.boxStackable),
+      layers.filter((layer) => !layer.boxStackable),
+      netHeight,
+    );
+    if (result.length !== 1) return;
+    const draft = result[0];
+    if (draft.layers.reduce((sum, layer) => sum + layer.boxes.length, 0) !== expectedBoxes) return;
+    if (draft.layers.some((layer, index) => index > 0 && (
+      !draft.layers[index - 1].boxStackable || !isLayerSupportedBy(layer, draft.layers[index - 1], true)
+    ))) return;
+    return draft;
+  };
+
   for (const uneven of [false, true]) {
     for (let i = 0; i < candidates.length; i++) {
       const first = candidates[i];
@@ -1847,7 +1879,8 @@ function mergeCompatibleDrafts(
           ? repackTopLayer(first.draft, second.draft, uneven) ??
             repackTopLayer(second.draft, first.draft, uneven) ??
             mergeStack(first.draft, second.draft, uneven) ??
-            mergeStack(second.draft, first.draft, uneven)
+            mergeStack(second.draft, first.draft, uneven) ??
+            (uneven ? undefined : repackMultipleLayers(first.draft, second.draft))
           : undefined;
         if (!merged) {
           j++;
