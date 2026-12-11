@@ -129,6 +129,28 @@ function assertAllPlanInvariants(
           expect(box.x + box.width).toBeLessThanOrEqual(
             eff.palletWidth + BOUND_EPS
           );
+
+          // Physical support invariant on 6W pallets: upper boxes must rest >= 85% on flush boxes below
+          if (!pallet.isFloorZone && lIdx > 0) {
+            const belowLayer = pallet.layers[lIdx - 1];
+            const boxArea = box.width * box.length;
+            let supportedArea = 0;
+            for (const lb of belowLayer.boxes) {
+              if (Math.abs(lb.z + lb.height - box.z) > 0.025) continue;
+              const ix = Math.max(
+                0,
+                Math.min(box.x + box.width, lb.x + lb.width) -
+                  Math.max(box.x, lb.x)
+              );
+              const iy = Math.max(
+                0,
+                Math.min(box.y + box.length, lb.y + lb.length) -
+                  Math.max(box.y, lb.y)
+              );
+              supportedArea += ix * iy;
+            }
+            expect(supportedArea).toBeGreaterThanOrEqual(boxArea * 0.85 - 1e-3);
+          }
           expect(box.y + box.length).toBeLessThanOrEqual(
             eff.palletLength + BOUND_EPS
           );

@@ -1388,12 +1388,27 @@ function packLayersIntoDrafts(
         fullStackable,
         headroom
       );
-      if (
-        chosen.length > 0 &&
-        (isFloorZone || isLayerSupportedBy(cap, chosen[chosen.length - 1]))
-      ) {
-        base.push(...chosen);
-        fullStackable = remaining;
+      if (chosen.length > 0) {
+        const sortedCand = [...chosen].sort((a, b) => {
+          if (Math.abs(b.areaUtilizationPct - a.areaUtilizationPct) > EPS) {
+            return b.areaUtilizationPct - a.areaUtilizationPct;
+          }
+          return b.height - a.height;
+        });
+        const validBase: BuiltLayer[] = [sortedCand[0]];
+        const rejected: BuiltLayer[] = [];
+        for (let i = 1; i < sortedCand.length; i++) {
+          const prevL = validBase[validBase.length - 1];
+          if (isFloorZone || isLayerSupportedBy(sortedCand[i], prevL)) {
+            validBase.push(sortedCand[i]);
+          } else {
+            rejected.push(sortedCand[i]);
+          }
+        }
+        if (isFloorZone || isLayerSupportedBy(cap, validBase[validBase.length - 1])) {
+          base.push(...validBase);
+          fullStackable = [...rejected, ...remaining];
+        }
       }
     }
     drafts.push(
@@ -1406,12 +1421,31 @@ function packLayersIntoDrafts(
       fullStackable,
       netH
     );
-    if (chosen.length === 0) {
-      const single = fullStackable.shift()!;
+    if (chosen.length <= 1) {
+      const single = chosen.length === 1 ? chosen[0] : fullStackable.shift()!;
       drafts.push(makeDraftFromLayers([single], fallbackBoxType, isFloorZone));
+      if (chosen.length === 1) fullStackable = remaining;
     } else {
-      drafts.push(makeDraftFromLayers(chosen, fallbackBoxType, isFloorZone));
-      fullStackable = remaining;
+      // Sort candidate layers bottom-to-top and enforce physical support at every step
+      const sortedCand = [...chosen].sort((a, b) => {
+        if (Math.abs(b.areaUtilizationPct - a.areaUtilizationPct) > EPS) {
+          return b.areaUtilizationPct - a.areaUtilizationPct;
+        }
+        return b.height - a.height;
+      });
+      const validStack: BuiltLayer[] = [sortedCand[0]];
+      const rejected: BuiltLayer[] = [];
+      for (let i = 1; i < sortedCand.length; i++) {
+        const nextL = sortedCand[i];
+        const prevL = validStack[validStack.length - 1];
+        if (isFloorZone || isLayerSupportedBy(nextL, prevL)) {
+          validStack.push(nextL);
+        } else {
+          rejected.push(nextL);
+        }
+      }
+      drafts.push(makeDraftFromLayers(validStack, fallbackBoxType, isFloorZone));
+      fullStackable = [...rejected, ...remaining];
     }
   }
 
