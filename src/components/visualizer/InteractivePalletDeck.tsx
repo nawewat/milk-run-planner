@@ -158,13 +158,13 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
 
   return (
     <div className="panel-card flex h-full flex-col overflow-hidden">
-      <div className="panel-header">
+      <div className="panel-header flex-wrap gap-1">
         <span className="inline-flex items-center gap-1.5">
           <Move className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
           <span>
             {lang === 'th'
-              ? `พื้นที่วางพาเลท (Layer ${layerIndex + 1})`
-              : `Interactive Deck (Layer ${layerIndex + 1})`}
+              ? `ผังจัดกล่อง · ชั้นกล่อง ${layerIndex + 1}`
+              : `Layout · Box layer ${layerIndex + 1}`}
           </span>
         </span>
 
@@ -183,7 +183,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
               <button
                 type="button"
                 onClick={() => onRotateBox(selectedBox.id)}
-                className="btn-flat py-1 text-[11px]"
+                className="btn-flat min-h-9 py-1 text-[11px]"
                 title={lang === 'th' ? 'หมุนกล่อง 90°' : 'Rotate 90°'}
               >
                 <RotateCw className="h-3 w-3" />
@@ -192,7 +192,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
               <button
                 type="button"
                 onClick={() => onDeleteBox(selectedBox.id)}
-                className="btn-flat py-1 text-[11px] text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                className="btn-flat min-h-9 py-1 text-[11px] text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
                 title={lang === 'th' ? 'ลบกล่องที่เลือก' : 'Delete Selected'}
               >
                 <Trash2 className="h-3 w-3" />
@@ -335,28 +335,25 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
               const isSelected = box.id === selectedBoxId;
               const isOverflow = Boolean(box.isOverflow);
 
-              // Outward-facing Tag badge coordinates
-              let tagX = bx + bw / 2;
-              let tagY = by + bh - 8;
-              let tagText = '▼ TAG';
-              if (box.labelEdge === 'back') {
-                tagX = bx + bw / 2;
-                tagY = by + 11;
-                tagText = '▲ TAG';
-              } else if (box.labelEdge === 'left') {
-                tagX = bx + 18;
-                tagY = by + bh / 2 + 3;
-                tagText = '◀ TAG';
-              } else if (box.labelEdge === 'right') {
-                tagX = bx + bw - 18;
-                tagY = by + bh / 2 + 3;
-                tagText = 'TAG ▶';
-              }
+              const horizontal = box.labelEdge === 'front' || box.labelEdge === 'back';
+              const edgeX = bx + (box.labelEdge === 'right' ? bw : 0);
+              const edgeY = by + (box.labelEdge === 'front' ? bh : 0);
+              const showSize = bw >= 74 && bh >= 48;
+              const code = box.boxNo;
+              const codeWidth = code.length * 6 > bw - 4 ? Math.max(1, bw - 4) : undefined;
+              const dimensions = [box.width, box.length, box.height].map((size) => size.toFixed(2)).join(' × ');
 
               return (
                 <g
                   key={box.id}
-                  className="cursor-grab active:cursor-grabbing"
+                  className="cursor-grab outline-none focus-visible:opacity-75 active:cursor-grabbing"
+                  role="button" tabIndex={0} aria-label={`${code} · ${dimensions} m · Tag ${box.labelEdge}`}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      onSelectBox(box.id);
+                    }
+                  }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     onSelectBox(box.id);
@@ -391,53 +388,25 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
                     strokeWidth={isSelected || isOverflow ? 2.8 : 1.2}
                   />
 
-                  {/* Box No */}
-                  <text
-                    x={bx + bw / 2}
-                    y={by + bh / 2 - 2}
-                    textAnchor="middle"
-                    fontSize={11}
-                    fontWeight={800}
-                    fill="#ffffff"
-                    pointerEvents="none"
-                  >
-                    {box.boxNo}
+                  <title>{`${code} · ${dimensions} m · Tag ${box.labelEdge}`}</title>
+                  <text x={bx + bw * 0.5} y={by + bh * 0.5 - (showSize ? 5 : 0)}
+                    textAnchor="middle" dominantBaseline="central" fontSize={Math.min(11, bh * 0.43)}
+                    textLength={codeWidth} lengthAdjust="spacingAndGlyphs"
+                    fontWeight={800} fill="#ffffff" stroke="#0f172a" strokeWidth={1.2}
+                    paintOrder="stroke" pointerEvents="none">
+                    {code}
                   </text>
-                  <text
-                    x={bx + bw / 2}
-                    y={by + bh / 2 + 10}
-                    textAnchor="middle"
-                    fontSize={9}
-                    fontWeight={600}
-                    fill="#f8fafc"
-                    pointerEvents="none"
-                  >
-                    {box.width.toFixed(2)}×{box.length.toFixed(2)}
-                    {box.rotated ? ' 90°' : ''}
-                  </text>
-
-                  {/* Outward TAG pill */}
-                  <rect
-                    x={tagX - 20}
-                    y={tagY - 8}
-                    width={40}
-                    height={12}
-                    rx={3}
-                    fill="#ffffff"
-                    fillOpacity={0.92}
-                    pointerEvents="none"
-                  />
-                  <text
-                    x={tagX}
-                    y={tagY + 1}
-                    textAnchor="middle"
-                    fontSize={7.5}
-                    fontWeight={800}
-                    fill={isOverflow ? '#b91c1c' : '#0f172a'}
-                    pointerEvents="none"
-                  >
-                    {tagText}
-                  </text>
+                  {showSize && <text x={bx + bw * 0.5} y={by + bh * 0.5 + 9}
+                    textAnchor="middle" fontSize={8} fontWeight={600} fill="#f8fafc"
+                    stroke="#0f172a" strokeWidth={1} paintOrder="stroke" pointerEvents="none">
+                    {box.width.toFixed(2)}×{box.length.toFixed(2)}{box.rotated ? ' 90°' : ''}
+                  </text>}
+                  <line
+                    x1={horizontal ? bx + bw * 0.36 : edgeX} x2={horizontal ? bx + bw * 0.64 : edgeX}
+                    y1={horizontal ? edgeY : by + bh * 0.36} y2={horizontal ? edgeY : by + bh * 0.64}
+                    stroke="#f8fafc" strokeWidth={3} strokeLinecap="round" pointerEvents="none">
+                    <title>{`Tag · ${box.labelEdge}`}</title>
+                  </line>
                 </g>
               );
             })}
@@ -446,6 +415,12 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
 
 
       </div>
+      {selectedBox && <output aria-label={lang === 'th' ? 'รายละเอียดกล่องที่เลือก' : 'Selected box details'}
+        className="shrink-0 break-words border-t border-slate-200 px-2 py-1.5 text-xs dark:border-slate-700">
+        <strong className="font-mono">{selectedBox.boxNo}</strong>
+        {' · '}{[selectedBox.width, selectedBox.length, selectedBox.height].map((size) => size.toFixed(2)).join(' × ')} m
+        {' · '}Tag {lang === 'th' ? ({ front: 'หน้า', back: 'หลัง', left: 'ซ้าย', right: 'ขวา' })[selectedBox.labelEdge] : selectedBox.labelEdge}
+      </output>}
     </div>
   );
 });

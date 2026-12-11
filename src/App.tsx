@@ -1,3 +1,5 @@
+import { getSupplierBoxCodes, palletPatternKey } from './types/palletPattern';
+import { findPalletStackBlock } from './engine/palletStacking';
 import { planningSettingsForVehicle, selectedVehicleForSettings, vehiclesForSettings } from './types/vehicleMaster';
 import { resolveOrderRows } from './types/fgMaster';
 import { validateOrder } from './utils/orderValidation';
@@ -299,28 +301,25 @@ export function App() {
     setBoxMasters(resetBoxMasters());
   }, []);
 
-  const handleSavePattern = useCallback((pattern: PalletPatternTemplate) => {
-    setSavedPatterns((prev) => {
-      const idx = prev.findIndex(
-        (p) =>
-          p.id === pattern.id ||
-          (p.supplier.trim().toUpperCase() === pattern.supplier.trim().toUpperCase() &&
-            p.deliveryPoint.trim().toUpperCase() === pattern.deliveryPoint.trim().toUpperCase())
-      );
-      const next =
-        idx >= 0 ? prev.map((p, i) => (i === idx ? pattern : p)) : [pattern, ...prev];
-      savePalletPatterns(next);
-      return next;
-    });
-  }, []);
+  const handleSavePattern = useCallback((pattern: PalletPatternTemplate): boolean => {
+    const key = palletPatternKey(pattern.supplier, pattern.deliveryPoint);
+    const allowed = getSupplierBoxCodes(fgMasters, pattern.supplier);
+    if (!pattern.boxes.length || pattern.boxes.some((box) => !allowed.has(box.boxNo.trim().toUpperCase())) ||
+      savedPatterns.some((item) => item.id === pattern.id && palletPatternKey(item.supplier, item.deliveryPoint) !== key)) return false;
+    const next = [pattern, ...savedPatterns.filter(
+      (item) => palletPatternKey(item.supplier, item.deliveryPoint) !== key
+    )];
+    if (!savePalletPatterns(next)) return false;
+    setSavedPatterns(next);
+    return true;
+  }, [fgMasters, savedPatterns]);
 
-  const handleDeletePattern = useCallback((id: string) => {
-    setSavedPatterns((prev) => {
-      const next = prev.filter((p) => p.id !== id);
-      savePalletPatterns(next);
-      return next;
-    });
-  }, []);
+  const handleDeletePattern = useCallback((id: string): boolean => {
+    const next = savedPatterns.filter((pattern) => pattern.id !== id);
+    if (!savePalletPatterns(next)) return false;
+    setSavedPatterns(next);
+    return true;
+  }, [savedPatterns]);
 
   // Defer heavy load-plan recalculation so input typing & button clicks respond immediately (< 16ms)
   const deferredOrders = useDeferredValue(orders);
@@ -395,8 +394,24 @@ export function App() {
       const bayHeights = new Map<string, number>();
       const is4w = round.vehicleType === '4w';
       const truck = is4w ? settings.truck4W : settings.truck6W;
+      const topTiers = new Map<string, number>();
       for (const pallet of round.pallets) {
         const key = `${pallet.truckNumber}/${pallet.bayNumber}`;
+        topTiers.set(key, Math.max(topTiers.get(key) ?? 0, pallet.tier));
+      }
+      for (const pallet of round.pallets) {
+        const key = `${pallet.truckNumber}/${pallet.bayNumber}`;
+        if (!is4w) {
+          const stackBlock = findPalletStackBlock(pallet.layers);
+          if ((pallet.noPalletStack || stackBlock) && pallet.tier < (topTiers.get(key) ?? 0)) {
+            issues.push(`${roundKey(round)} · P${pallet.palletNumber} · ${lang === 'th' ? 'ห้ามวางพาเลตทับ' : 'Do not stack on top'}`);
+          }
+        }
+        if (pallet.layers.some((layer) => layer.boxes.some(
+          (box) => box.deliveryPoint.trim().toUpperCase() !== pallet.deliveryPoint.trim().toUpperCase()
+        ))) {
+          issues.push(`${roundKey(round)} · P${pallet.palletNumber} · ${lang === 'th' ? 'ปนจุดส่ง' : 'Mixed delivery points'}`);
+        }
         const height = (bayHeights.get(key) ?? 0) + pallet.totalHeightWithBase;
         bayHeights.set(key, height);
         if (height > truck.height + 1e-6) {
@@ -405,9 +420,13 @@ export function App() {
       }
     }
     const warnings = currentPlan.rounds.flatMap((round) =>
-      round.pallets.flatMap((pallet) => pallet.layers
-        .filter((layer) => layer.unevenSupport)
-        .map((layer) => `${roundKey(round)} · Trip ${pallet.truckNumber} · Pallet ${pallet.palletNumber} · Layer ${layer.layerIndex + 1}`))
+      round.pallets.flatMap((pallet) => {
+        if (pallet.isFloorZone) return [];
+        const reason = findPalletStackBlock(pallet.layers);
+        return reason === 'uneven-top' || reason === 'uneven-support'
+          ? [`${roundKey(round)} · Trip ${pallet.truckNumber} · P${pallet.palletNumber} · ${lang === 'th' ? 'ห้ามวางพาเลตทับ · ผิวบนต่างระดับ' : 'Do not stack on top · Uneven top'}`]
+          : [];
+      })
     );
     return { plan: currentPlan, issues, warnings, duplicateWarnings };
   }, [exportFormat, orders, fgMasters, boxMasters, settings, savedPatterns, lang]);
@@ -431,7 +450,7 @@ export function App() {
   }, []);
 
   return (
-    <div className={`flex bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 ${activePage === 'simulator' ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}>
+    <div className={`flex bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 ${activePage === 'simulator' ? 'min-h-screen lg:h-dvh lg:overflow-hidden' : 'min-h-screen'}`}>
       {exportReview && (
         <div className="fixed inset-0 z-[60] grid place-items-center bg-slate-950/50 p-4">
           <section role="dialog" aria-modal="true" aria-labelledby="export-review-title"

@@ -1,3 +1,4 @@
+import type { FgMasterRecord } from './fgMaster';
 import type { LabelEdge } from './milkrun';
 
 export interface PalletPatternItem {
@@ -38,6 +39,18 @@ export interface PalletPatternTemplate {
   updatedAt: string;
 }
 
+export function palletPatternKey(supplier: string, deliveryPoint: string): string {
+  return JSON.stringify([supplier.trim().toUpperCase(), deliveryPoint.trim().toUpperCase()]);
+}
+
+export function getSupplierBoxCodes(fgMasters: readonly FgMasterRecord[], supplier: string): Set<string> {
+  const key = supplier.trim().toUpperCase();
+  return new Set(fgMasters
+    .filter((record) => record.supplier.trim().toUpperCase() === key)
+    .map((record) => record.boxNo.trim().toUpperCase())
+    .filter(Boolean));
+}
+
 export const PALLET_PATTERN_STORAGE_KEY = 'milkrun-pallet-patterns-v1';
 
 export function loadPalletPatterns(): PalletPatternTemplate[] {
@@ -60,14 +73,15 @@ export function loadPalletPatterns(): PalletPatternTemplate[] {
   }
 }
 
-export function savePalletPatterns(patterns: PalletPatternTemplate[]): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
+export function savePalletPatterns(patterns: PalletPatternTemplate[]): boolean {
+  if (typeof window === 'undefined') return false;
   try {
     window.localStorage.setItem(
       PALLET_PATTERN_STORAGE_KEY,
       JSON.stringify(patterns)
     );
+    return true;
   } catch {
-    // Ignore storage errors
+    return false;
   }
 }

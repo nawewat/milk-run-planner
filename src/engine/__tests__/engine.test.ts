@@ -1,3 +1,4 @@
+import { findPalletStackBlock } from '../palletStacking';
 import { planningSettingsForVehicle, vehiclesForSettings } from '../../types/vehicleMaster';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOX_MASTERS, type BoxMasterRecord } from '../../types/boxMaster';
@@ -633,6 +634,55 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
     expect(merged.totalBoxes).toBe(10);
     const separated = [reduced[0], { ...reduced[1], deliveryPoint: '7E' }];
     expect(calculateMilkRunPlan(separated, fg, masters).totalPallets).toBe(2);
+  });
+
+  it('classifies the same 30 cm uneven surface during pattern use and truck allocation, preserving order counts and docks', () => {
+    const boxes: BoxMasterRecord[] = [
+      { ...DEFAULT_BOX_MASTERS[0], id: 'low', boxNo: 'LOW', width: 0.30, length: 0.30, height: 0.25, boxStackable: true, noPalletStack: false },
+      { ...DEFAULT_BOX_MASTERS[0], id: 'high', boxNo: 'HIGH', width: 0.30, length: 0.30, height: 0.30, boxStackable: true, noPalletStack: false },
+    ];
+    const fg: FgMasterRecord[] = boxes.map((box) => ({
+      id: box.id, fgCode: box.boxNo, partName: box.boxNo, boxNo: box.boxNo, supplier: 'SUP-A',
+    }));
+    const pattern: PalletPatternTemplate = {
+      id: 'old-flag', supplier: 'SUP-A', deliveryPoint: '7D', items: [], usedHeight: 0.3,
+      noPalletStack: false, updatedAt: '2026-12-11T00:00:00Z',
+      boxes: boxes.map((box, index) => ({ ...box, x: index * 0.3, y: 0, z: 0, layerIndex: 0, labelEdge: 'front', rotated: false })),
+    };
+    const masterLayers = [{ height: 0.30, areaUtilizationPct: 14, boxes: pattern.boxes }];
+    expect(findPalletStackBlock(masterLayers)).toBe('uneven-top');
+
+    for (const [short, tall] of [[1, 1], [9, 4], [2, 1], [1, 0]]) {
+      const orders: OrderRow[] = [
+        { id: 'D-short', fgCode: 'LOW', partName: 'LOW', qtyBox: short, binTime: '08:00', deliveryPoint: '7D' },
+        { id: 'D-tall', fgCode: 'HIGH', partName: 'HIGH', qtyBox: tall, binTime: '08:00', deliveryPoint: '7D' },
+        { id: 'E-tall', fgCode: 'HIGH', partName: 'HIGH', qtyBox: 4, binTime: '08:00', deliveryPoint: '7E' },
+      ];
+      const plan = calculateMilkRunPlan(orders, fg, boxes, DEFAULT_TRUCK_SETTINGS, [pattern]);
+      assertAllPlanInvariants(plan, orders);
+      const pallets = plan.rounds.flatMap((round) => round.pallets);
+      for (const order of orders) {
+        const actual = pallets.flatMap((pallet) => pallet.layers.flatMap((layer) => layer.boxes))
+          .filter((box) => box.orderId === order.id);
+        expect(actual).toHaveLength(order.qtyBox);
+        expect(actual.every((box) => box.deliveryPoint === order.deliveryPoint)).toBe(true);
+      }
+      for (const pallet of pallets) {
+        const reason = findPalletStackBlock(pallet.layers);
+        expect(pallet.layers.every((layer) => layer.boxes.every((box) => box.deliveryPoint === pallet.deliveryPoint))).toBe(true);
+        if (reason) {
+          expect(pallet.noPalletStack).toBe(true);
+          expect(pallets.some((other) =>
+            other.truckNumber === pallet.truckNumber &&
+            other.bayNumber === pallet.bayNumber && other.tier > pallet.tier)).toBe(false);
+        }
+      }
+      if (tall > 0) {
+        const applied = pallets.find((pallet) => pallet.primaryBoxType === 'Pattern');
+        expect(applied?.stackBlockReason).toBe('uneven-top');
+        expect(applied?.noPalletStack).toBe(true);
+      }
+    }
   });
 
   it('balances Bin Time rounds sequentially (pull, spill, extraTruckRecommended) and validates DEFAULT_SAMPLE_ORDERS', () => {

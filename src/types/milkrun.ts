@@ -294,6 +294,8 @@ export interface PalletLayer {
   areaUtilizationPct: number;
 }
 
+export type PalletStackBlockReason = 'uneven-top' | 'uneven-support' | 'box-rule' | 'limited-surface';
+
 export interface PalletPlan {
   palletNumber: number; // 1-based pallet number within its Bin Time round
   truckNumber: number; // 1-based truck number within its Bin Time round
@@ -303,6 +305,7 @@ export interface PalletPlan {
   deliveryPoint: string;
   primaryBoxType: string;
   isMixedRemainder: boolean;
+  stackBlockReason?: PalletStackBlockReason;
   noPalletStack: boolean; // true => cannot support another pallet on top (Tier 2 / top-only)
   isFloorZone?: boolean; // true => 4W closed box truck direct floor load (no pallet)
   suppliers: string[]; // unique sorted suppliers present on this pallet/zone

@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FixedBoxThumbnail } from '../visualizer/Box3DPreview';
+import { hasEnoughBoxSupport, findPalletStackBlock, STACK_PLANE_TOLERANCE } from '../../engine/palletStacking';
+import { getSupplierBoxCodes, palletPatternKey } from '../../types/palletPattern';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Layers,
@@ -25,7 +27,6 @@ import {
 } from '../../types/milkrun';
 import type {
   PalletPatternBox,
-  PalletPatternItem,
   PalletPatternTemplate,
 } from '../../types/palletPattern';
 import {
@@ -41,8 +42,8 @@ export interface PalletSimulatorViewProps {
   savedPatterns: PalletPatternTemplate[];
   lang: Lang;
   darkMode: boolean;
-  onSavePattern: (pattern: PalletPatternTemplate) => void;
-  onDeletePattern: (id: string) => void;
+  onSavePattern: (pattern: PalletPatternTemplate) => boolean;
+  onDeletePattern: (id: string) => boolean;
 }
 
 interface SimPlacedBox {
@@ -61,6 +62,20 @@ function round1(v: number): number {
 function round3(v: number): number {
   return Math.round(v * 1000) / 1000;
 }
+
+function boxesFromPattern(pattern?: PalletPatternTemplate): SimPlacedBox[] {
+  return pattern?.boxes.map((box, index) => ({
+    id: `${pattern.id}-${index}`, boxNo: box.boxNo, x: box.x, y: box.y,
+    layerIndex: box.layerIndex, rotated: box.rotated,
+  })) ?? [];
+}
+
+function layoutSignature(boxes: readonly Omit<SimPlacedBox, 'id'>[]) {
+  return JSON.stringify(boxes.map(({ boxNo, x, y, layerIndex, rotated }) =>
+    [boxNo.trim().toUpperCase(), round3(x), round3(y), layerIndex, rotated]).sort());
+}
+
+type DraftSnapshot = { boxes: SimPlacedBox[]; layers: number; undo: SimPlacedBox[][]; saveError: string };
 
 export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   boxMasters,
@@ -90,26 +105,43 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     return Array.from(set).sort();
   }, [fgMasters]);
 
-  const [supplier, setSupplier] = useState<string>(
-    supplierOptions[0] ?? 'General'
-  );
-  const [deliveryPoint, setDeliveryPoint] = useState<string>('7D');
-  const [activeLayerIndex, setActiveLayerIndex] = useState<number>(0);
-  const [layerCount, setLayerCount] = useState<number>(1);
-  const [simBoxes, setSimBoxes] = useState<SimPlacedBox[]>([]);
+  const [supplier, setSupplier] = useState(supplierOptions[0] ?? 'General');
+  const [deliveryPoint, setDeliveryPoint] = useState('7D');
+  const contextKey = palletPatternKey(supplier, deliveryPoint);
+  const activeSavedPattern = savedPatterns.find((pattern) =>
+    palletPatternKey(pattern.supplier, pattern.deliveryPoint) === contextKey);
+  const [activeLayerIndex, setActiveLayerIndex] = useState(0);
+  const [simBoxes, setSimBoxes] = useState(() => boxesFromPattern(activeSavedPattern));
+  const [layerCount, setLayerCount] = useState(() => 1 + Math.max(0, ...simBoxes.map((box) => box.layerIndex)));
   const [undoStack, setUndoStack] = useState<SimPlacedBox[][]>([]);
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null);
   const [catalogRotMap, setCatalogRotMap] = useState<Record<string, boolean>>({});
-  const [boxSearch, setBoxSearch] = useState<string>('');
-  const [saveToast, setSaveToast] = useState<string | null>(null);
+  const [boxSearch, setBoxSearch] = useState('');
+  const [saveError, setSaveError] = useState('');
   const [placementNotice, setPlacementNotice] = useState(false);
   const dragOrigin = useRef<SimPlacedBox[]>([]);
+  const drafts = useRef(new Map<string, DraftSnapshot>());
 
-  useEffect(() => {
-    if (!supplierOptions.includes(supplier) && supplierOptions.length > 0) {
-      setSupplier(supplierOptions[0]);
-    }
-  }, [supplierOptions, supplier]);
+  const switchContext = (nextSupplier: string, nextPoint: string, pattern?: PalletPatternTemplate) => {
+    const nextKey = palletPatternKey(nextSupplier, nextPoint);
+    if (nextKey === contextKey && !pattern) return;
+    drafts.current.set(contextKey, { boxes: simBoxes, layers: layerCount, undo: undoStack, saveError });
+    const remembered = pattern ? undefined : drafts.current.get(nextKey);
+    const saved = pattern ?? savedPatterns.find((entry) => palletPatternKey(entry.supplier, entry.deliveryPoint) === nextKey);
+    const next = remembered?.boxes ?? boxesFromPattern(saved);
+    setSupplier(nextSupplier);
+    setDeliveryPoint(nextPoint);
+    setSimBoxes(next);
+    setLayerCount(remembered?.layers ?? 1 + Math.max(0, ...next.map((box) => box.layerIndex)));
+    setUndoStack(remembered?.undo ?? []);
+    setSaveError(remembered?.saveError ?? '');
+    setActiveLayerIndex(0);
+    setSelectedBoxId(null);
+    setPlacementNotice(false);
+    setBoxSearch('');
+    setCatalogPage(0);
+    dragOrigin.current = [];
+  };
 
   const boxMap = useMemo(() => {
     const m = new Map<string, BoxMasterRecord>();
@@ -169,18 +201,6 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     visibleCatalogPage * catalogPageSize, (visibleCatalogPage + 1) * catalogPageSize
   );
 
-  const activeSavedPattern = useMemo(() => {
-    const sk = supplier.trim().toUpperCase();
-    const dk = deliveryPoint.trim().toUpperCase();
-    return (
-      savedPatterns.find(
-        (p) =>
-          p.supplier.trim().toUpperCase() === sk &&
-          p.deliveryPoint.trim().toUpperCase() === dk
-      ) ?? null
-    );
-  }, [savedPatterns, supplier, deliveryPoint]);
-
   // Compute live PalletPlan + PatternBoxes + Overflow flags from simBoxes
   const { pallet, patternBoxes, overflowCount, blockedTagCount } = useMemo(() => {
     const pw = settings.palletWidth;
@@ -201,7 +221,6 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     let maxBoxTop = 0;
     let totalVol = 0;
     let totalCount = 0;
-    let anyNoPalletStack = false;
     let totalOverflow = 0;
     let blockedTags = 0;
 
@@ -226,6 +245,9 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
         0
       );
       const zStart = round3(zCursor);
+      const unevenBelow = li > 0 && prevLayerPlaced.some((box) =>
+        Math.abs(box.z + box.height - zStart) > STACK_PLANE_TOLERANCE);
+      const hasHigherBoxes = simBoxes.some((box) => box.layerIndex > li);
 
       const placedBoxes: PlacedBox[] = resolvedInLayer.map((r, idx) => {
         const visibleEdge = chooseOutwardLabelEdge(r, resolvedInLayer, r.bm.tagSide);
@@ -252,12 +274,12 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           const stackable = prevLayerPlaced.every((box) =>
             boxMap.get(box.boxNo.trim().toUpperCase())?.boxStackable);
           const supportedArea = prevLayerPlaced.reduce((area, below) => {
-            if (below.isOverflow || Math.abs(below.z + below.height - zStart) > 0.02) return area;
+            if (below.isOverflow || Math.abs(below.z + below.height - zStart) > STACK_PLANE_TOLERANCE) return area;
             const ix = Math.max(0, Math.min(r.x + r.w, below.x + below.width) - Math.max(r.x, below.x));
             const iy = Math.max(0, Math.min(r.y + r.l, below.y + below.length) - Math.max(r.y, below.y));
             return area + ix * iy;
           }, 0);
-          unsupported = !stackable || supportedArea + 1e-4 < r.w * r.l * 0.85;
+          unsupported = !stackable || (unevenBelow && hasHigherBoxes) || !hasEnoughBoxSupport(supportedArea, r.w * r.l);
         }
 
         const outOfBounds =
@@ -269,7 +291,6 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
 
         const isOverflow = outOfBounds || overlaps || unsupported || !visibleEdge;
         if (isOverflow) totalOverflow++;
-        if (r.bm.noPalletStack) anyNoPalletStack = true;
         maxBoxTop = Math.max(maxBoxTop, boxZ + r.h);
 
         totalVol += r.w * r.l * r.h;
@@ -330,6 +351,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           height: round3(layerHeight),
           boxType: 'Mixed',
           boxes: placedBoxes,
+          unevenSupport: unevenBelow && placedBoxes.length > 0,
           areaUtilizationPct: Math.min(100, round1((areaUsed / deckArea) * 100)),
         });
       }
@@ -337,6 +359,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     }
 
     const usedHeight = round3(maxBoxTop);
+    const stackBlockReason = findPalletStackBlock(layers);
     const builtPallet: PalletPlan = {
       palletNumber: 1,
       truckNumber: 1,
@@ -346,7 +369,8 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       deliveryPoint,
       primaryBoxType: 'Mixed',
       isMixedRemainder: true,
-      noPalletStack: anyNoPalletStack,
+      noPalletStack: Boolean(stackBlockReason),
+      stackBlockReason,
       suppliers: [supplier],
       layers,
       usedHeight,
@@ -366,27 +390,25 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     };
   }, [simBoxes, layerCount, boxMap, settings, supplier, deliveryPoint]);
 
+  const isDirty = layoutSignature(simBoxes) !== layoutSignature(activeSavedPattern?.boxes ?? []) ||
+    (Boolean(activeSavedPattern) && activeSavedPattern?.noPalletStack !== pallet.noPalletStack);
+
   const pushUndoSnapshot = useCallback((snapshot: SimPlacedBox[]) => {
     setUndoStack((prev) => [...prev.slice(-29), snapshot]);
   }, []);
 
   const handleBeginBoxDrag = useCallback(() => {
-    setSimBoxes((cur) => {
-      dragOrigin.current = cur;
-      setUndoStack((u) => [...u.slice(-29), cur]);
-      return cur;
-    });
-  }, []);
+    dragOrigin.current = simBoxes;
+    pushUndoSnapshot(simBoxes);
+  }, [simBoxes, pushUndoSnapshot]);
 
   const handleUndo = useCallback(() => {
-    setUndoStack((prev) => {
-      if (prev.length === 0) return prev;
-      const last = prev[prev.length - 1];
-      setSimBoxes(last);
-      setSelectedBoxId(null);
-      return prev.slice(0, -1);
-    });
-  }, []);
+    const last = undoStack.at(-1);
+    if (!last) return;
+    setSimBoxes(last);
+    setSelectedBoxId(null);
+    setUndoStack(undoStack.slice(0, -1));
+  }, [undoStack]);
 
   const findBestValidSpot = useCallback(
     (
@@ -407,6 +429,9 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       const lower = otherBoxes.filter((box) => box.layerIndex === layerIdx - 1);
       if (layerIdx > 0 && lower.some((box) => !boxMap.get(box.boxNo.trim().toUpperCase())?.boxStackable)) return null;
       const layerTop = Math.max(0, ...lower.map((box) => boxMap.get(box.boxNo.trim().toUpperCase())?.height ?? 0));
+      const unevenBelow = lower.some((box) =>
+        Math.abs((boxMap.get(box.boxNo.trim().toUpperCase())?.height ?? 0) - layerTop) > STACK_PLANE_TOLERANCE);
+      if (layerIdx > 0 && unevenBelow && otherBoxes.some((box) => box.layerIndex > layerIdx)) return null;
       const heights = new Map<number, number>();
       for (const box of otherBoxes) {
         const height = boxMap.get(box.boxNo.trim().toUpperCase())?.height ?? 0;
@@ -424,13 +449,8 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
         if (cx < -1e-4 || cy < -1e-4 || cx + cw > pw + 1e-4 || cy + cl > pl + 1e-4) {
           return false;
         }
-        for (const existing of otherBoxes) {
-          if (existing.layerIndex !== layerIdx) continue;
-          const ebm = boxMap.get(existing.boxNo.trim().toUpperCase());
-          if (!ebm) continue;
-          const ew = existing.rotated ? ebm.length : ebm.width;
-          const el = existing.rotated ? ebm.width : ebm.length;
-          if (boxesOverlap2D(cx, cy, cw, cl, existing.x, existing.y, ew, el)) {
+        for (const existing of footprints) {
+          if (boxesOverlap2D(cx, cy, cw, cl, existing.x, existing.y, existing.width, existing.length)) {
             return false;
           }
         }
@@ -439,14 +459,14 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           for (const below of otherBoxes) {
             if (below.layerIndex !== layerIdx - 1) continue;
             const bbm = boxMap.get(below.boxNo.trim().toUpperCase());
-            if (!bbm?.boxStackable || Math.abs(bbm.height - layerTop) > 0.02) continue;
+            if (!bbm?.boxStackable || Math.abs(bbm.height - layerTop) > STACK_PLANE_TOLERANCE) continue;
             const bw = below.rotated ? bbm.length : bbm.width;
             const bl = below.rotated ? bbm.width : bbm.length;
             const ix = Math.max(0, Math.min(cx + cw, below.x + bw) - Math.max(cx, below.x));
             const iy = Math.max(0, Math.min(cy + cl, below.y + bl) - Math.max(cy, below.y));
             supported += ix * iy;
           }
-          if (cw * cl > 1e-6 && supported < cw * cl * 0.85 - 1e-4) {
+          if (!hasEnoughBoxSupport(supported, cw * cl)) {
             return false;
           }
         }
@@ -478,15 +498,12 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           const rx = Math.round(gx * 100) / 100;
           for (let gy = 0; gy <= pl - cand.cl + 1e-4; gy += 0.02) {
             const ry = Math.round(gy * 100) / 100;
-            if (isPlacementValid(rx, ry, cand.cw, cand.cl)) {
-              const dist = Math.hypot(
-                rx + cand.cw * 0.5 - targetCx,
-                ry + cand.cl * 0.5 - targetCy
-              );
-              if (dist < bestDist) {
-                bestDist = dist;
-                bestSpot = { x: rx, y: ry, rotated: cand.rot };
-              }
+            const dx = rx + cand.cw * 0.5 - targetCx;
+            const dy = ry + cand.cl * 0.5 - targetCy;
+            const distanceSquared = dx * dx + dy * dy;
+            if (distanceSquared < bestDist && isPlacementValid(rx, ry, cand.cw, cand.cl)) {
+              bestDist = distanceSquared;
+              bestSpot = { x: rx, y: ry, rotated: cand.rot };
             }
           }
         }
@@ -599,13 +616,11 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
 
   const handleDeleteBox = useCallback(
     (boxId: string) => {
-      setSimBoxes((prev) => {
-        pushUndoSnapshot(prev);
-        return prev.filter((b) => b.id !== boxId);
-      });
+      pushUndoSnapshot(simBoxes);
+      setSimBoxes(simBoxes.filter((b) => b.id !== boxId));
       setSelectedBoxId((cur) => (cur === boxId ? null : cur));
     },
-    [pushUndoSnapshot]
+    [simBoxes, pushUndoSnapshot]
   );
 
   const handleChangeBoxLayer = (boxId: string, deltaLayer: number) => {
@@ -643,157 +658,96 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     setActiveLayerIndex(0);
   };
 
+  const contextLabel = `${supplier} · ${lang === 'th' ? 'จุดส่ง' : 'Delivery point'} ${deliveryPoint}`;
+  const allowedBoxCodes = getSupplierBoxCodes(fgMasters, supplier);
+  const wrongBoxes = [...new Set(simBoxes.filter((box) =>
+    !allowedBoxCodes.has(box.boxNo.trim().toUpperCase()) || !boxMap.has(box.boxNo.trim().toUpperCase())
+  ).map((box) => box.boxNo))];
+
   const handleSave = () => {
-    const sup = supplier.trim() || 'General';
-    const dp = deliveryPoint.trim() || '7D';
-    if (patternBoxes.length === 0 || overflowCount > 0) return;
-
-    const itemCounts = new Map<string, number>();
-    for (const pb of patternBoxes) {
-      itemCounts.set(pb.boxNo, (itemCounts.get(pb.boxNo) ?? 0) + 1);
+    if (wrongBoxes.length || patternBoxes.length !== simBoxes.length) {
+      setSaveError(lang === 'th' ? `กล่องไม่ตรงกับ ${supplier} · ${wrongBoxes.join(', ')}`
+        : `Boxes do not match ${supplier} · ${wrongBoxes.join(', ')}`);
+      return;
     }
-    const items: PalletPatternItem[] = Array.from(itemCounts.entries()).map(
-      ([boxNo, qty]) => ({ boxNo, qty, forceRotation: 'auto' })
-    );
-
-    const pattern: PalletPatternTemplate = {
-      id:
-        activeSavedPattern?.id ??
-        `pat-${sup.replace(/\W+/g, '')}-${dp.replace(/\W+/g, '')}-${Date.now()}`,
-      supplier: sup,
-      deliveryPoint: dp,
-      items,
+    if (patternBoxes.length === 0 || overflowCount > 0 || !isDirty) return;
+    if (activeSavedPattern && !window.confirm(lang === 'th'
+      ? `บันทึกแทนที่รูปแบบเดิมของ ${contextLabel} หรือไม่`
+      : `Replace the saved pattern for ${contextLabel}?`)) return;
+    const items = new Map<string, number>();
+    for (const box of patternBoxes) items.set(box.boxNo, (items.get(box.boxNo) ?? 0) + 1);
+    const saved = onSavePattern({
+      id: activeSavedPattern?.id ?? crypto.randomUUID(),
+      supplier: supplier.trim(),
+      deliveryPoint: deliveryPoint.trim(),
+      items: Array.from(items, ([boxNo, qty]) => ({ boxNo, qty, forceRotation: 'auto' })),
       boxes: patternBoxes,
       usedHeight: pallet.usedHeight,
       noPalletStack: pallet.noPalletStack,
       updatedAt: new Date().toISOString(),
-    };
-    onSavePattern(pattern);
-    setSaveToast(`${sup} • ${dp}`);
-    window.setTimeout(() => setSaveToast(null), 2500);
-  };
-
-  const handleLoadPattern = (pat: PalletPatternTemplate) => {
-    setSupplier(pat.supplier);
-    setDeliveryPoint(pat.deliveryPoint);
-    let maxLayer = 0;
-    const loaded: SimPlacedBox[] = pat.boxes.map((pb, idx) => {
-      if (pb.layerIndex > maxLayer) maxLayer = pb.layerIndex;
-      return {
-        id: `sim-load-${idx}-${Date.now()}`,
-        boxNo: pb.boxNo,
-        layerIndex: pb.layerIndex,
-        x: pb.x,
-        y: pb.y,
-        rotated: pb.rotated,
-      };
     });
-    setLayerCount(maxLayer + 1);
-    setActiveLayerIndex(0);
-    setSimBoxes(loaded);
-    setPlacementNotice(false);
-    setSelectedBoxId(null);
+    setSaveError(saved ? '' : (lang === 'th' ? 'จัดเก็บไม่ได้ ร่างยังอยู่ในผัง' : 'Storage unavailable. Your layout is kept.'));
   };
 
+  const handleLoadPattern = (pattern: PalletPatternTemplate) => {
+    const key = palletPatternKey(pattern.supplier, pattern.deliveryPoint);
+    const draft = key === contextKey ? simBoxes : drafts.current.get(key)?.boxes;
+    if (draft && layoutSignature(draft) !== layoutSignature(pattern.boxes) && !window.confirm(lang === 'th'
+      ? `ใช้รูปแบบที่บันทึกกับ ${pattern.supplier} · จุดส่ง ${pattern.deliveryPoint} แล้วแทนที่ร่างหรือไม่`
+      : `Use the saved pattern and replace the draft for ${pattern.supplier} · ${pattern.deliveryPoint}?`)) return;
+    switchContext(pattern.supplier, pattern.deliveryPoint, pattern);
+  };
+
+  const handleDeletePattern = (pattern: PalletPatternTemplate) => {
+    if (!window.confirm(lang === 'th'
+      ? `ลบรูปแบบของ ${pattern.supplier} · จุดส่ง ${pattern.deliveryPoint} หรือไม่`
+      : `Delete the pattern for ${pattern.supplier} · ${pattern.deliveryPoint}?`)) return;
+    if (!onDeletePattern(pattern.id)) {
+      setSaveError(lang === 'th' ? 'ลบรูปแบบจากที่จัดเก็บไม่ได้ ร่างยังอยู่ในผัง' : 'Unable to remove the saved pattern. Your layout is kept.');
+    }
+  };
+
+  const reasonLabels = {
+    'uneven-top': lang === 'th' ? 'ผิวบนต่างระดับ' : 'Uneven top',
+    'uneven-support': lang === 'th' ? 'รองรับบนผิวต่างระดับ' : 'Uneven support',
+    'box-rule': lang === 'th' ? 'ข้อกำหนดของกล่อง' : 'Box stacking rule',
+    'limited-surface': lang === 'th' ? 'พื้นที่รองรับไม่พอ' : 'Insufficient support area',
+  };
+  const stackNotice = pallet.stackBlockReason
+    ? `${lang === 'th' ? 'ห้ามวางพาเลตทับ' : 'Do not stack on top'} · ${reasonLabels[pallet.stackBlockReason]}`
+    : '';
   const activeLayerPlacedBoxes =
     pallet.layers.find((l) => l.layerIndex === activeLayerIndex)?.boxes ?? [];
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2">
-      {/* Top Bar: Real Supplier Dropdown + Delivery Point + Save Pattern */}
-      <div className="panel-card shrink-0 p-2">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="w-28 sm:w-40">
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                {t('supplier')}
-              </label>
-              <select
-                value={supplier}
-                onChange={(e) => {
-                  setSupplier(e.target.value);
-                  setCatalogPage(0);
-                  setSelectedBoxId(null);
-                }}
-                className="input-compact font-mono font-semibold"
-              >
-                {supplierOptions.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="w-20 sm:w-28">
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                {t('colDeliveryPoint')}
-              </label>
-              <select
-                value={deliveryPoint}
-                onChange={(e) => setDeliveryPoint(e.target.value)}
-                className="input-compact font-mono font-bold"
-              >
-                <option value="7D">7D</option>
-                <option value="7E">7E</option>
-              </select>
-            </div>
-
-            <div className="pb-0.5">
-              {activeSavedPattern ? (
-                <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  {t('patternSavedBadge')}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-medium text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
-                  {t('patternNotSavedBadge')}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {saveToast && (
-              <span className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white">
-                ✓ {t('savedOk')} ({saveToast})
-              </span>
-            )}
-
-            {activeSavedPattern && (
-              <button
-                type="button"
-                onClick={() => onDeletePattern(activeSavedPattern.id)}
-                className="btn-flat text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>{t('deletePattern')}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={patternBoxes.length === 0 || overflowCount > 0}
-              className="btn-primary disabled:opacity-40"
-            >
-              <Save className="h-3.5 w-3.5" />
-              <span>{t('savePattern')}</span>
-            </button>
-          </div>
-        </div>
+    <div className="flex min-h-0 flex-col gap-2 lg:h-full">
+      <div className="panel-card grid shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,7rem)] gap-2 p-2 sm:grid-cols-[minmax(0,24rem)_minmax(0,9rem)]">
+        <label className="min-w-0 text-xs font-semibold">
+          {t('supplier')}
+          <select value={supplier} onChange={(event) => switchContext(event.target.value, deliveryPoint)}
+            className="input-compact mt-1 min-h-10 w-full truncate font-sans">
+            {supplierOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
+        <label className="min-w-0 text-xs font-semibold">
+          {t('colDeliveryPoint')}
+          <select value={deliveryPoint} onChange={(event) => switchContext(supplier, event.target.value)}
+            className="input-compact mt-1 min-h-10 w-full font-mono">
+            <option value="7D">7D</option><option value="7E">7E</option>
+          </select>
+        </label>
       </div>
 
       {/* Main 2-Column Simulator: Left Supplier 3D Box Catalog (Drag Source) | Right Live 3D + Interactive 2D Deck */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-2 lg:grid-cols-[minmax(11rem,15rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(20rem,1fr)] gap-2 lg:grid-cols-[minmax(11rem,15rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
         {/* Left Panel: Show ALL 3D Box Models belonging to the selected Supplier */}
         <div className="panel-card flex min-h-0 flex-col overflow-hidden">
-          <div className="panel-header">
-            <span className="inline-flex items-center gap-1.5">
-              <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-              <span>
+          <div className="panel-header flex-wrap gap-1">
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <Layers className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+              <span className="min-w-0 break-words">
                 {lang === 'th'
-                  ? `โมเดลกล่องของ ${supplier} (${supplierBoxes.length})`
+                  ? `กล่องของ ${supplier} (${supplierBoxes.length})`
                   : `${supplier} Box Models (${supplierBoxes.length})`}
               </span>
             </span>
@@ -832,7 +786,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 content-start gap-1 p-1.5 lg:grid-cols-1">
+          <div className="grid grid-cols-1 content-start gap-1 p-1.5 min-[370px]:grid-cols-2 lg:grid-cols-1">
             {filteredSupplierBoxes.length === 0 ? (
               <div className="col-span-full rounded-lg border border-dashed border-slate-200 py-2 text-center text-xs text-slate-400 dark:border-slate-700">
                 {supplierBoxes.length === 0
@@ -848,8 +802,6 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                 const isRot = Boolean(catalogRotMap[bm.boxNo]);
                 const width = isRot ? bm.length : bm.width;
                 const length = isRot ? bm.width : bm.length;
-                const scale = 19 / Math.max(width, length);
-                const footprint = [width * scale, length * scale];
                 const dimensions = [width, length, bm.height].map((value) => value.toFixed(2)).join('×');
                 return (
                   <div
@@ -889,16 +841,10 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                       e.dataTransfer.setDragImage(dragCanvas, 55, 42);
                       window.setTimeout(() => dragCanvas.remove(), 0);
                     }}
-                    className="flex h-9 min-w-0 cursor-grab items-center gap-1.5 rounded-md border border-slate-200 px-1.5 hover:border-indigo-400 active:cursor-grabbing dark:border-slate-700"
+                    className="flex min-h-11 min-w-0 cursor-grab items-center gap-1.5 rounded-md border border-slate-200 px-1.5 hover:border-indigo-400 active:cursor-grabbing dark:border-slate-700"
                     title={`${bm.boxNo} · ${bm.boxType} · ${bm.width} × ${bm.length} × ${bm.height} m`}
                   >
-                    <svg viewBox="0 0 24 24" className="h-6 w-6 shrink-0" aria-hidden="true">
-                      <rect x={(24 - footprint[0]) / 2} y={(24 - footprint[1]) / 2}
-                        width={footprint[0]} height={footprint[1]} rx="1.5"
-                        fill={bm.color} stroke={bm.rimColor ?? '#64748b'} />
-                      <rect x={(24 - footprint[0]) / 2 + 2} y={(24 + footprint[1]) / 2 - 4}
-                        width={Math.max(0, footprint[0] - 4)} height="2" rx="0.5" fill="#f8fafc" />
-                    </svg>
+                    <FixedBoxThumbnail box={bm} />
                     <span className="min-w-0 flex-1 font-mono leading-tight">
                       <span className="block truncate text-[11px] font-semibold">{bm.boxNo}</span>
                       <span className="block truncate text-[9px] text-slate-500 dark:text-slate-400">{dimensions} m</span>
@@ -906,13 +852,13 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setCatalogRotMap((prev) => ({ ...prev, [bm.boxNo]: !prev[bm.boxNo] }))}
-                      className="shrink-0 rounded border border-slate-200 px-1 py-0.5 font-mono text-[10px] dark:border-slate-700"
-                      aria-label={`${lang === 'th' ? 'หมุน' : 'Rotate'} ${bm.boxNo}`}
+                      className="min-h-9 min-w-8 shrink-0 rounded border border-slate-200 px-1 py-0.5 font-mono text-[10px] dark:border-slate-700"
+                      aria-label={`${lang === 'th' ? 'หมุน 90°' : 'Rotate 90°'} · ${bm.boxNo}`}
                     >{isRot ? '90°' : '0°'}</button>
                     <button
                       type="button"
                       onClick={() => handleDropNewBox(bm.boxNo, settings.palletWidth / 2, settings.palletLength / 2, isRot)}
-                      className="rounded bg-indigo-600 p-0.5 text-white"
+                      className="grid min-h-9 min-w-8 place-items-center rounded bg-indigo-600 text-white"
                       aria-label={`${t('addToPallet')} ${bm.boxNo}`}
                     ><Plus className="h-3.5 w-3.5" /></button>
                   </div>
@@ -939,7 +885,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           {/* Layer Tabs & Status Strip */}
           <div className="panel-card flex shrink-0 flex-wrap items-center justify-between gap-1 px-2 py-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <select className="input-compact w-auto"
+              <select className="input-compact min-h-9 w-auto"
                 aria-label={t('simpleLayer')} value={activeLayerIndex}
                 onChange={(event) => setActiveLayerIndex(Number(event.target.value))}>
                 {Array.from({ length: layerCount }, (_, index) => (
@@ -953,7 +899,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               <button
                 type="button"
                 onClick={handleAddLayer}
-                className="btn-flat py-1 text-xs"
+                className="btn-flat min-h-9 py-1 text-xs"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>{lang === 'th' ? 'เพิ่มชั้น' : 'Add Layer'}</span>
@@ -1050,78 +996,45 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
         </div>
       </div>
 
-      {/* Saved Patterns Table */}
+      <div className="panel-card flex shrink-0 flex-wrap items-center justify-between gap-2 p-2">
+        <div className="min-w-0 flex-1 break-words text-xs">
+          <p className="font-semibold" role="status">{saveError
+            ? (lang === 'th' ? 'บันทึกไม่สำเร็จ' : 'Save failed')
+            : isDirty ? (lang === 'th' ? 'ยังไม่บันทึกการแก้ไข' : 'Unsaved changes')
+              : activeSavedPattern ? (lang === 'th' ? 'บันทึกรูปแบบแล้ว' : 'Pattern saved')
+                : (lang === 'th' ? 'ยังไม่บันทึก' : 'Not saved')}</p>
+          <p>{contextLabel}</p>
+          {stackNotice && <p className="font-semibold text-amber-800 dark:text-amber-300">{stackNotice}</p>}
+          {saveError && <p role="alert" className="text-rose-700 dark:text-rose-300">{saveError}</p>}
+          {wrongBoxes.length > 0 && <p className="text-rose-700 dark:text-rose-300">
+            {lang === 'th' ? 'กล่องนอก Supplier' : 'Boxes outside supplier'} · {wrongBoxes.join(', ')}
+          </p>}
+        </div>
+        <button type="button" onClick={handleSave} className="btn-primary min-h-10 disabled:opacity-50"
+          disabled={!isDirty || !patternBoxes.length || overflowCount > 0}>
+          <Save className="h-4 w-4" />{t('savePattern')}
+        </button>
+      </div>
+
       <details className="panel-card relative shrink-0">
-        <summary className="cursor-pointer px-3 py-2 text-xs font-semibold">
-          <span>
-            {t('savedPatternsTitle')} ({savedPatterns.length})
-          </span>
+        <summary className="min-h-10 cursor-pointer px-3 py-2 text-sm font-semibold">
+          {t('savedPatternsTitle')} ({savedPatterns.length})
         </summary>
-        <div className="absolute inset-x-0 bottom-full z-20 max-h-[35dvh] overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-900">
-          <table className="data-table min-w-[640px]">
-            <thead>
-              <tr>
-                <th>{t('supplier')}</th>
-                <th>{t('colDeliveryPoint')}</th>
-                <th>{t('simMixedBuilder')}</th>
-                <th className="text-center">{t('simpleHeight')}</th>
-                <th className="text-center">{t('colNoPalletStack')}</th>
-                <th className="text-right">{t('colAction')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {savedPatterns.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="py-8 text-center text-xs text-slate-400"
-                  >
-                    —
-                  </td>
-                </tr>
-              ) : (
-                savedPatterns.map((pat) => (
-                  <tr key={pat.id}>
-                    <td className="font-mono font-bold text-slate-900 dark:text-slate-100">
-                      {pat.supplier}
-                    </td>
-                    <td>
-                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                        {pat.deliveryPoint}
-                      </span>
-                    </td>
-                    <td className="font-mono text-[11px] text-slate-700 dark:text-slate-300">
-                      {pat.items.map((it) => `${it.boxNo} ×${it.qty}`).join(', ')}
-                    </td>
-                    <td className="text-center font-mono text-slate-800 dark:text-slate-200">
-                      {pat.usedHeight.toFixed(2)} m
-                    </td>
-                    <td className="text-center font-mono">
-                      {pat.noPalletStack ? '✓' : '—'}
-                    </td>
-                    <td className="text-right">
-                      <div className="inline-flex gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleLoadPattern(pat)}
-                          className="btn-flat py-1 text-[11px]"
-                        >
-                          {t('loadPattern')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeletePattern(pat.id)}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+        <div className="space-y-2 border-t border-slate-200 p-2 dark:border-slate-700 lg:absolute lg:inset-x-0 lg:bottom-full lg:z-20 lg:max-h-[40vh] lg:overflow-y-auto lg:rounded-lg lg:border lg:bg-white lg:shadow-lg lg:dark:bg-slate-900">
+          {savedPatterns.map((pattern) => (
+            <article key={pattern.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+              <div className="min-w-0 basis-full break-words text-xs sm:flex-1">
+                <p className="font-semibold">{pattern.supplier} · {lang === 'th' ? 'จุดส่ง' : 'Delivery point'} {pattern.deliveryPoint}</p>
+                <p className="font-mono">{pattern.items.map((item) => `${item.boxNo} ×${item.qty}`).join(', ')}</p>
+                {pattern.noPalletStack && <p className="text-amber-800 dark:text-amber-300">{lang === 'th' ? 'ห้ามวางพาเลตทับ' : 'Do not stack on top'}</p>}
+              </div>
+              <button type="button" onClick={() => handleLoadPattern(pattern)} className="btn-flat min-h-10">{t('loadPattern')}</button>
+              <button type="button" onClick={() => handleDeletePattern(pattern)}
+                className="btn-flat min-h-10 text-rose-700 dark:text-rose-300" aria-label={t('deletePattern')}>
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </article>
+          ))}
         </div>
       </details>
     </div>

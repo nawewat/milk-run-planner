@@ -1,3 +1,4 @@
+import { hasEnoughBoxSupport, findPalletStackBlock, STACK_PLANE_TOLERANCE } from './palletStacking';
 import { compute6WDeckGrid } from '../types/milkrun';
 import {
   DEFAULT_4W_SETTINGS,
@@ -1100,10 +1101,26 @@ function buildLayersForBucket(
     if (activePools.length === 0) break;
 
     const seed = activePools[0];
-    const attempt = packMixedTightLayer(activePools, seed, eff, !is4W);
+    let attempt = packMixedTightLayer(activePools, seed, eff, !is4W);
     if (attempt.boxes.length === 0) break;
 
-    const layerArea = attempt.boxes.reduce((s, b) => s + b.width * b.length, 0);
+    const footprint = (boxes: readonly LayerBoxPlacement[]) =>
+      boxes.reduce((area, box) => area + box.width * box.length, 0);
+    let layerArea = footprint(attempt.boxes);
+    if (!is4W && attempt.boxes.some((box) =>
+      Math.abs(box.height - attempt.boxes[0].height) > STACK_PLANE_TOLERANCE
+    )) {
+      // Preserve the usable footprint when a level residual layer fits as well.
+      const sameHeight = activePools.filter((pool) =>
+        Math.abs(pool.order.height - seed.order.height) <= STACK_PLANE_TOLERANCE
+      );
+      const flatAttempt = packMixedTightLayer(sameHeight, seed, eff, true);
+      const flatArea = footprint(flatAttempt.boxes);
+      if (flatArea >= layerArea - EPS) {
+        attempt = flatAttempt;
+        layerArea = flatArea;
+      }
+    }
     const areaPct = Math.min(100, round1((layerArea / deckArea) * 100));
     const isPartial =
       attempt.boxes.length < seed.layerCapacity && areaPct < 55;
@@ -1248,7 +1265,7 @@ export function selectBestLayerSubset(
 }
 
 export function isLayerSupportedBy(upper: BuiltLayer, lower: BuiltLayer, allowUneven = false): boolean {
-  if (!allowUneven && (lower.isPartial || lower.boxes.some((box) => lower.height - box.height > 0.02))) return false;
+  if (!allowUneven && (lower.isPartial || lower.boxes.some((box) => lower.height - box.height > STACK_PLANE_TOLERANCE))) return false;
   if (lower.boxes.length === 0) return false;
   for (const ub of upper.boxes) {
     const ubArea = ub.width * ub.length;
@@ -1256,12 +1273,12 @@ export function isLayerSupportedBy(upper: BuiltLayer, lower: BuiltLayer, allowUn
     let supported = 0;
     for (const lb of lower.boxes) {
       // Only boxes whose top is flush with lower.height can physically support upper boxes
-      if (Math.abs(lb.height - lower.height) > (allowUneven ? EPS : 0.02)) continue;
+      if (Math.abs(lb.height - lower.height) > STACK_PLANE_TOLERANCE) continue;
       const ix = Math.max(0, Math.min(ub.x + ub.width, lb.x + lb.width) - Math.max(ub.x, lb.x));
       const iy = Math.max(0, Math.min(ub.y + ub.length, lb.y + lb.length) - Math.max(ub.y, lb.y));
       supported += ix * iy;
     }
-    if (supported < ubArea * 0.85 - EPS) return false;
+    if (!hasEnoughBoxSupport(supported, ubArea)) return false;
   }
   return true;
 }
@@ -1271,7 +1288,7 @@ function placeLayerOnSupport(
   top: BuiltLayer,
   settings: PalletSettings,
 ): BuiltLayer | undefined {
-  const levelBoxes = top.boxes.filter((box) => Math.abs(top.height - box.height) <= EPS);
+  const levelBoxes = top.boxes.filter((box) => Math.abs(top.height - box.height) <= STACK_PLANE_TOLERANCE);
   if (!levelBoxes.length) return undefined;
   if (isLayerSupportedBy(remainder, top, true)) return remainder;
 
@@ -1315,7 +1332,7 @@ function alignUpperLayerToLower(
       const lb = lower.boxes[j];
       const lw = Math.min(lb.width, lb.length);
       const ll = Math.max(lb.width, lb.length);
-      if (Math.abs(uw - lw) < 0.015 && Math.abs(ul - ll) < 0.015) {
+      if (Math.abs(uw - lw) <= EPS && Math.abs(ul - ll) <= EPS) {
         matchIdx = j;
         break;
       }
@@ -1379,19 +1396,7 @@ function makeDraftFromLayers(
     if (layerHasMoved(l)) hasMovedItems = true;
   }
 
-  // Level-top stability rule: if the top layer is partial/uneven compared to the layer below it
-  // (or a single sparse layer < 55% area), mark noPalletStack = true so upper pallets won't tip.
-  const topLayer = ordered.at(-1);
-  if (topLayer?.boxes.some((box) => topLayer.height - box.height > 0.02)) noPalletStack = true;
-  if (ordered.length > 1) {
-    const topL = ordered[ordered.length - 1];
-    const belowL = ordered[ordered.length - 2];
-    if (topL.areaUtilizationPct < belowL.areaUtilizationPct * 0.72 - EPS) {
-      noPalletStack = true;
-    }
-  } else if (ordered.length === 1 && ordered[0].areaUtilizationPct < 55 - EPS) {
-    noPalletStack = true;
-  }
+  noPalletStack ||= Boolean(findPalletStackBlock(ordered));
 
   let primaryBoxType = fallbackBoxType ?? (ordered[0]?.boxType ?? 'Mixed');
   if (distinctTypes.size > 1) {
@@ -1672,7 +1677,7 @@ function fillPartialLayersWithSmallRemainders(
         if (rb.order.height > layer.height + 0.015) continue;
         if (
           li < draft.layers.length - 1 &&
-          Math.abs(rb.order.height - layer.height) > 0.02
+          Math.abs(rb.order.height - layer.height) > STACK_PLANE_TOLERANCE
         ) {
           continue;
         }
@@ -1770,7 +1775,8 @@ function mergeCompatibleDrafts(
 
   const mergeStack = (lower: PalletDraft, upper: PalletDraft, uneven: boolean) => {
     const supportingLayer = lower.layers.at(-1);
-    if (!supportingLayer?.boxStackable || lower.usedHeight + upper.usedHeight > netHeight + EPS) return;
+    if (!supportingLayer?.boxStackable || lower.usedHeight + upper.usedHeight > netHeight + EPS ||
+      (uneven && upper.layers.length !== 1)) return;
     const differentHeights = supportingLayer.boxes.some((box) => supportingLayer.height - box.height > EPS);
     if (differentHeights !== uneven) return;
     const bottom = placeLayerOnSupport(upper.layers[0], supportingLayer, settings);
@@ -2148,16 +2154,13 @@ export function buildPalletDraftsForRound(
   settings: PalletSettings = DEFAULT_TRUCK_SETTINGS
 ): PalletDraft[] {
   if (validOrders.length === 0) return [];
-  if (settings.vehicleType === '4w') {
-    return build4WFloorDraftsForRound(validOrders, settings);
-  }
-
-  const netH = getNetStackableHeight(settings);
+  const isFloorLoad = settings.vehicleType === '4w';
+  const netH = getNetStackableHeight(getEffectivePackingSettings(settings));
   if (netH <= EPS) return [];
 
   const dpGroups = new Map<string, ResolvedOrderItem[]>();
   for (const order of validOrders) {
-    const dp = (order.deliveryPoint ?? '').trim() || '7D';
+    const dp = (order.deliveryPoint ?? '').trim().toUpperCase() || '7D';
     const list = dpGroups.get(dp);
     if (list) list.push(order);
     else dpGroups.set(dp, [order]);
@@ -2167,7 +2170,9 @@ export function buildPalletDraftsForRound(
   const result: PalletDraft[] = [];
   for (const dp of sortedDps) {
     const dpOrders = dpGroups.get(dp) ?? [];
-    result.push(...build6WDraftsForDeliveryPoint(dpOrders, settings, netH));
+    result.push(...(isFloorLoad
+      ? build4WFloorDraftsForRound(dpOrders, settings)
+      : build6WDraftsForDeliveryPoint(dpOrders, settings, netH)));
   }
   return result;
 }

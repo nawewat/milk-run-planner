@@ -1,3 +1,4 @@
+import { findPalletStackBlock } from './palletStacking';
 import {
   DEFAULT_TRUCK_SETTINGS,
   getMaxPalletsPerTruck,
@@ -88,8 +89,11 @@ export function allocatePalletsToTrucks(
       });
     }
   } else {
-    const stackables = sortDrafts(drafts.filter((d) => !d.noPalletStack));
-    const topOnlys = sortDrafts(drafts.filter((d) => d.noPalletStack));
+    const checkedDrafts = drafts.map((draft) => ({
+      ...draft, noPalletStack: draft.noPalletStack || Boolean(findPalletStackBlock(draft.layers)),
+    }));
+    const stackables = sortDrafts(checkedDrafts.filter((d) => !d.noPalletStack));
+    const topOnlys = sortDrafts(checkedDrafts.filter((d) => d.noPalletStack));
 
     while (stackables.length > 0 || topOnlys.length > 0) {
       truckNumber++;
@@ -259,6 +263,8 @@ export function allocatePalletsToTrucks(
         ? Math.min(100, round1((totalBoxVolume / deckNetVolume) * 100))
         : 0;
 
+    const stackBlockReason = is4W ? undefined : findPalletStackBlock(layers);
+    noPalletStack ||= Boolean(stackBlockReason);
     return {
       palletNumber,
       truckNumber: tNum,
@@ -269,6 +275,7 @@ export function allocatePalletsToTrucks(
       primaryBoxType: draft.primaryBoxType,
       isMixedRemainder: draft.isMixedRemainder,
       noPalletStack,
+      stackBlockReason,
       ...(is4W || draft.isFloorZone ? { isFloorZone: true } : {}),
       suppliers: Array.from(supplierSet).sort(),
       layers,

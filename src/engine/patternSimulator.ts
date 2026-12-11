@@ -1,3 +1,4 @@
+import { findPalletStackBlock, STACK_PLANE_TOLERANCE } from './palletStacking';
 import type { BoxMasterRecord } from '../types/boxMaster';
 import {
   DEFAULT_TRUCK_SETTINGS,
@@ -228,7 +229,8 @@ export function simulateMixedPallet(
     deliveryPoint,
     primaryBoxType: 'Mixed',
     isMixedRemainder: true,
-    noPalletStack: anyNoPalletStack,
+    noPalletStack: anyNoPalletStack || Boolean(findPalletStackBlock(layers)),
+    stackBlockReason: findPalletStackBlock(layers),
     suppliers: [supplier],
     layers,
     usedHeight,
@@ -401,7 +403,11 @@ export function applySavedPatternsToOrders(
           ));
           if (overlaps || index === 0) return overlaps;
           const lower = layers[index - 1];
-          return !lower.boxStackable || !isLayerSupportedBy(layer, lower);
+          const uneven = lower.boxes.some((box) => lower.height - box.height > STACK_PLANE_TOLERANCE);
+          if (uneven && index !== layers.length - 1) return true;
+          if (!lower.boxStackable || !isLayerSupportedBy(layer, lower, true)) return true;
+          if (uneven) layer.unevenSupport = true;
+          return false;
         });
       if (invalid) {
         consumed.forEach((order) => order.qtyBox++);
@@ -411,9 +417,7 @@ export function applySavedPatternsToOrders(
         deliveryPoint: pat.deliveryPoint,
         primaryBoxType: 'Pattern',
         isMixedRemainder: true,
-        noPalletStack: pat.noPalletStack || layers.some((layer) => layer.noPalletStack) ||
-          Boolean(layers.at(-1)?.boxes.some((box, _, boxes) =>
-            boxes.some((other) => other.height - box.height > 0.02))),
+        noPalletStack: Boolean(findPalletStackBlock(layers)),
         layers,
         usedHeight,
         hasMovedItems,

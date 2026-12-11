@@ -24,6 +24,93 @@ export interface Box3DPreviewProps {
   compactModelOnly?: boolean;
 }
 
+type PreviewBox = Pick<Box3DPreviewProps,
+  'color' | 'rimColor' | 'baseColor' | 'tagSide' | 'boxNo' | 'boxType' | 'noPalletStack' | 'width' | 'length' | 'height'>;
+
+function previewBoxDimensions({ width, length, height }: PreviewBox) {
+  return {
+    width: Math.max(0.08, Math.min(1.5, Number.isFinite(width) ? width : 0.5)),
+    length: Math.max(0.08, Math.min(1.5, Number.isFinite(length) ? length : 0.4)),
+    height: Math.max(0.05, Math.min(1.5, Number.isFinite(height) ? height : 0.3)),
+  };
+}
+
+function makePreviewBox(factory: BoxTextureFactory, box: PreviewBox) {
+  const dims = previewBoxDimensions(box);
+  const materials = factory.createBoxMaterials({
+    ...dims,
+    color: box.color || '#3f434a',
+    rimColor: box.rimColor,
+    baseColor: box.baseColor,
+    boxNo: box.boxNo || 'BOX',
+    boxType: box.boxType || 'Custom',
+    fgCode: box.boxType || 'PREVIEW',
+    noPalletStack: box.noPalletStack ?? false,
+    labelEdge: box.tagSide ?? 'front',
+  });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(dims.width, dims.height, dims.length), materials);
+  mesh.position.y = dims.height * 0.5;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+let thumbnailRenderer: THREE.WebGLRenderer | null | undefined;
+const THUMBNAIL_SIZE = 96;
+
+/** A fixed three-quarter view of the Box Master mesh, with one shared WebGL context. */
+export function FixedBoxThumbnail({ box }: { box: PreviewBox }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const surface = ref.current;
+    const context = surface?.getContext('2d');
+    if (!surface || !context) return;
+    if (thumbnailRenderer === undefined) {
+      try {
+        thumbnailRenderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+        thumbnailRenderer.setSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE, false);
+        thumbnailRenderer.outputColorSpace = THREE.SRGBColorSpace;
+      } catch {
+        thumbnailRenderer = null;
+      }
+    }
+    const { width, length, height } = previewBoxDimensions(box);
+    if (!thumbnailRenderer) {
+      drawIsometricBoxOnCanvas(surface, { ...box, width, length, height }, THUMBNAIL_SIZE, THUMBNAIL_SIZE);
+      return;
+    }
+
+    const factory = new BoxTextureFactory();
+    const mesh = makePreviewBox(factory, box);
+    const scene = new THREE.Scene();
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 10);
+    camera.position.set(1.45, height * 0.5 + 1.25, 2.35);
+    camera.lookAt(0, height * 0.5, 0);
+    camera.updateMatrixWorld();
+
+    // Fit all projected corners, including the depth that was hidden in the front view.
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    const extentAlong = (axis: THREE.Vector3) =>
+      Math.abs(axis.x) * width + Math.abs(axis.y) * height + Math.abs(axis.z) * length;
+    const half = Math.max(extentAlong(right), extentAlong(up)) * 0.56;
+    camera.left = camera.bottom = -half;
+    camera.right = camera.top = half;
+    camera.updateProjectionMatrix();
+
+    const key = new THREE.DirectionalLight('#ffffff', 1.2);
+    key.position.set(1.8, 3, 2.4);
+    scene.add(mesh, new THREE.HemisphereLight('#ffffff', '#cbd5e1', 0.98), key);
+    thumbnailRenderer.render(scene, camera);
+    context.clearRect(0, 0, THUMBNAIL_SIZE, THUMBNAIL_SIZE);
+    context.drawImage(thumbnailRenderer.domElement, 0, 0);
+    mesh.geometry.dispose();
+    factory.dispose();
+  }, [box]);
+
+  return <canvas ref={ref} width={THUMBNAIL_SIZE} height={THUMBNAIL_SIZE} className="pointer-events-none h-9 w-9 shrink-0" aria-hidden="true" />;
+}
+
 /**
  * Draw a crisp 3D isometric box (transparent background) onto a Canvas.
  * Used both for compactModelOnly cards (zero WebGL context limit) and
@@ -393,26 +480,10 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = React.memo(({
     const factory = new BoxTextureFactory();
     factoryRef.current = factory;
 
-    const geo = new THREE.BoxGeometry(safeW, safeH, safeL);
-    const materials = factory.createBoxMaterials({
-      color: color || '#3f434a',
-      rimColor,
-      baseColor,
-      boxNo: boxNo || 'BOX',
-      boxType: boxType || 'Custom',
-      fgCode: boxType || 'PREVIEW',
-      noPalletStack,
-      labelEdge: tagSide,
-      width: safeW,
-      length: safeL,
-      height: safeH,
-    });
-
-    const mesh = new THREE.Mesh(geo, materials);
-    mesh.position.set(0, safeH * 0.5, 0);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
+    group.add(makePreviewBox(factory, {
+      color, rimColor, baseColor, tagSide, boxNo, boxType, noPalletStack,
+      width: safeW, length: safeL, height: safeH,
+    }));
 
     const footprintScale = Math.max(1.05, Math.max(safeW, safeL) * 1.35);
     if (matMeshRef.current) {
