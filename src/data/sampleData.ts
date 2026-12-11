@@ -178,6 +178,34 @@ export function loadSettings(): PalletSettings {
         typeof s.palletBaseHeight === 'number' && s.palletBaseHeight >= 0
           ? s.palletBaseHeight
           : DEFAULT_TRUCK_SETTINGS.palletBaseHeight,
+      palletStyle:
+        s.palletStyle === 'wood' || s.palletStyle === 'plastic'
+          ? s.palletStyle
+          : DEFAULT_TRUCK_SETTINGS.palletStyle,
+      palletColor:
+        typeof s.palletColor === 'string' && s.palletColor.trim()
+          ? s.palletColor
+          : DEFAULT_TRUCK_SETTINGS.palletColor,
+      palletScreenTextColor:
+        typeof s.palletScreenTextColor === 'string' && s.palletScreenTextColor.trim()
+          ? s.palletScreenTextColor
+          : DEFAULT_TRUCK_SETTINGS.palletScreenTextColor,
+      palletScreenBgColor:
+        typeof s.palletScreenBgColor === 'string' && s.palletScreenBgColor.trim()
+          ? s.palletScreenBgColor
+          : DEFAULT_TRUCK_SETTINGS.palletScreenBgColor,
+      palletScreen:
+        s.palletScreen && typeof s.palletScreen === 'object'
+          ? s.palletScreen
+          : DEFAULT_TRUCK_SETTINGS.palletScreen,
+      palletPresets:
+        Array.isArray(s.palletPresets) && s.palletPresets.length > 0
+          ? s.palletPresets
+          : DEFAULT_TRUCK_SETTINGS.palletPresets,
+      selectedPalletPresetId:
+        typeof s.selectedPalletPresetId === 'string' && s.selectedPalletPresetId.trim()
+          ? s.selectedPalletPresetId
+          : DEFAULT_TRUCK_SETTINGS.selectedPalletPresetId,
     };
   } catch {
     return cloneDefaultSettings();
