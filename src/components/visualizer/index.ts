@@ -15,3 +15,9 @@ export type { TruckLayoutViewProps } from './TruckLayoutView';
 
 export { PalletInspector } from './PalletInspector';
 export type { PalletInspectorProps } from './PalletInspector';
+
+export {
+  InteractivePalletDeck,
+  computeOutwardLabelEdge,
+} from './InteractivePalletDeck';
+export type { InteractivePalletDeckProps } from './InteractivePalletDeck';

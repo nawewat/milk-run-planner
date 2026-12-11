@@ -180,6 +180,7 @@ export interface PlacedBox {
   rotated: boolean;
   labelEdge: LabelEdge;
   movedFromBinTime?: string;
+  isOverflow?: boolean;
 }
 
 export interface PalletLayer {

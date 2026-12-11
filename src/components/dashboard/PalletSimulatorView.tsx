@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  GripVertical,
   Layers,
   Plus,
   RotateCw,
@@ -9,15 +10,27 @@ import {
   Trash2,
 } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
-import { simulateMixedPallet } from '../../engine';
+import { boxesOverlap2D } from '../../engine';
 import type { BoxMasterRecord } from '../../types/boxMaster';
 import type { FgMasterRecord } from '../../types/fgMaster';
-import type { PalletSettings } from '../../types/milkrun';
+import {
+  getNetStackableHeight,
+  type PalletLayer,
+  type PalletPlan,
+  type PalletSettings,
+  type PlacedBox,
+} from '../../types/milkrun';
 import type {
+  PalletPatternBox,
   PalletPatternItem,
   PalletPatternTemplate,
 } from '../../types/palletPattern';
-import { PalletInspector } from '../visualizer';
+import {
+  Box3DPreview,
+  InteractivePalletDeck,
+  Pallet3DView,
+  computeOutwardLabelEdge,
+} from '../visualizer';
 
 export interface PalletSimulatorViewProps {
   boxMasters: BoxMasterRecord[];
@@ -28,6 +41,23 @@ export interface PalletSimulatorViewProps {
   darkMode: boolean;
   onSavePattern: (pattern: PalletPatternTemplate) => void;
   onDeletePattern: (id: string) => void;
+}
+
+interface SimPlacedBox {
+  id: string;
+  boxNo: string;
+  layerIndex: number;
+  x: number;
+  y: number;
+  rotated: boolean;
+}
+
+function round1(v: number): number {
+  return Math.round(v * 10) / 10;
+}
+
+function round3(v: number): number {
+  return Math.round(v * 1000) / 1000;
 }
 
 export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
@@ -42,6 +72,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
 }) => {
   const t = createT(lang);
 
+  // 1. Real Supplier dropdown list from FG Master
   const supplierOptions = useMemo(() => {
     const set = new Set<string>();
     for (const fg of fgMasters) {
@@ -55,16 +86,48 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     supplierOptions[0] ?? 'General'
   );
   const [deliveryPoint, setDeliveryPoint] = useState<string>('7D');
-  const [simItems, setSimItems] = useState<PalletPatternItem[]>(() =>
-    boxMasters[0] ? [{ boxNo: boxMasters[0].boxNo, qty: 4, forceRotation: 'auto' }] : []
-  );
-
-  const [selectedBoxNo, setSelectedBoxNo] = useState<string>(
-    boxMasters[0]?.boxNo ?? ''
-  );
-  const [addQty, setAddQty] = useState<string>('4');
-  const [addRot, setAddRot] = useState<'auto' | '0' | '90'>('auto');
+  const [activeLayerIndex, setActiveLayerIndex] = useState<number>(0);
+  const [layerCount, setLayerCount] = useState<number>(1);
+  const [simBoxes, setSimBoxes] = useState<SimPlacedBox[]>([]);
+  const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null);
+  const [catalogRotMap, setCatalogRotMap] = useState<Record<string, boolean>>({});
   const [saveToast, setSaveToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!supplierOptions.includes(supplier) && supplierOptions.length > 0) {
+      setSupplier(supplierOptions[0]);
+    }
+  }, [supplierOptions, supplier]);
+
+  const boxMap = useMemo(() => {
+    const m = new Map<string, BoxMasterRecord>();
+    for (const b of boxMasters) {
+      m.set(b.boxNo.trim().toUpperCase(), b);
+    }
+    return m;
+  }, [boxMasters]);
+
+  // Filter boxes strictly to the ones mapped to the selected Supplier in FG Master
+  const supplierBoxes = useMemo(() => {
+    const supKey = supplier.trim().toUpperCase();
+    const boxNos = new Set<string>();
+    for (const fg of fgMasters) {
+      if (fg.supplier.trim().toUpperCase() === supKey && fg.boxNo.trim()) {
+        boxNos.add(fg.boxNo.trim().toUpperCase());
+      }
+    }
+    if (boxNos.size === 0) return [];
+    const seen = new Set<string>();
+    const list: BoxMasterRecord[] = [];
+    for (const b of boxMasters) {
+      const k = b.boxNo.trim().toUpperCase();
+      if (boxNos.has(k) && !seen.has(k)) {
+        seen.add(k);
+        list.push(b);
+      }
+    }
+    return list;
+  }, [fgMasters, boxMasters, supplier]);
 
   const activeSavedPattern = useMemo(() => {
     const sk = supplier.trim().toUpperCase();
@@ -78,71 +141,238 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     );
   }, [savedPatterns, supplier, deliveryPoint]);
 
-  const simResult = useMemo(
-    () =>
-      simulateMixedPallet(
-        simItems,
-        boxMasters,
-        settings,
-        supplier.trim() || 'General',
-        deliveryPoint.trim() || '7D'
-      ),
-    [simItems, boxMasters, settings, supplier, deliveryPoint]
+  // Compute live PalletPlan + PatternBoxes + Overflow flags from simBoxes
+  const { pallet, patternBoxes, overflowCount } = useMemo(() => {
+    const pw = settings.palletWidth;
+    const pl = settings.palletLength;
+    const netH = getNetStackableHeight(settings);
+    const baseH = settings.usePalletBase ? settings.palletBaseHeight : 0;
+    const deckArea = Math.max(0.01, pw * pl);
+    const deckNetVol = Math.max(0.001, deckArea * Math.max(0.1, netH));
+
+    const maxLayerIdx = Math.max(
+      layerCount - 1,
+      simBoxes.reduce((m, b) => Math.max(m, b.layerIndex), 0)
+    );
+
+    const layers: PalletLayer[] = [];
+    const outPatternBoxes: PalletPatternBox[] = [];
+    let zCursor = 0;
+    let totalVol = 0;
+    let totalCount = 0;
+    let anyNoPalletStack = false;
+    let totalOverflow = 0;
+
+    for (let li = 0; li <= maxLayerIdx; li++) {
+      const layerItems = simBoxes.filter((b) => b.layerIndex === li);
+      if (layerItems.length === 0 && li > 0 && li >= layerCount) continue;
+
+      const resolvedInLayer = layerItems
+        .map((item) => {
+          const bm = boxMap.get(item.boxNo.trim().toUpperCase());
+          if (!bm) return null;
+          const w = item.rotated ? bm.length : bm.width;
+          const l = item.rotated ? bm.width : bm.length;
+          const labelEdge = computeOutwardLabelEdge(
+            item.x,
+            item.y,
+            w,
+            l,
+            pw,
+            pl
+          );
+          return { item, bm, w, l, h: bm.height, labelEdge };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+      const layerHeight = resolvedInLayer.reduce(
+        (m, r) => Math.max(m, r.h),
+        0
+      );
+      const zStart = round3(zCursor);
+
+      const placedBoxes: PlacedBox[] = resolvedInLayer.map((r, idx) => {
+        const outOfBounds =
+          r.item.x < -1e-4 ||
+          r.item.y < -1e-4 ||
+          r.item.x + r.w > pw + 1e-4 ||
+          r.item.y + r.l > pl + 1e-4 ||
+          zStart + r.h > netH + 1e-4;
+
+        const overlaps = resolvedInLayer.some(
+          (other, oIdx) =>
+            oIdx !== idx &&
+            boxesOverlap2D(
+              { x: r.item.x, y: r.item.y, width: r.w, length: r.l },
+              { x: other.item.x, y: other.item.y, width: other.w, length: other.l }
+            )
+        );
+
+        const isOverflow = outOfBounds || overlaps;
+        if (isOverflow) totalOverflow++;
+        if (r.bm.noPalletStack) anyNoPalletStack = true;
+
+        totalVol += r.w * r.l * r.h;
+        totalCount++;
+
+        outPatternBoxes.push({
+          boxNo: r.bm.boxNo,
+          boxName: r.bm.boxName,
+          boxType: r.bm.boxType,
+          width: r.w,
+          length: r.l,
+          height: r.h,
+          color: r.bm.color,
+          rimColor: r.bm.rimColor,
+          baseColor: r.bm.baseColor,
+          noPalletStack: r.bm.noPalletStack,
+          boxStackable: r.bm.boxStackable,
+          tagSide: r.labelEdge,
+          x: round3(r.item.x),
+          y: round3(r.item.y),
+          z: zStart,
+          rotated: r.item.rotated,
+          labelEdge: r.labelEdge,
+          layerIndex: li,
+        });
+
+        return {
+          id: r.item.id,
+          orderId: r.item.id,
+          fgCode: r.bm.boxNo,
+          partName: r.bm.boxName || r.bm.boxType,
+          supplier,
+          deliveryPoint,
+          boxNo: r.bm.boxNo,
+          boxType: r.bm.boxType,
+          color: r.bm.color,
+          rimColor: r.bm.rimColor,
+          baseColor: r.bm.baseColor,
+          noPalletStack: r.bm.noPalletStack,
+          x: round3(r.item.x),
+          y: round3(r.item.y),
+          z: zStart,
+          width: r.w,
+          length: r.l,
+          height: r.h,
+          rotated: r.item.rotated,
+          labelEdge: r.labelEdge,
+          isOverflow,
+        };
+      });
+
+      const areaUsed = resolvedInLayer.reduce((s, r) => s + r.w * r.l, 0);
+      if (placedBoxes.length > 0 || li === 0) {
+        layers.push({
+          layerIndex: li,
+          zStart,
+          height: round3(layerHeight),
+          boxType: 'Mixed',
+          boxes: placedBoxes,
+          areaUtilizationPct: Math.min(100, round1((areaUsed / deckArea) * 100)),
+        });
+      }
+      zCursor = round3(zCursor + layerHeight);
+    }
+
+    const usedHeight = round3(zCursor);
+    const builtPallet: PalletPlan = {
+      palletNumber: 1,
+      truckNumber: 1,
+      bayNumber: 1,
+      tier: 1,
+      binTime: 'SIM',
+      deliveryPoint,
+      primaryBoxType: 'Mixed',
+      isMixedRemainder: true,
+      noPalletStack: anyNoPalletStack,
+      suppliers: [supplier],
+      layers,
+      usedHeight,
+      totalHeightWithBase: round3(usedHeight + baseH),
+      heightUtilizationPct:
+        netH > 0 ? Math.min(100, round1((usedHeight / netH) * 100)) : 0,
+      volumeUtilizationPct: Math.min(100, round1((totalVol / deckNetVol) * 100)),
+      boxCount: totalCount,
+      hasMovedItems: false,
+    };
+
+    return {
+      pallet: builtPallet,
+      patternBoxes: outPatternBoxes,
+      overflowCount: totalOverflow,
+    };
+  }, [simBoxes, layerCount, boxMap, settings, supplier, deliveryPoint]);
+
+  const handleDropNewBox = useCallback(
+    (boxNo: string, mx: number, my: number, rotated: boolean) => {
+      const bm = boxMap.get(boxNo.trim().toUpperCase());
+      if (!bm) return;
+      const w = rotated ? bm.length : bm.width;
+      const l = rotated ? bm.width : bm.length;
+      const x = Math.round((mx - w / 2) * 100) / 100;
+      const y = Math.round((my - l / 2) * 100) / 100;
+      const newId = `sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setSimBoxes((prev) => [
+        ...prev,
+        {
+          id: newId,
+          boxNo: bm.boxNo,
+          layerIndex: activeLayerIndex,
+          x,
+          y,
+          rotated,
+        },
+      ]);
+      setSelectedBoxId(newId);
+    },
+    [boxMap, activeLayerIndex]
   );
 
-  const boxMap = useMemo(() => {
-    const m = new Map<string, BoxMasterRecord>();
-    for (const b of boxMasters) {
-      m.set(b.boxNo.trim().toUpperCase(), b);
-    }
-    return m;
-  }, [boxMasters]);
+  const handleMoveBox = useCallback((boxId: string, x: number, y: number) => {
+    setSimBoxes((prev) =>
+      prev.map((b) => (b.id === boxId ? { ...b, x, y } : b))
+    );
+  }, []);
 
-  const handleAddItem = (e: React.FormEvent) => {
-    e.preventDefault();
-    const boxNo = selectedBoxNo.trim();
-    const qty = Math.max(1, Math.floor(Number(addQty) || 1));
-    if (!boxNo) return;
+  const handleRotateBox = useCallback((boxId: string) => {
+    setSimBoxes((prev) =>
+      prev.map((b) => (b.id === boxId ? { ...b, rotated: !b.rotated } : b))
+    );
+  }, []);
 
-    setSimItems((prev) => {
-      const idx = prev.findIndex(
-        (x) =>
-          x.boxNo.trim().toUpperCase() === boxNo.toUpperCase() &&
-          (x.forceRotation ?? 'auto') === addRot
-      );
-      if (idx >= 0) {
-        const next = [...prev];
-        next[idx] = { ...next[idx], qty: next[idx].qty + qty };
-        return next;
-      }
-      return [...prev, { boxNo, qty, forceRotation: addRot }];
+  const handleDeleteBox = useCallback((boxId: string) => {
+    setSimBoxes((prev) => prev.filter((b) => b.id !== boxId));
+    setSelectedBoxId((cur) => (cur === boxId ? null : cur));
+  }, []);
+
+  const handleAddLayer = () => {
+    setLayerCount((c) => {
+      const next = c + 1;
+      setActiveLayerIndex(next - 1);
+      return next;
     });
   };
 
-  const handleQtyDelta = (idx: number, delta: number) => {
-    setSimItems((prev) =>
-      prev
-        .map((it, i) => (i === idx ? { ...it, qty: it.qty + delta } : it))
-        .filter((it) => it.qty > 0)
-    );
-  };
-
-  const handleToggleRot = (idx: number) => {
-    const cycle: Array<'auto' | '0' | '90'> = ['auto', '0', '90'];
-    setSimItems((prev) =>
-      prev.map((it, i) => {
-        if (i !== idx) return it;
-        const cur = it.forceRotation ?? 'auto';
-        const nextRot = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
-        return { ...it, forceRotation: nextRot };
-      })
-    );
+  const handleClearAll = () => {
+    setSimBoxes([]);
+    setSelectedBoxId(null);
+    setLayerCount(1);
+    setActiveLayerIndex(0);
   };
 
   const handleSave = () => {
     const sup = supplier.trim() || 'General';
     const dp = deliveryPoint.trim() || '7D';
-    if (simResult.patternBoxes.length === 0) return;
+    if (patternBoxes.length === 0) return;
+
+    const itemCounts = new Map<string, number>();
+    for (const pb of patternBoxes) {
+      itemCounts.set(pb.boxNo, (itemCounts.get(pb.boxNo) ?? 0) + 1);
+    }
+    const items: PalletPatternItem[] = Array.from(itemCounts.entries()).map(
+      ([boxNo, qty]) => ({ boxNo, qty, forceRotation: 'auto' })
+    );
 
     const pattern: PalletPatternTemplate = {
       id:
@@ -150,10 +380,10 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
         `pat-${sup.replace(/\W+/g, '')}-${dp.replace(/\W+/g, '')}-${Date.now()}`,
       supplier: sup,
       deliveryPoint: dp,
-      items: simItems.map((it) => ({ ...it })),
-      boxes: simResult.patternBoxes,
-      usedHeight: simResult.pallet.usedHeight,
-      noPalletStack: simResult.pallet.noPalletStack,
+      items,
+      boxes: patternBoxes,
+      usedHeight: pallet.usedHeight,
+      noPalletStack: pallet.noPalletStack,
       updatedAt: new Date().toISOString(),
     };
     onSavePattern(pattern);
@@ -164,48 +394,65 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   const handleLoadPattern = (pat: PalletPatternTemplate) => {
     setSupplier(pat.supplier);
     setDeliveryPoint(pat.deliveryPoint);
-    setSimItems(pat.items.map((it) => ({ ...it })));
+    let maxLayer = 0;
+    const loaded: SimPlacedBox[] = pat.boxes.map((pb, idx) => {
+      if (pb.layerIndex > maxLayer) maxLayer = pb.layerIndex;
+      return {
+        id: `sim-load-${idx}-${Date.now()}`,
+        boxNo: pb.boxNo,
+        layerIndex: pb.layerIndex,
+        x: pb.x,
+        y: pb.y,
+        rotated: pb.rotated,
+      };
+    });
+    setLayerCount(maxLayer + 1);
+    setActiveLayerIndex(0);
+    setSimBoxes(loaded);
+    setSelectedBoxId(null);
   };
+
+  const activeLayerPlacedBoxes =
+    pallet.layers.find((l) => l.layerIndex === activeLayerIndex)?.boxes ?? [];
 
   return (
     <div className="space-y-4">
-      {/* Top Bar: Supplier + Receiving Point + Save Pattern */}
+      {/* Top Bar: Real Supplier Dropdown + Delivery Point + Save Pattern */}
       <div className="panel-card p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="flex flex-wrap items-end gap-3">
-            <div className="w-44">
+            <div className="w-52">
               <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                 {t('supplier')}
               </label>
-              <input
-                type="text"
-                list="sim-supplier-list"
+              <select
                 value={supplier}
-                onChange={(e) => setSupplier(e.target.value)}
+                onChange={(e) => {
+                  setSupplier(e.target.value);
+                  setSelectedBoxId(null);
+                }}
                 className="input-compact font-mono font-semibold"
-              />
-              <datalist id="sim-supplier-list">
+              >
                 {supplierOptions.map((s) => (
-                  <option key={s} value={s} />
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </div>
 
             <div className="w-32">
               <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                 {t('colDeliveryPoint')}
               </label>
-              <input
-                type="text"
-                list="sim-dp-list"
+              <select
                 value={deliveryPoint}
                 onChange={(e) => setDeliveryPoint(e.target.value)}
                 className="input-compact font-mono font-bold"
-              />
-              <datalist id="sim-dp-list">
-                <option value="7D" />
-                <option value="7E" />
-              </datalist>
+              >
+                <option value="7D">7D</option>
+                <option value="7E">7E</option>
+              </select>
             </div>
 
             <div className="pb-0.5">
@@ -243,7 +490,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             <button
               type="button"
               onClick={handleSave}
-              disabled={simResult.patternBoxes.length === 0}
+              disabled={patternBoxes.length === 0}
               className="btn-primary disabled:opacity-40"
             >
               <Save className="h-3.5 w-3.5" />
@@ -253,18 +500,23 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
         </div>
       </div>
 
-      {/* Main 2-Column Simulator: Left Mixed-SKU Builder | Right Live 3D+2D Inspector */}
+      {/* Main 2-Column Simulator: Left Supplier 3D Box Catalog (Drag Source) | Right Live 3D + Interactive 2D Deck */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        {/* Left Panel: Show ALL 3D Box Models belonging to the selected Supplier */}
         <div className="panel-card flex flex-col overflow-hidden xl:col-span-4">
           <div className="panel-header">
             <span className="inline-flex items-center gap-1.5">
               <Layers className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-              <span>{t('simMixedBuilder')}</span>
+              <span>
+                {lang === 'th'
+                  ? `โมเดลกล่องของ ${supplier} (${supplierBoxes.length})`
+                  : `${supplier} Box Models (${supplierBoxes.length})`}
+              </span>
             </span>
-            {simItems.length > 0 && (
+            {simBoxes.length > 0 && (
               <button
                 type="button"
-                onClick={() => setSimItems([])}
+                onClick={handleClearAll}
                 className="text-[11px] font-semibold text-rose-600 hover:underline dark:text-rose-400"
               >
                 {t('clearAll')}
@@ -272,172 +524,183 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             )}
           </div>
 
-          <form
-            onSubmit={handleAddItem}
-            className="space-y-2.5 border-b border-slate-100 p-3.5 text-xs dark:border-slate-800"
-          >
-            <div>
-              <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
-                {t('colBoxNo')}
-              </label>
-              <select
-                value={selectedBoxNo}
-                onChange={(e) => setSelectedBoxNo(e.target.value)}
-                className="input-compact font-mono"
-              >
-                {boxMasters.map((b) => (
-                  <option key={b.id} value={b.boxNo}>
-                    {b.boxNo} — {b.boxName || b.boxType} ({b.width.toFixed(2)}×
-                    {b.length.toFixed(2)}×{b.height.toFixed(2)}m)
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
-                  {t('colQtyBox')}
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={200}
-                  value={addQty}
-                  onChange={(e) => setAddQty(e.target.value)}
-                  className="input-compact font-mono font-bold"
-                />
+          <div className="flex-1 space-y-3 overflow-y-auto p-3">
+            {supplierBoxes.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 py-12 text-center text-xs text-slate-400 dark:border-slate-700">
+                {lang === 'th'
+                  ? `ยังไม่มีข้อมูลกล่องสำหรับ Supplier "${supplier}" ใน FG Master`
+                  : `No boxes mapped to "${supplier}" in FG Master`}
               </div>
-
-              <div>
-                <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
-                  Rotation
-                </label>
-                <select
-                  value={addRot}
-                  onChange={(e) =>
-                    setAddRot(e.target.value as 'auto' | '0' | '90')
-                  }
-                  className="input-compact font-mono"
-                >
-                  <option value="auto">Auto</option>
-                  <option value="0">0°</option>
-                  <option value="90">90°</option>
-                </select>
-              </div>
-            </div>
-
-            <button type="submit" className="btn-primary w-full justify-center">
-              <Plus className="h-3.5 w-3.5" />
-              <span>{t('addToPallet')}</span>
-            </button>
-          </form>
-
-          {/* Items inside simulation */}
-          <div className="flex-1 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
-            {simItems.length === 0 ? (
-              <div className="py-10 text-center text-xs text-slate-400">—</div>
             ) : (
-              simItems.map((it, idx) => {
-                const bm = boxMap.get(it.boxNo.trim().toUpperCase());
+              supplierBoxes.map((bm) => {
+                const isRot = Boolean(catalogRotMap[bm.boxNo]);
                 return (
                   <div
-                    key={`${it.boxNo}-${idx}`}
-                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
+                    key={bm.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData(
+                        'application/json',
+                        JSON.stringify({ boxNo: bm.boxNo, rotated: isRot })
+                      );
+                      e.dataTransfer.effectAllowed = 'copy';
+                    }}
+                    className="group cursor-grab rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 transition hover:border-indigo-400 hover:shadow-sm active:cursor-grabbing dark:border-slate-700 dark:bg-slate-800/50 dark:hover:border-indigo-500"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        {bm && (
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-xs border border-black/20"
-                            style={{ backgroundColor: bm.color }}
-                          />
-                        )}
-                        <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
-                          {it.boxNo}
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <GripVertical className="h-4 w-4 shrink-0 text-slate-400" />
+                        <span
+                          className="h-3 w-3 shrink-0 rounded-xs border border-black/20"
+                          style={{ backgroundColor: bm.color }}
+                        />
+                        <span className="truncate font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
+                          {bm.boxNo}
                         </span>
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                          ({bm?.boxType ?? 'Custom'})
+                        <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+                          {bm.boxType}
                         </span>
                       </div>
-                      {bm && (
-                        <div className="mt-0.5 font-mono text-[10.5px] text-slate-500 dark:text-slate-400">
-                          {bm.width.toFixed(2)}×{bm.length.toFixed(2)}×
-                          {bm.height.toFixed(2)}m
-                        </div>
-                      )}
-                    </div>
 
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleRot(idx)}
-                        className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                        title="Toggle Rotation"
-                      >
-                        <RotateCw className="mr-0.5 inline h-2.5 w-2.5" />
-                        {(it.forceRotation ?? 'auto').toUpperCase()}
-                      </button>
-
-                      <div className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700">
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => handleQtyDelta(idx, -1)}
-                          className="px-1.5 py-0.5 font-bold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                          onClick={() =>
+                            setCatalogRotMap((prev) => ({
+                              ...prev,
+                              [bm.boxNo]: !prev[bm.boxNo],
+                            }))
+                          }
+                          className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                          title={lang === 'th' ? 'สลับมุมวางเริ่มต้น 0°/90°' : 'Toggle 0°/90°'}
                         >
-                          −
+                          <RotateCw className="mr-0.5 inline h-2.5 w-2.5" />
+                          {isRot ? '90°' : '0°'}
                         </button>
-                        <span className="px-2 font-mono font-bold text-slate-900 dark:text-slate-100">
-                          {it.qty}
-                        </span>
                         <button
                           type="button"
-                          onClick={() => handleQtyDelta(idx, 1)}
-                          className="px-1.5 py-0.5 font-bold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                          onClick={() =>
+                            handleDropNewBox(
+                              bm.boxNo,
+                              settings.palletWidth / 2,
+                              settings.palletLength / 2,
+                              isRot
+                            )
+                          }
+                          className="rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-indigo-700"
+                          title={t('addToPallet')}
                         >
-                          +
+                          <Plus className="inline h-3 w-3" />
                         </button>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleQtyDelta(idx, -it.qty)}
-                        className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
                     </div>
+
+                    <Box3DPreview
+                      color={bm.color}
+                      rimColor={bm.rimColor}
+                      baseColor={bm.baseColor}
+                      tagSide={bm.tagSide}
+                      boxNo={bm.boxNo}
+                      boxType={bm.boxType}
+                      width={isRot ? bm.length : bm.width}
+                      length={isRot ? bm.width : bm.length}
+                      height={bm.height}
+                      noPalletStack={bm.noPalletStack}
+                      heightClassName="h-32"
+                      darkMode={darkMode}
+                    />
                   </div>
                 );
               })
             )}
           </div>
-
-          {simResult.unplaced.length > 0 && (
-            <div className="border-t border-amber-200 bg-amber-50 px-3.5 py-2 text-[11px] text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300">
-              <div className="flex items-center gap-1 font-bold">
-                <AlertTriangle className="h-3.5 w-3.5" />
-                <span>{t('simOverflowWarn')}</span>
-              </div>
-              <div className="mt-0.5 font-mono">
-                {simResult.unplaced
-                  .map((u) => `${u.boxNo}: +${u.unplacedQty}`)
-                  .join(', ')}
-              </div>
-            </div>
-          )}
         </div>
 
-        {/* Live Simulated 3D + 2D Pallet Inspector */}
-        <div className="xl:col-span-8">
-          <PalletInspector
-            pallet={simResult.pallet}
-            allPallets={[simResult.pallet]}
-            settings={settings}
-            onSelectPallet={() => undefined}
-            darkMode={darkMode}
-            lang={lang}
-          />
+        {/* Right Panel: Layer Selector + Live 3D View + Drag-and-Drop 2D Deck */}
+        <div className="space-y-3 xl:col-span-8">
+          {/* Layer Tabs & Status Strip */}
+          <div className="panel-card flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {Array.from({ length: layerCount }, (_, li) => (
+                <button
+                  key={li}
+                  type="button"
+                  onClick={() => setActiveLayerIndex(li)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                    activeLayerIndex === li
+                      ? 'bg-indigo-600 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  Layer {li + 1}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={handleAddLayer}
+                className="btn-flat py-1 text-xs"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{lang === 'th' ? 'เพิ่มชั้น' : 'Add Layer'}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="font-mono text-slate-600 dark:text-slate-300">
+                {t('simpleBoxes')}:{' '}
+                <strong className="text-slate-900 dark:text-slate-100">
+                  {pallet.boxCount}
+                </strong>
+              </span>
+              <span className="font-mono text-slate-600 dark:text-slate-300">
+                {t('simpleHeight')}:{' '}
+                <strong
+                  className={
+                    pallet.usedHeight > getNetStackableHeight(settings) + 1e-4
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-slate-900 dark:text-slate-100'
+                  }
+                >
+                  {pallet.usedHeight.toFixed(2)}m
+                </strong>{' '}
+                / {getNetStackableHeight(settings).toFixed(2)}m
+              </span>
+              {overflowCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  {lang === 'th'
+                    ? `วางล้น/ซ้อนทับ ${overflowCount} ใบ (จำลองต่อได้)`
+                    : `${overflowCount} Overflow (Allowed)`}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Equal-height 3D + Interactive 2D Deck */}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-stretch">
+            <Pallet3DView
+              pallet={pallet}
+              settings={settings}
+              selectedBoxId={selectedBoxId}
+              onSelectBox={(b) => setSelectedBoxId(b?.id ?? null)}
+              lang={lang}
+              darkMode={darkMode}
+            />
+
+            <InteractivePalletDeck
+              boxes={activeLayerPlacedBoxes}
+              layerIndex={activeLayerIndex}
+              settings={settings}
+              selectedBoxId={selectedBoxId}
+              lang={lang}
+              darkMode={darkMode}
+              onSelectBox={setSelectedBoxId}
+              onDropNewBox={handleDropNewBox}
+              onMoveBox={handleMoveBox}
+              onRotateBox={handleRotateBox}
+              onDeleteBox={handleDeleteBox}
+            />
+          </div>
         </div>
       </div>
 

@@ -657,6 +657,31 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = ({
         mesh.userData = { boxId: box.id };
         root.add(mesh);
 
+        if (box.isOverflow) {
+          const warnGeo = new THREE.BoxGeometry(
+            box.width + 0.008,
+            box.height + 0.008,
+            box.length + 0.008,
+          );
+          const warnMat = new THREE.MeshBasicMaterial({
+            color: '#ef4444',
+            transparent: true,
+            opacity: 0.35,
+            depthWrite: false,
+          });
+          disposableMats.push(warnMat);
+          const warnMesh = new THREE.Mesh(warnGeo, warnMat);
+          warnMesh.position.set(center.x, center.y, center.z);
+          root.add(warnMesh);
+
+          const warnEdges = new THREE.EdgesGeometry(warnGeo);
+          const warnEdgeMat = new THREE.LineBasicMaterial({ color: '#dc2626' });
+          disposableMats.push(warnEdgeMat);
+          const warnOutline = new THREE.LineSegments(warnEdges, warnEdgeMat);
+          warnOutline.position.set(center.x, center.y, center.z);
+          root.add(warnOutline);
+        }
+
         if (isSelected) {
           const edges = new THREE.EdgesGeometry(
             new THREE.BoxGeometry(
