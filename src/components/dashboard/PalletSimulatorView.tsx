@@ -7,8 +7,10 @@ import {
   Plus,
   RotateCw,
   Save,
+  Search,
   Trash2,
   Undo2,
+  X,
 } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
 import { boxesOverlap2D } from '../../engine';
@@ -94,6 +96,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   const [undoStack, setUndoStack] = useState<SimPlacedBox[][]>([]);
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null);
   const [catalogRotMap, setCatalogRotMap] = useState<Record<string, boolean>>({});
+  const [boxSearch, setBoxSearch] = useState<string>('');
   const [saveToast, setSaveToast] = useState<string | null>(null);
 
   useEffect(() => {
@@ -132,6 +135,17 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     return list;
   }, [fgMasters, boxMasters, supplier]);
 
+  const filteredSupplierBoxes = useMemo(() => {
+    const q = boxSearch.trim().toLowerCase();
+    if (!q) return supplierBoxes;
+    return supplierBoxes.filter(
+      (b) =>
+        b.boxNo.toLowerCase().includes(q) ||
+        b.boxType.toLowerCase().includes(q) ||
+        (b.boxName ?? '').toLowerCase().includes(q)
+    );
+  }, [supplierBoxes, boxSearch]);
+
   const activeSavedPattern = useMemo(() => {
     const sk = supplier.trim().toUpperCase();
     const dk = deliveryPoint.trim().toUpperCase();
@@ -161,6 +175,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     const layers: PalletLayer[] = [];
     const outPatternBoxes: PalletPatternBox[] = [];
     let zCursor = 0;
+    let maxBoxTop = 0;
     let totalVol = 0;
     let totalCount = 0;
     let anyNoPalletStack = false;
@@ -197,13 +212,6 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       const zStart = round3(zCursor);
 
       const placedBoxes: PlacedBox[] = resolvedInLayer.map((r, idx) => {
-        const outOfBounds =
-          r.item.x < -1e-4 ||
-          r.item.y < -1e-4 ||
-          r.item.x + r.w > pw + 1e-4 ||
-          r.item.y + r.l > pl + 1e-4 ||
-          zStart + r.h > netH + 1e-4;
-
         const overlaps = resolvedInLayer.some(
           (other, oIdx) =>
             oIdx !== idx &&
@@ -220,8 +228,10 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
         );
 
         let unsupported = false;
+        let boxZ = 0;
         if (li > 0) {
           let supportedArea = 0;
+          let supportTopZ = 0;
           for (const below of prevLayerPlaced) {
             const ix = Math.max(
               0,
@@ -233,16 +243,28 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               Math.min(r.item.y + r.l, below.y + below.length) -
                 Math.max(r.item.y, below.y)
             );
-            supportedArea += ix * iy;
+            if (ix > 1e-4 && iy > 1e-4) {
+              supportedArea += ix * iy;
+              supportTopZ = Math.max(supportTopZ, below.z + below.height);
+            }
           }
           if (r.w * r.l > 1e-6 && supportedArea < r.w * r.l * 0.85 - 1e-4) {
             unsupported = true;
           }
+          boxZ = round3(supportedArea > 1e-6 ? supportTopZ : zStart);
         }
+
+        const outOfBounds =
+          r.item.x < -1e-4 ||
+          r.item.y < -1e-4 ||
+          r.item.x + r.w > pw + 1e-4 ||
+          r.item.y + r.l > pl + 1e-4 ||
+          boxZ + r.h > netH + 1e-4;
 
         const isOverflow = outOfBounds || overlaps || unsupported;
         if (isOverflow) totalOverflow++;
         if (r.bm.noPalletStack) anyNoPalletStack = true;
+        maxBoxTop = Math.max(maxBoxTop, boxZ + r.h);
 
         totalVol += r.w * r.l * r.h;
         totalCount++;
@@ -262,7 +284,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           tagSide: r.labelEdge,
           x: round3(r.item.x),
           y: round3(r.item.y),
-          z: zStart,
+          z: boxZ,
           rotated: r.item.rotated,
           labelEdge: r.labelEdge,
           layerIndex: li,
@@ -283,7 +305,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           noPalletStack: r.bm.noPalletStack,
           x: round3(r.item.x),
           y: round3(r.item.y),
-          z: zStart,
+          z: boxZ,
           width: r.w,
           length: r.l,
           height: r.h,
@@ -308,7 +330,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       zCursor = round3(zCursor + layerHeight);
     }
 
-    const usedHeight = round3(zCursor);
+    const usedHeight = round3(maxBoxTop);
     const builtPallet: PalletPlan = {
       palletNumber: 1,
       truckNumber: 1,
@@ -773,15 +795,43 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             )}
           </div>
 
+          <div className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={boxSearch}
+                onChange={(e) => setBoxSearch(e.target.value)}
+                placeholder={
+                  lang === 'th' ? 'ค้นหากล่อง (เช่น T-513, CB1)...' : 'Search box no...'
+                }
+                className="input-compact pr-7 pl-8 text-xs"
+              />
+              {boxSearch && (
+                <button
+                  type="button"
+                  onClick={() => setBoxSearch('')}
+                  className="absolute top-1/2 right-2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="flex-1 space-y-3 overflow-y-auto p-3">
-            {supplierBoxes.length === 0 ? (
+            {filteredSupplierBoxes.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 py-12 text-center text-xs text-slate-400 dark:border-slate-700">
-                {lang === 'th'
-                  ? `ยังไม่มีข้อมูลกล่องสำหรับ Supplier "${supplier}" ใน FG Master`
-                  : `No boxes mapped to "${supplier}" in FG Master`}
+                {supplierBoxes.length === 0
+                  ? lang === 'th'
+                    ? `ยังไม่มีข้อมูลกล่องสำหรับ Supplier "${supplier}" ใน FG Master`
+                    : `No boxes mapped to "${supplier}" in FG Master`
+                  : lang === 'th'
+                    ? `ไม่พบกล่องที่ตรงกับ "${boxSearch}"`
+                    : `No boxes matching "${boxSearch}"`}
               </div>
             ) : (
-              supplierBoxes.map((bm) => {
+              filteredSupplierBoxes.map((bm) => {
                 const isRot = Boolean(catalogRotMap[bm.boxNo]);
                 return (
                   <div

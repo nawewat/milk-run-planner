@@ -613,7 +613,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onDeleteOrder(o.id)}
+                            onClick={(e) => {
+                              e.currentTarget.blur();
+                              const sy = window.scrollY;
+                              onDeleteOrder(o.id);
+                              window.requestAnimationFrame(() =>
+                                window.scrollTo(0, sy)
+                              );
+                            }}
                             className="btn-flat px-2 py-1 text-rose-600 dark:text-rose-400"
                             title={t('delete')}
                           >
