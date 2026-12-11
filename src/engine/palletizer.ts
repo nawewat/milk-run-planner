@@ -1095,7 +1095,7 @@ function buildLayersForBucket(
     const layerArea = attempt.boxes.reduce((s, b) => s + b.width * b.length, 0);
     const areaPct = Math.min(100, round1((layerArea / deckArea) * 100));
     const isPartial =
-      attempt.boxes.length < seed.layerCapacity && areaPct < 68;
+      attempt.boxes.length < seed.layerCapacity && areaPct < 55;
 
     layers.push(
       finalizeLayer(boxType, boxStackable, attempt.boxes, deckArea, isPartial)
