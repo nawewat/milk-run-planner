@@ -1880,11 +1880,40 @@ function build6WDraftsForDeliveryPoint(
 
     const consolidated = packLayersIntoDrafts(repackedStackable, repackedCaps, netH);
     if (consolidated.length < unmergedRemainders.length) {
-      return [...fullDrafts, ...consolidated];
+      unmergedRemainders.length = 0;
+      unmergedRemainders.push(...consolidated);
     }
   }
 
-  return [...fullDrafts, ...unmergedRemainders];
+  // 3) Last-resort fallback: place any remaining single-layer remainder onto a Tier-2 (noPalletStack)
+  //    pallet in the SAME delivery point if its top layer is full, flat, boxStackable, and has headroom.
+  const finalRemainders: PalletDraft[] = [];
+  for (const cand of unmergedRemainders) {
+    if (cand.layers.length === 1) {
+      const remL = cand.layers[0];
+      let mergedLastResort = false;
+      for (let i = 0; i < fullDrafts.length; i++) {
+        const fd = fullDrafts[i];
+        if (!fd.noPalletStack) continue;
+        if (fd.usedHeight + remL.height > netH + EPS) continue;
+        const topL = fd.layers[fd.layers.length - 1];
+        if (!topL || topL.isPartial || !topL.boxStackable) continue;
+        if (isLayerSupportedBy(remL, topL)) {
+          fullDrafts[i] = makeDraftFromLayers(
+            [...fd.layers, remL],
+            fd.primaryBoxType,
+            fd.isFloorZone
+          );
+          mergedLastResort = true;
+          break;
+        }
+      }
+      if (mergedLastResort) continue;
+    }
+    finalRemainders.push(cand);
+  }
+
+  return [...fullDrafts, ...finalRemainders];
 }
 
 /**
