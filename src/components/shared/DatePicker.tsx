@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { Lang } from '../../i18n/translations';
 
 const dateKey = (date: Date) => date.toISOString().slice(0, 10);
@@ -95,11 +95,16 @@ export function DatePicker({ value, onChange, label, lang, filter, dates }: Date
     };
   }, [open, month]);
 
-  const select = (date: string) => {
-    onChange(date);
+  // Cancel: close without calling onChange and hand focus back to the opener.
+  const close = () => {
     setOpen(false);
     trigger.current?.focus();
   };
+  const select = (date: string) => {
+    onChange(date);
+    close();
+  };
+  const closeLabel = th ? 'ปิดปฏิทิน' : 'Close calendar';
   const shiftMonth = (delta: number) =>
     setMonth(dateKey(new Date(Date.UTC(year, monthNumber - 1 + delta, 1))).slice(0, 7));
 
@@ -108,8 +113,7 @@ export function DatePicker({ value, onChange, label, lang, filter, dates }: Date
       if (event.key === 'Escape' && open) {
         event.preventDefault();
         event.stopPropagation();
-        setOpen(false);
-        trigger.current?.focus();
+        close();
       }
     }}>
       <button ref={trigger} type="button" className="btn-flat min-h-8 w-full justify-start max-sm:min-h-10"
@@ -126,12 +130,14 @@ export function DatePicker({ value, onChange, label, lang, filter, dates }: Date
       </button>
       {open && createPortal(<div ref={popup} role="dialog" aria-label={label}
         className="picker-calendar fixed z-[80] w-72 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-2.5 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
-        <div className="mb-2 flex items-center justify-between gap-1">
+        <div className="picker-calendar-head sticky -top-2.5 z-10 -mx-2.5 -mt-2.5 mb-2 flex items-center gap-1 border-b px-2.5 pb-2 pt-2.5">
           <button type="button" className="btn-flat p-1" onClick={() => shiftMonth(-1)}
             aria-label={th ? 'เดือนก่อน' : 'Previous month'}><ChevronLeft className="h-4 w-4" /></button>
-          <span aria-live="polite" className="text-sm font-bold">{monthTitle}</span>
+          <span aria-live="polite" className="min-w-0 flex-1 text-center text-sm font-bold">{monthTitle}</span>
           <button type="button" className="btn-flat p-1" onClick={() => shiftMonth(1)}
             aria-label={th ? 'เดือนถัดไป' : 'Next month'}><ChevronRight className="h-4 w-4" /></button>
+          <button type="button" className="btn-flat ml-1 p-1" onClick={close}
+            aria-label={closeLabel} title={closeLabel}><X className="h-4 w-4" /></button>
         </div>
         <div className="grid grid-cols-7 gap-0.5 text-center">
           {(th ? ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'] : ['M', 'T', 'W', 'T', 'F', 'S', 'S'])

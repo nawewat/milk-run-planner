@@ -1,3 +1,5 @@
+import type { LabelEdge } from '../types/milkrun';
+
 export type Lang = 'th' | 'en';
 
 export const TRANSLATIONS = {
@@ -416,4 +418,29 @@ export type TranslationKey = keyof typeof TRANSLATIONS.th;
 export function createT(lang: Lang): (key: TranslationKey) => string {
   const dict = TRANSLATIONS[lang];
   return (key: TranslationKey) => dict[key];
+}
+
+// Display-only names for pallet edges. Data and the packing engine keep the
+// LabelEdge values ('front' | 'back' | 'left' | 'right') unchanged.
+const EDGE_NAMES: Record<Lang, Record<LabelEdge, string>> = {
+  th: { front: 'หน้า', back: 'หลัง', left: 'ซ้าย', right: 'ขวา' },
+  en: { front: 'Front', back: 'Back', left: 'Left', right: 'Right' },
+};
+
+/** Short edge name: "ซ้าย" / "Left". */
+export function edgeName(edge: LabelEdge, lang: Lang): string {
+  return EDGE_NAMES[lang][edge];
+}
+
+/** Which side the box tag faces: "ป้ายด้านซ้าย" / "Tag left". */
+export function tagSideLabel(edge: LabelEdge, lang: Lang): string {
+  return lang === 'th' ? `ป้ายด้าน${EDGE_NAMES.th[edge]}` : `Tag ${edge}`;
+}
+
+/** Edge name with its axis origin where one exists: "ซ้าย (x=0)" / "Left (x=0)". */
+export function edgeWithAxis(edge: LabelEdge, lang: Lang): string {
+  const name = edgeName(edge, lang);
+  if (edge === 'front') return `${name} (y=0)`;
+  if (edge === 'left') return `${name} (x=0)`;
+  return name;
 }

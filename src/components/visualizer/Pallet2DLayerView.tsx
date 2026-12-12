@@ -6,7 +6,7 @@ import {
   Lock,
 } from 'lucide-react';
 import type { Lang } from '../../i18n/translations';
-import { createT } from '../../i18n/translations';
+import { createT, edgeName, tagSideLabel } from '../../i18n/translations';
 import type {
   LabelEdge,
   PalletLayer,
@@ -52,20 +52,19 @@ function boxToSvgRect(
   return { x, y, w, h };
 }
 
-function getLabelArrowBadge(edge: LabelEdge): {
+const LABEL_ARROWS: Record<LabelEdge, string> = {
+  back: '▲',
+  front: '▼',
+  left: '◀',
+  right: '▶',
+};
+
+function getLabelArrowBadge(edge: LabelEdge, lang: Lang): {
   text: string;
   shortArrow: string;
 } {
-  switch (edge) {
-    case 'back':
-      return { text: '▲ LABEL', shortArrow: '▲' };
-    case 'front':
-      return { text: '▼ LABEL', shortArrow: '▼' };
-    case 'left':
-      return { text: '◀ LABEL', shortArrow: '◀' };
-    case 'right':
-      return { text: '▶ LABEL', shortArrow: '▶' };
-  }
+  const shortArrow = LABEL_ARROWS[edge];
+  return { text: `${shortArrow} ${lang === 'th' ? 'ป้าย' : 'Tag'}`, shortArrow };
 }
 
 function buildTicks(maxMeters: number): number[] {
@@ -171,7 +170,9 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
           viewBox={`0 0 ${svgW} ${svgH}`}
           className="w-full max-w-[540px] h-auto select-none"
           role="img"
-          aria-label={`2D Blueprint Pallet ${pallet.palletNumber} Layer ${layer.layerIndex + 1}`}
+          aria-label={lang === 'th'
+            ? `ผัง 2D พาเลต ${pallet.palletNumber} ชั้น ${layer.layerIndex + 1}`
+            : `2D plan · Pallet ${pallet.palletNumber} · Layer ${layer.layerIndex + 1}`}
         >
           <rect
             x={0}
@@ -191,7 +192,7 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
             fontWeight="700"
             fill="#334155"
           >
-            BACK (y = {pL.toFixed(2)}m) — {pW.toFixed(2)}m
+            {edgeName('back', lang)} (y = {pL.toFixed(2)}m) — {pW.toFixed(2)}m
           </text>
           <text
             x={PAD_X + drawW / 2}
@@ -201,7 +202,7 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
             fontWeight="700"
             fill="#0f172a"
           >
-            FRONT (y = 0.00m) — {pW.toFixed(2)}m
+            {edgeName('front', lang)} (y = 0.00m) — {pW.toFixed(2)}m
           </text>
           <text
             x={16}
@@ -212,7 +213,7 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
             fill="#334155"
             transform={`rotate(-90 16 ${PAD_Y + drawH / 2})`}
           >
-            LEFT (x = 0) — {pL.toFixed(2)}m
+            {edgeName('left', lang)} (x = 0) — {pL.toFixed(2)}m
           </text>
           <text
             x={svgW - 16}
@@ -223,7 +224,7 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
             fill="#334155"
             transform={`rotate(90 ${svgW - 16} ${PAD_Y + drawH / 2})`}
           >
-            RIGHT (x = {pW.toFixed(2)}m)
+            {edgeName('right', lang)} (x = {pW.toFixed(2)}m)
           </text>
 
           {/* Pallet Footprint */}
@@ -351,7 +352,7 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
             const isSelected = selectedBoxId === box.id;
             const isMoved = Boolean(box.movedFromBinTime);
             const isCompact = w < 100 || h < 86;
-            const labelInfo = getLabelArrowBadge(box.labelEdge);
+            const labelInfo = getLabelArrowBadge(box.labelEdge, lang);
 
             const renderOutwardLabelStrip = () => {
               const stripT = 16;
@@ -439,6 +440,7 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
                 className="cursor-pointer"
                 onClick={() => onSelectBox?.(isSelected ? null : box)}
               >
+                <title>{`${box.fgCode} · ${box.boxNo} · ${tagSideLabel(box.labelEdge, lang)}`}</title>
                 <rect
                   x={x + 1.5}
                   y={y + 1.5}
@@ -556,7 +558,7 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
                         miniH,
                       );
                       const textCol = getContrastTextColor(box.color);
-                      const arrow = getLabelArrowBadge(box.labelEdge).shortArrow;
+                      const arrow = LABEL_ARROWS[box.labelEdge];
                       return (
                         <g key={box.id}>
                           <rect
