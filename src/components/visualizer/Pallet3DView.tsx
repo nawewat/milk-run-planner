@@ -15,9 +15,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { Lang } from '../../i18n/translations';
-import { createT } from '../../i18n/translations';
+import { createT, edgeName, edgeWithAxis } from '../../i18n/translations';
 import type {
-  LabelEdge,
   PalletPlan,
   PalletSettings,
   PlacedBox,
@@ -62,16 +61,10 @@ const PALLET_CAMERAS: Record<PalletCameraPreset, [number, number, number]> = {
   'top-iso': [0.01, 2.85, 1.35],
 };
 
-const LABEL_EDGE_SHORT: Record<LabelEdge, string> = {
-  front: 'FRONT (y=0)',
-  back: 'BACK',
-  left: 'LEFT (x=0)',
-  right: 'RIGHT',
-};
-
 function createFloorDecalTexture(
   palletWidth: number,
   palletLength: number,
+  lang: Lang,
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -90,23 +83,23 @@ function createFloorDecalTexture(
     ctx.textBaseline = 'middle';
 
     ctx.fillStyle = '#0f172a';
-    ctx.fillText(`▲ FRONT (${palletWidth.toFixed(2)}m)`, 256, 462);
+    ctx.fillText(`▲ ${edgeName('front', lang)} (${palletWidth.toFixed(2)}m)`, 256, 462);
 
     ctx.fillStyle = '#475569';
-    ctx.fillText('BACK', 256, 46);
+    ctx.fillText(edgeName('back', lang), 256, 46);
 
     ctx.save();
     ctx.translate(48, 256);
     ctx.rotate(-Math.PI * 0.5);
     ctx.fillStyle = '#334155';
-    ctx.fillText(`LEFT (${palletLength.toFixed(2)}m)`, 0, 0);
+    ctx.fillText(`${edgeName('left', lang)} (${palletLength.toFixed(2)}m)`, 0, 0);
     ctx.restore();
 
     ctx.save();
     ctx.translate(464, 256);
     ctx.rotate(Math.PI * 0.5);
     ctx.fillStyle = '#475569';
-    ctx.fillText('RIGHT', 0, 0);
+    ctx.fillText(edgeName('right', lang), 0, 0);
     ctx.restore();
   }
 
@@ -625,6 +618,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
     const decalTex = createFloorDecalTexture(
       settings.palletWidth,
       settings.palletLength,
+      lang,
     );
     disposableTextures.push(decalTex);
     const decalMat = new THREE.MeshBasicMaterial({
@@ -808,6 +802,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
     visibleLayers,
     highlightedLayerIndex,
     webglError,
+    lang,
   ]);
 
   // Lightweight selection outline update (instant 0ms click response without rebuilding 3D scene)
@@ -1034,7 +1029,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
               <div className="col-span-2 flex items-center justify-between bg-slate-50 dark:bg-slate-900/70 px-1.5 py-1 border border-slate-200 dark:border-slate-700 rounded-md">
                 <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200">
                   <Tag className="h-3 w-3 text-teal-600 dark:text-teal-400" />
-                  <strong>{LABEL_EDGE_SHORT[activeBox.labelEdge]}</strong>
+                  <strong>{edgeWithAxis(activeBox.labelEdge, lang)}</strong>
                 </span>
                 {activeBox.noPalletStack && (
                   <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400">
@@ -1109,7 +1104,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
                   {activeBox.boxNo}
                 </span>
                 <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                  {LABEL_EDGE_SHORT[activeBox.labelEdge]}
+                  {edgeWithAxis(activeBox.labelEdge, lang)}
                 </span>
               </div>
 

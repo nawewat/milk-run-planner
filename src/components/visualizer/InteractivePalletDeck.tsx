@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Move, RotateCw, Trash2 } from 'lucide-react';
-import type { Lang } from '../../i18n/translations';
+import { edgeName, tagSideLabel, type Lang } from '../../i18n/translations';
 import type { LabelEdge, PalletSettings, PlacedBox } from '../../types/milkrun';
 
 export function computeOutwardLabelEdge(
@@ -275,7 +275,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
               fontWeight={700}
               fill={darkMode ? '#94a3b8' : '#64748b'}
             >
-              BACK ({pw.toFixed(2)}m)
+              {edgeName('back', lang)} ({pw.toFixed(2)}m)
             </text>
             <text
               x={toSvgX(pw / 2)}
@@ -285,7 +285,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
               fontWeight={700}
               fill={darkMode ? '#818cf8' : '#4f46e5'}
             >
-              FRONT (y=0)
+              {edgeName('front', lang)} (y=0)
             </text>
             <text
               x={toSvgX(0) - 10}
@@ -296,7 +296,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
               fill={darkMode ? '#94a3b8' : '#64748b'}
               transform={`rotate(-90 ${toSvgX(0) - 10} ${toSvgY(pl / 2)})`}
             >
-              LEFT ({pl.toFixed(2)}m)
+              {edgeName('left', lang)} ({pl.toFixed(2)}m)
             </text>
             <text
               x={toSvgX(pw) + 14}
@@ -307,7 +307,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
               fill={darkMode ? '#94a3b8' : '#64748b'}
               transform={`rotate(90 ${toSvgX(pw) + 14} ${toSvgY(pl / 2)})`}
             >
-              RIGHT
+              {edgeName('right', lang)}
             </text>
 
             {/* Empty drop hint */}
@@ -342,12 +342,14 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
               const code = box.boxNo;
               const codeWidth = code.length * 6 > bw - 4 ? Math.max(1, bw - 4) : undefined;
               const dimensions = [box.width, box.length, box.height].map((size) => size.toFixed(2)).join(' × ');
+              const tagLabel = tagSideLabel(box.labelEdge, lang);
+              const boxName = `${code} · ${dimensions} m · ${tagLabel}`;
 
               return (
                 <g
                   key={box.id}
                   className="cursor-grab outline-none focus-visible:opacity-75 active:cursor-grabbing"
-                  role="button" tabIndex={0} aria-label={`${code} · ${dimensions} m · Tag ${box.labelEdge}`}
+                  role="button" tabIndex={0} aria-label={boxName}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
@@ -388,7 +390,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
                     strokeWidth={isSelected || isOverflow ? 2.8 : 1.2}
                   />
 
-                  <title>{`${code} · ${dimensions} m · Tag ${box.labelEdge}`}</title>
+                  <title>{boxName}</title>
                   <text x={bx + bw * 0.5} y={by + bh * 0.5 - (showSize ? 5 : 0)}
                     textAnchor="middle" dominantBaseline="central" fontSize={Math.min(11, bh * 0.43)}
                     textLength={codeWidth} lengthAdjust="spacingAndGlyphs"
@@ -405,7 +407,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
                     x1={horizontal ? bx + bw * 0.36 : edgeX} x2={horizontal ? bx + bw * 0.64 : edgeX}
                     y1={horizontal ? edgeY : by + bh * 0.36} y2={horizontal ? edgeY : by + bh * 0.64}
                     stroke="#f8fafc" strokeWidth={3} strokeLinecap="round" pointerEvents="none">
-                    <title>{`Tag · ${box.labelEdge}`}</title>
+                    <title>{tagLabel}</title>
                   </line>
                 </g>
               );
@@ -419,7 +421,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
         className="shrink-0 break-words border-t border-slate-200 px-2 py-1.5 text-xs dark:border-slate-700">
         <strong className="font-mono">{selectedBox.boxNo}</strong>
         {' · '}{[selectedBox.width, selectedBox.length, selectedBox.height].map((size) => size.toFixed(2)).join(' × ')} m
-        {' · '}Tag {lang === 'th' ? ({ front: 'หน้า', back: 'หลัง', left: 'ซ้าย', right: 'ขวา' })[selectedBox.labelEdge] : selectedBox.labelEdge}
+        {' · '}{tagSideLabel(selectedBox.labelEdge, lang)}
       </output>}
     </div>
   );
