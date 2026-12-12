@@ -1,9 +1,11 @@
+import { isRackType } from '../types/rack';
 import { hasEnoughBoxSupport, findPalletStackBlock, STACK_PLANE_TOLERANCE } from './palletStacking';
 import { compute6WDeckGrid } from '../types/milkrun';
 import {
   DEFAULT_4W_SETTINGS,
   DEFAULT_TRUCK_SETTINGS,
   getNetStackableHeight,
+  getVehicleFloorSettings,
   type LabelEdge,
   type PalletSettings,
   type PlacedBox,
@@ -111,7 +113,8 @@ export function validateOrderItemFit(
     };
   }
 
-  const eff = getEffectivePackingSettings(settings);
+  const rack = isRackType(order.boxType);
+  const eff = rack ? getVehicleFloorSettings(settings) : getEffectivePackingSettings(settings);
   if (eff.floorBays < 1) return { fits: false, reason: 'Pallet footprint exceeds the truck deck' };
   if (eff.usePalletBase && eff.palletBaseHeight >= eff.palletMaxTotalHeight) {
     return { fits: false, reason: 'Pallet base leaves no height for boxes' };
@@ -153,6 +156,9 @@ export function validateOrderItemFit(
     };
   }
 
+  if (rack && !findBestTightPlacement([], order, eff, false, rackFloorObstacles(eff))) {
+    return { fits: false, reason: 'Rack cannot clear the truck wheel arches' };
+  }
   return { fits: true };
 }
 
@@ -2156,7 +2162,6 @@ export function buildPalletDraftsForRound(
   if (validOrders.length === 0) return [];
   const isFloorLoad = settings.vehicleType === '4w';
   const netH = getNetStackableHeight(getEffectivePackingSettings(settings));
-  if (netH <= EPS) return [];
 
   const dpGroups = new Map<string, ResolvedOrderItem[]>();
   for (const order of validOrders) {
@@ -2170,11 +2175,51 @@ export function buildPalletDraftsForRound(
   const result: PalletDraft[] = [];
   for (const dp of sortedDps) {
     const dpOrders = dpGroups.get(dp) ?? [];
-    result.push(...(isFloorLoad
-      ? build4WFloorDraftsForRound(dpOrders, settings)
-      : build6WDraftsForDeliveryPoint(dpOrders, settings, netH)));
+    const rackOrders = dpOrders.filter(order => isRackType(order.boxType));
+    const palletOrders = dpOrders.filter(order => !isRackType(order.boxType));
+    if (netH > EPS) result.push(...(isFloorLoad
+      ? build4WFloorDraftsForRound(palletOrders, settings)
+      : build6WDraftsForDeliveryPoint(palletOrders, settings, netH)));
+    result.push(...buildRackFloorDrafts(rackOrders, settings));
   }
   return result;
+}
+
+function rackFloorObstacles(settings: PalletSettings) {
+  return settings.vehicleType === '4w' && settings.floorWheelArches !== false
+    ? get4WWheelArchZones(settings.palletWidth, settings.palletLength)
+    : [];
+}
+
+function buildRackFloorDrafts(orders: ResolvedOrderItem[], settings: PalletSettings): PalletDraft[] {
+  const deck = getVehicleFloorSettings(settings);
+  const obstacles = rackFloorObstacles(deck);
+  const remaining = orders.map(order => ({
+    order: { ...order, boxStackable: false, noPalletStack: true }, quantity: order.qtyBox,
+  }));
+  const drafts: PalletDraft[] = [];
+  while (remaining.some(entry => entry.quantity > 0)) {
+    const boxes: LayerBoxPlacement[] = [];
+    for (const entry of remaining) {
+      const { order } = entry;
+      while (entry.quantity > 0) {
+        const spot = findBestTightPlacement(boxes, order, deck, true, obstacles);
+        if (!spot) break;
+        boxes.push({
+          order, x: spot.x, y: spot.y, width: spot.w, length: spot.l,
+          height: order.height, rotated: spot.rotated, labelEdge: spot.edge,
+        });
+        entry.quantity--;
+      }
+    }
+    if (!boxes.length) break;
+    for (const box of boxes) {
+      box.labelEdge = chooseOutwardLabelEdge(box, boxes, box.order.tagSide) ?? box.labelEdge;
+    }
+    const layer = finalizeLayer('Rack', false, boxes, deck.palletWidth * deck.palletLength);
+    drafts.push(makeDraftFromLayers([layer], 'Rack', true));
+  }
+  return drafts;
 }
 
 /**

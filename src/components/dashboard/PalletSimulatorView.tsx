@@ -1,3 +1,5 @@
+import { isRackType } from '../../types/rack';
+import { ChoiceField } from '../shared/ChoiceField';
 import { FixedBoxThumbnail } from '../visualizer/Box3DPreview';
 import { hasEnoughBoxSupport, findPalletStackBlock, STACK_PLANE_TOLERANCE } from '../../engine/palletStacking';
 import { getSupplierBoxCodes, palletPatternKey } from '../../types/palletPattern';
@@ -111,7 +113,15 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   const activeSavedPattern = savedPatterns.find((pattern) =>
     palletPatternKey(pattern.supplier, pattern.deliveryPoint) === contextKey);
   const [activeLayerIndex, setActiveLayerIndex] = useState(0);
-  const [simBoxes, setSimBoxes] = useState(() => boxesFromPattern(activeSavedPattern));
+  const isRackCode = (code: string) => boxMasters.some(box =>
+    box.boxNo.trim().toUpperCase() === code.trim().toUpperCase() && isRackType(box.boxType));
+  const canUsePattern = (pattern?: PalletPatternTemplate) =>
+    pattern && !pattern.boxes.some(box => isRackCode(box.boxNo));
+  const rackFloorNotice = lang === 'th'
+    ? 'Rack วางบนพื้นรถโดยตรง ดูผังได้ในหน้าภาพรวมรถ 3D'
+    : 'Racks load directly on the truck floor. View them in the 3D truck plan.';
+  const [simBoxes, setSimBoxes] = useState(() =>
+    boxesFromPattern(canUsePattern(activeSavedPattern) ? activeSavedPattern : undefined));
   const [layerCount, setLayerCount] = useState(() => 1 + Math.max(0, ...simBoxes.map((box) => box.layerIndex)));
   const [undoStack, setUndoStack] = useState<SimPlacedBox[][]>([]);
   const [selectedBoxId, setSelectedBoxId] = useState<string | null>(null);
@@ -128,7 +138,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     drafts.current.set(contextKey, { boxes: simBoxes, layers: layerCount, undo: undoStack, saveError });
     const remembered = pattern ? undefined : drafts.current.get(nextKey);
     const saved = pattern ?? savedPatterns.find((entry) => palletPatternKey(entry.supplier, entry.deliveryPoint) === nextKey);
-    const next = remembered?.boxes ?? boxesFromPattern(saved);
+    const next = remembered?.boxes ?? boxesFromPattern(canUsePattern(saved) ? saved : undefined);
     setSupplier(nextSupplier);
     setDeliveryPoint(nextPoint);
     setSimBoxes(next);
@@ -518,7 +528,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   const handleDropNewBox = useCallback(
     (boxNo: string, mx: number, my: number, rotated: boolean) => {
       const bm = boxMap.get(boxNo.trim().toUpperCase());
-      if (!bm) return;
+      if (!bm || isRackType(bm.boxType)) return;
       const best = findBestValidSpot(boxNo, mx, my, rotated, activeLayerIndex, simBoxes);
       setPlacementNotice(!best);
       if (!best) return;
@@ -665,6 +675,10 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   ).map((box) => box.boxNo))];
 
   const handleSave = () => {
+    if (simBoxes.some(box => isRackCode(box.boxNo))) {
+      setSaveError(rackFloorNotice);
+      return;
+    }
     if (wrongBoxes.length || patternBoxes.length !== simBoxes.length) {
       setSaveError(lang === 'th' ? `กล่องไม่ตรงกับ ${supplier} · ${wrongBoxes.join(', ')}`
         : `Boxes do not match ${supplier} · ${wrongBoxes.join(', ')}`);
@@ -690,6 +704,10 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
   };
 
   const handleLoadPattern = (pattern: PalletPatternTemplate) => {
+    if (!canUsePattern(pattern)) {
+      setSaveError(rackFloorNotice);
+      return;
+    }
     const key = palletPatternKey(pattern.supplier, pattern.deliveryPoint);
     const draft = key === contextKey ? simBoxes : drafts.current.get(key)?.boxes;
     if (draft && layoutSignature(draft) !== layoutSignature(pattern.boxes) && !window.confirm(lang === 'th'
@@ -721,30 +739,30 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
 
   return (
     <div className="flex min-h-0 flex-col gap-2 lg:h-full">
-      <div className="panel-card grid shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,7rem)] gap-2 p-2 sm:grid-cols-[minmax(0,24rem)_minmax(0,9rem)]">
+      <div className="panel-card grid shrink-0 grid-cols-[minmax(0,1fr)_6.75rem] gap-2 p-2 sm:grid-cols-[minmax(0,24rem)_minmax(0,9rem)]">
         <label className="min-w-0 text-xs font-semibold">
           {t('supplier')}
-          <select value={supplier} onChange={(event) => switchContext(event.target.value, deliveryPoint)}
-            className="input-compact mt-1 min-h-10 w-full truncate font-sans">
+          <ChoiceField value={supplier} onValueChange={(nextValue) => switchContext(nextValue, deliveryPoint)}
+            className="input-compact mt-1 min-h-10 w-full font-sans">
             {supplierOptions.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
+          </ChoiceField>
         </label>
         <label className="min-w-0 text-xs font-semibold">
           {t('colDeliveryPoint')}
-          <select value={deliveryPoint} onChange={(event) => switchContext(supplier, event.target.value)}
+          <ChoiceField value={deliveryPoint} onValueChange={(nextValue) => switchContext(supplier, nextValue)}
             className="input-compact mt-1 min-h-10 w-full font-mono">
             <option value="7D">7D</option><option value="7E">7E</option>
-          </select>
+          </ChoiceField>
         </label>
       </div>
 
       {/* Main 2-Column Simulator: Left Supplier 3D Box Catalog (Drag Source) | Right Live 3D + Interactive 2D Deck */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(20rem,1fr)] gap-2 lg:grid-cols-[minmax(11rem,15rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(20rem,1fr)] gap-2 lg:grid-cols-[minmax(11rem,16rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
         {/* Left Panel: Show ALL 3D Box Models belonging to the selected Supplier */}
         <div className="panel-card flex min-h-0 flex-col overflow-hidden">
           <div className="panel-header flex-wrap gap-1">
             <span className="inline-flex min-w-0 items-center gap-1.5">
-              <Layers className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+              <Layers className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
               <span className="min-w-0 break-words">
                 {lang === 'th'
                   ? `กล่องของ ${supplier} (${supplierBoxes.length})`
@@ -770,7 +788,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                 value={boxSearch}
                 onChange={(e) => { setBoxSearch(e.target.value); setCatalogPage(0); }}
                 placeholder={
-                  lang === 'th' ? 'ค้นหากล่อง (เช่น T-513, CB1)...' : 'Search box no...'
+                  lang === 'th' ? 'ค้นหากล่อง' : 'Search boxes'
                 }
                 className="input-compact pr-7 pl-8 text-xs"
               />
@@ -786,9 +804,9 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 content-start gap-1 p-1.5 min-[370px]:grid-cols-2 lg:grid-cols-1">
+          <div className="grid grid-cols-1 lg:overflow-y-auto content-start gap-1 p-1.5 min-[560px]:grid-cols-2 lg:grid-cols-1">
             {filteredSupplierBoxes.length === 0 ? (
-              <div className="col-span-full rounded-lg border border-dashed border-slate-200 py-2 text-center text-xs text-slate-400 dark:border-slate-700">
+              <div className="col-span-full wrap-anywhere rounded-lg border border-dashed border-slate-200 py-2 text-center text-xs text-slate-400 dark:border-slate-700">
                 {supplierBoxes.length === 0
                   ? lang === 'th'
                     ? `ยังไม่มีข้อมูลกล่องสำหรับ Supplier "${supplier}" ใน FG Master`
@@ -799,6 +817,15 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
               </div>
             ) : (
               visibleBoxes.map((bm) => {
+                if (isRackType(bm.boxType)) return (
+                  <div key={bm.id} className="flex min-w-0 items-center gap-1.5 rounded-md border border-slate-200 px-1.5 py-1 dark:border-slate-700">
+                    <FixedBoxThumbnail box={bm} />
+                    <div className="min-w-0 wrap-anywhere text-xs">
+                      <strong>{bm.boxNo}</strong>
+                      <p>{rackFloorNotice}</p>
+                    </div>
+                  </div>
+                );
                 const isRot = Boolean(catalogRotMap[bm.boxNo]);
                 const width = isRot ? bm.length : bm.width;
                 const length = isRot ? bm.width : bm.length;
@@ -841,24 +868,24 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                       e.dataTransfer.setDragImage(dragCanvas, 55, 42);
                       window.setTimeout(() => dragCanvas.remove(), 0);
                     }}
-                    className="flex min-h-11 min-w-0 cursor-grab items-center gap-1.5 rounded-md border border-slate-200 px-1.5 hover:border-indigo-400 active:cursor-grabbing dark:border-slate-700"
+                    className="flex min-h-11 min-w-0 cursor-grab items-center gap-1.5 rounded-md border border-slate-200 px-1.5 hover:border-teal-400 active:cursor-grabbing dark:border-slate-700"
                     title={`${bm.boxNo} · ${bm.boxType} · ${bm.width} × ${bm.length} × ${bm.height} m`}
                   >
                     <FixedBoxThumbnail box={bm} />
                     <span className="min-w-0 flex-1 font-mono leading-tight">
-                      <span className="block truncate text-[11px] font-semibold">{bm.boxNo}</span>
-                      <span className="block truncate text-[9px] text-slate-500 dark:text-slate-400">{dimensions} m</span>
+                      <span className="block wrap-anywhere text-xs font-semibold">{bm.boxNo}</span>
+                      <span className="block whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400 lg:text-[9px]">{dimensions} m</span>
                     </span>
                     <button
                       type="button"
                       onClick={() => setCatalogRotMap((prev) => ({ ...prev, [bm.boxNo]: !prev[bm.boxNo] }))}
-                      className="min-h-9 min-w-8 shrink-0 rounded border border-slate-200 px-1 py-0.5 font-mono text-[10px] dark:border-slate-700"
+                      className="min-h-9 min-w-8 shrink-0 whitespace-nowrap rounded border border-slate-200 px-1 py-0.5 font-mono text-[10px] dark:border-slate-700"
                       aria-label={`${lang === 'th' ? 'หมุน 90°' : 'Rotate 90°'} · ${bm.boxNo}`}
                     >{isRot ? '90°' : '0°'}</button>
                     <button
                       type="button"
                       onClick={() => handleDropNewBox(bm.boxNo, settings.palletWidth / 2, settings.palletLength / 2, isRot)}
-                      className="grid min-h-9 min-w-8 place-items-center rounded bg-indigo-600 text-white"
+                      className="grid min-h-9 min-w-8 place-items-center rounded bg-teal-700 text-white"
                       aria-label={`${t('addToPallet')} ${bm.boxNo}`}
                     ><Plus className="h-3.5 w-3.5" /></button>
                   </div>
@@ -885,13 +912,13 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
           {/* Layer Tabs & Status Strip */}
           <div className="panel-card flex shrink-0 flex-wrap items-center justify-between gap-1 px-2 py-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <select className="input-compact min-h-9 w-auto"
+              <ChoiceField className="input-compact min-h-9 w-auto"
                 aria-label={t('simpleLayer')} value={activeLayerIndex}
-                onChange={(event) => setActiveLayerIndex(Number(event.target.value))}>
+                onValueChange={(nextValue) => setActiveLayerIndex(Number(nextValue))}>
                 {Array.from({ length: layerCount }, (_, index) => (
                   <option key={index} value={index}>{t('simpleLayer')} {index + 1}</option>
                 ))}
-              </select>
+              </ChoiceField>
               <button type="button" className="btn-flat lg:hidden"
                 onClick={() => setMobileView((view) => view === '2d' ? '3d' : '2d')}>
                 {mobileView === '2d' ? '3D' : '2D'}
@@ -997,7 +1024,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       </div>
 
       <div className="panel-card flex shrink-0 flex-wrap items-center justify-between gap-2 p-2">
-        <div className="min-w-0 flex-1 break-words text-xs">
+        <div className="min-w-0 flex-1 basis-44 wrap-anywhere text-xs">
           <p className="font-semibold" role="status">{saveError
             ? (lang === 'th' ? 'บันทึกไม่สำเร็จ' : 'Save failed')
             : isDirty ? (lang === 'th' ? 'ยังไม่บันทึกการแก้ไข' : 'Unsaved changes')

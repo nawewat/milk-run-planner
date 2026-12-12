@@ -8,6 +8,7 @@ import {
   DEFAULT_4W_SETTINGS,
   DEFAULT_TRUCK_SETTINGS,
   getNetStackableHeight,
+  getVehicleFloorSettings,
   type MilkRunPlanResult,
   type OrderRow,
   type PalletSettings,
@@ -35,10 +36,6 @@ function assertAllPlanInvariants(
 ): void {
   const { settings } = plan;
   const is4W = settings.vehicleType === '4w';
-  const eff = getEffectivePackingSettings(settings);
-  const netH = getNetStackableHeight(eff);
-  const baseH = eff.usePalletBase ? eff.palletBaseHeight : 0;
-
   let sumTrucks = 0;
   let sumPallets = 0;
   let sumBoxes = 0;
@@ -59,10 +56,14 @@ function assertAllPlanInvariants(
 
     for (let pIdx = 0; pIdx < round.pallets.length; pIdx++) {
       const pallet = round.pallets[pIdx];
+      const floor = pallet.isFloorZone;
+      const eff = floor ? getVehicleFloorSettings(settings) : getEffectivePackingSettings(settings);
+      const netH = getNetStackableHeight(eff);
+      const baseH = eff.usePalletBase ? eff.palletBaseHeight : 0;
       expect(pallet.palletNumber).toBe(pIdx + 1);
       expect(pallet.binTime).toBe(round.binTime);
 
-      if (is4W) {
+      if (is4W || floor) {
         expect(pallet.isFloorZone).toBe(true);
         expect(pallet.bayNumber).toBe(1);
         expect(pallet.tier).toBe(1);
@@ -548,7 +549,26 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
       DEFAULT_TRUCK_SETTINGS
     );
     assertAllPlanInvariants(glassPlan, glassOrders);
-    expect(glassPlan.totalPallets).toBe(2);
+    expect(glassPlan.totalTrucks).toBe(1);
+    expect(glassPlan.rounds[0].pallets[0]).toMatchObject({
+      isFloorZone: true, tier: 1, usedHeight: 0.25, totalHeightWithBase: 0.25,
+    });
+    expect(glassPlan.rounds[0].pallets[0].boxCount).toBe(12);
+
+    const mixedPlan = calculateMilkRunPlan(
+      [...glassOrders,
+        { ...glassOrders[0], id: 'g2', deliveryPoint: '7E', qtyBox: 2 },
+        { id: 'm1', fgCode: 'FG-1001', partName: 'Bracket', qtyBox: 4, binTime: '08:00' },
+      ],
+      customFgMasters, customBoxMasters, DEFAULT_TRUCK_SETTINGS,
+    );
+    const mixedLoads = mixedPlan.rounds[0].pallets;
+    const rackLoads = mixedLoads.filter(load => load.isFloorZone);
+    expect(rackLoads.map(load => load.deliveryPoint).sort()).toEqual(['7D', '7E']);
+    expect(rackLoads.map(load => load.boxCount).sort((a, b) => a - b)).toEqual([2, 12]);
+    expect(new Set(mixedLoads.map(load => load.truckNumber)).size).toBe(3);
+    expect(rackLoads.every(load => load.tier === 1 && load.layers.length === 1 &&
+      load.layers[0].boxes.every(box => box.z === 0))).toBe(true);
     expect(glassPlan.rounds[0].pallets.every((p) => p.layers.length === 1)).toBe(true);
   });
 

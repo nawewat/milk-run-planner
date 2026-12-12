@@ -307,7 +307,7 @@ export interface PalletPlan {
   isMixedRemainder: boolean;
   stackBlockReason?: PalletStackBlockReason;
   noPalletStack: boolean; // true => cannot support another pallet on top (Tier 2 / top-only)
-  isFloorZone?: boolean; // true => 4W closed box truck direct floor load (no pallet)
+  isFloorZone?: boolean; // true => load placed directly on the vehicle deck
   suppliers: string[]; // unique sorted suppliers present on this pallet/zone
   layers: PalletLayer[];
   usedHeight: number;
@@ -366,4 +366,13 @@ export interface MilkRunPlanResult {
 
 export function roundKey(round: Pick<BinTimeRoundPlan, 'date' | 'binTime'>): string {
   return round.date ? `${round.date} ${round.binTime}` : round.binTime;
+}
+
+export function getVehicleFloorSettings(settings: PalletSettings): PalletSettings {
+  const deck = settings.vehicleType === '4w' ? settings.truck4W : settings.truck6W;
+  return {
+    ...settings, palletWidth: deck.width, palletLength: deck.length,
+    palletMaxTotalHeight: deck.height, usePalletBase: false, palletBaseHeight: 0,
+    floorBays: 1, palletTiers: 1,
+  };
 }

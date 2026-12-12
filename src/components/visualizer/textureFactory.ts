@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { rackFrame } from './rackModel';
+import { isRackType } from '../../types/rack';
+import { getVehicleFloorSettings } from '../../types/milkrun';
 import type {
   LabelEdge,
   PalletPlan,
@@ -50,18 +54,7 @@ export function getEffectiveSettingsForPlan(
   pallet: PalletPlan | null | undefined,
   settings: PalletSettings,
 ): PalletSettings {
-  if (pallet?.isFloorZone || settings.vehicleType === '4w') {
-    return {
-      ...settings,
-      palletWidth: settings.truck4W.width,
-      palletLength: settings.truck4W.length,
-      palletMaxTotalHeight: settings.truck4W.height,
-      usePalletBase: false,
-      palletBaseHeight: 0,
-      floorBays: 1,
-      palletTiers: 1,
-    };
-  }
+  if (pallet?.isFloorZone || settings.vehicleType === '4w') return getVehicleFloorSettings(settings);
   return settings;
 }
 
@@ -788,26 +781,85 @@ export class BoxTextureFactory {
     return materials;
   }
 
-  public createMaterialsForPlacedBox(
-    box: PlacedBox,
-    opts?: { dimmed?: boolean; highlighted?: boolean },
-  ): THREE.MeshStandardMaterial[] {
-    return this.createBoxMaterials({
-      color: box.color,
-      rimColor: box.rimColor,
-      baseColor: box.baseColor,
-      boxNo: box.boxNo,
-      boxType: box.boxType,
-      fgCode: box.fgCode,
-      noPalletStack: box.noPalletStack,
-      labelEdge: box.labelEdge,
-      width: box.width,
-      length: box.length,
-      height: box.height,
-      isMoved: Boolean(box.movedFromBinTime),
-      dimmed: opts?.dimmed ?? false,
-      highlighted: opts?.highlighted ?? false,
+  public createLoadModel(options: BoxMaterialOptions): THREE.Object3D {
+    const { width, length, height, dimmed, rimColor, baseColor } = options;
+    if (!isRackType(options.boxType)) {
+      return new THREE.Mesh(
+        new THREE.BoxGeometry(width, height, length), this.createBoxMaterials(options),
+      );
+    }
+
+    const rack = new THREE.Group();
+    const { tube, rails, base, deckHeight } = rackFrame(width, length, height);
+    const addFrame = (parts: typeof rails, color: string) => {
+      const geometries = parts.map(part =>
+        new THREE.BoxGeometry(part.width, part.height, part.length).translate(part.x, part.y, part.z),
+      );
+      const geometry = mergeGeometries(geometries);
+      geometries.forEach(part => part.dispose());
+      const material = new THREE.MeshStandardMaterial({
+        color, roughness: 0.64, metalness: 0.24,
+        transparent: dimmed, opacity: dimmed ? 0.22 : 1, depthWrite: !dimmed,
+      });
+      this.materialPool.push(material);
+      rack.add(new THREE.Mesh(geometry, material));
+    };
+    const frameColor = rimColor || '#ad9462';
+    addFrame(rails, frameColor);
+    addFrame(base, baseColor || frameColor);
+
+    const loadSize = { width: width - 2.4 * tube, length: length - 2.4 * tube, height: height * 0.88 - deckHeight };
+    const wrap = this.getProceduralTexture('rack-wrap', 192, 192, (ctx, w, h) => {
+      const gradient = ctx.createLinearGradient(0, 0, w, 0);
+      gradient.addColorStop(0, '#49545c');
+      gradient.addColorStop(0.35, '#77838a');
+      gradient.addColorStop(0.7, '#465159');
+      gradient.addColorStop(1, '#637076');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, w, h);
+      for (let x = 3; x < w; x += 9) {
+        ctx.fillStyle = x % 2 ? '#dbe9ef29' : '#151b1e35';
+        ctx.fillRect(x, 0, 2, h);
+      }
     });
+    const film = new THREE.MeshStandardMaterial({
+      map: wrap, color: '#bac3cb', roughness: 0.35,
+      transparent: true, opacity: dimmed ? 0.13 : 0.87, depthWrite: false,
+    });
+    this.materialPool.push(film);
+    const load = new THREE.Mesh(new THREE.BoxGeometry(loadSize.width, loadSize.height, loadSize.length), film);
+    load.position.y = -height / 2 + deckHeight + loadSize.height / 2;
+    rack.add(load);
+
+    const side = options.labelEdge;
+    const onX = side === 'left' || side === 'right';
+    const sign = side === 'left' || side === 'back' ? -1 : 1;
+    const tagWidth = Math.min(0.19, (onX ? loadSize.length : loadSize.width) * 0.48);
+    const tagHeight = Math.min(tagWidth * 0.46, height * 0.18);
+    const tag = this.getProceduralTexture(`rack-tag|${options.fgCode}`, 256, 116, (ctx, w, h) => {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 30px sans-serif';
+      ctx.fillText(options.fgCode, 12, 40, w - 24);
+      drawBarcodeStripes(ctx, 12, 53, w - 24, 48);
+    });
+    const tagMaterial = new THREE.MeshBasicMaterial({
+      map: tag, transparent: dimmed, opacity: dimmed ? 0.22 : 1, depthWrite: !dimmed,
+    });
+    this.materialPool.push(tagMaterial);
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(tagWidth, tagHeight), tagMaterial);
+    label.rotation.y = onX ? sign * Math.PI / 2 : sign < 0 ? Math.PI : 0;
+    label.position.set(
+      onX ? sign * (loadSize.width / 2 + 0.001) : 0, height * 0.11,
+      onX ? 0 : sign * (loadSize.length / 2 + 0.001),
+    );
+    rack.add(label);
+    return rack;
+  }
+
+  public createPlacedLoadModel(box: PlacedBox, dimmed: boolean): THREE.Object3D {
+    return this.createLoadModel({ ...box, isMoved: Boolean(box.movedFromBinTime), dimmed });
   }
 
   private createPalletSideScreenMaterial(

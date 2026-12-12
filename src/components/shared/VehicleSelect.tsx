@@ -1,3 +1,4 @@
+import { ChoiceField } from './ChoiceField';
 import { Truck } from 'lucide-react';
 import type { Lang } from '../../i18n/translations';
 import type { PalletSettings } from '../../types/milkrun';
@@ -12,14 +13,14 @@ interface VehicleSelectProps {
 export function VehicleSelect({ settings, lang, onChange }: VehicleSelectProps) {
   const label = lang === 'th' ? 'รถที่ใช้วางแผน' : 'Planning vehicle';
   const selected = selectedVehicleForSettings(settings);
-  return <label className="inline-flex items-center gap-2 text-xs font-semibold">
-    <Truck className="h-4 w-4 text-indigo-600 dark:text-indigo-300" aria-hidden="true" />
+  return <label className="vehicle-choice inline-flex max-w-full min-w-0 flex-wrap items-center gap-2 text-xs font-semibold">
+    <Truck className="h-4 w-4 text-teal-600 dark:text-teal-300" aria-hidden="true" />
     <span>{label}</span>
-    <select className="input-compact w-auto max-w-52" value={selected.id}
-      onChange={(event) => onChange(event.target.value)}>
+    <ChoiceField aria-label={label} className="input-compact w-auto max-w-52" value={selected.id}
+      onValueChange={onChange}>
       {vehiclesForSettings(settings).map((vehicle) => (
         <option key={vehicle.id} value={vehicle.id}>{vehicle.name} · {vehicleCategoryLabel(vehicle.category, lang)}</option>
       ))}
-    </select>
+    </ChoiceField>
   </label>;
 }

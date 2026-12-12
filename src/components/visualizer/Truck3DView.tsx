@@ -1458,7 +1458,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
 
       const palletGroup = new THREE.Group();
       palletGroup.position.set(bay.x, yBase, bay.z);
-      palletGroup.rotation.y = metrics.rotatedDeck ? 0 : Math.PI * 0.5;
+      palletGroup.rotation.y = isFloor || !metrics.rotatedDeck ? Math.PI * 0.5 : 0;
       palletGroup.userData = { palletNumber: pallet.palletNumber };
 
       if (!isFloor && effSettings.usePalletBase) {
@@ -1472,16 +1472,15 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
               (highlightedDeliveryPoint &&
                 box.deliveryPoint !== highlightedDeliveryPoint),
           );
-          const geo = new THREE.BoxGeometry(box.width, box.height, box.length);
-          const mats = factory.createMaterialsForPlacedBox(box, {
-            dimmed: isDimmedByFilter,
-          });
-          const mesh = new THREE.Mesh(geo, mats);
+          const mesh = factory.createPlacedLoadModel(box, isDimmedByFilter);
           const center = placedBoxToThreeCenter(box, effSettings);
           mesh.position.set(center.x, center.y, center.z);
-          mesh.castShadow = !isDimmedByFilter;
-          mesh.receiveShadow = true;
-          mesh.userData = { palletNumber: pallet.palletNumber, boxId: box.id };
+          mesh.traverse((part) => {
+            if (!(part instanceof THREE.Mesh)) return;
+            part.castShadow = !isDimmedByFilter;
+            part.receiveShadow = true;
+            part.userData = { palletNumber: pallet.palletNumber, boxId: box.id };
+          });
           palletGroup.add(mesh);
         }
       }
@@ -1569,7 +1568,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
     );
   }
 
-  const tierList = is4W
+  const tierList = is4W || truckPallets.some(load => load.isFloorZone)
     ? []
     : Array.from(
         { length: Math.max(1, Math.floor(settings.palletTiers)) },
@@ -1595,12 +1594,14 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
       {/* Compact NexERP Toolbar (ZERO Play / Load Step controls!) */}
       <div className="panel-header flex-wrap gap-2">
         <div className="flex items-center gap-2">
-          <Truck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+          <Truck className="h-4 w-4 text-teal-600 dark:text-teal-400" />
           <span className="font-semibold text-slate-800 dark:text-slate-100">
             {settings.vehicleName ?? (is4W ? t('vehicle4W') : t('view3DTruck'))} (
             {is4W
               ? `${settings.truck4W.width.toFixed(2)}×${settings.truck4W.length.toFixed(2)}×${settings.truck4W.height.toFixed(2)}m`
-              : `${truckPallets.length}/${maxPalletsPerTruck}`}
+              : truckPallets.some(load => load.isFloorZone)
+                ? t('floorZone')
+                : `${truckPallets.length}/${maxPalletsPerTruck}`}
             )
           </span>
           {!is4W && <span className="inline-flex gap-2 text-[10px] font-semibold">
@@ -1653,14 +1654,14 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
 
           {/* Dynamic Tier Filter (6W multi-tier only) */}
           {tierList.length > 1 && (
-            <div className="inline-flex items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg">
+            <div className="inline-flex max-w-full flex-wrap items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg">
               <Layers className="mx-1 h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
               <button
                 type="button"
                 onClick={() => setTierFilter('all')}
                 className={`px-2 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors ${
                   tierFilter === 'all'
-                    ? 'bg-indigo-600 text-white'
+                    ? 'bg-teal-700 text-white'
                     : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
                 }`}
               >
@@ -1673,7 +1674,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
                   onClick={() => setTierFilter(tierNum)}
                   className={`px-2 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors ${
                     tierFilter === tierNum
-                      ? 'bg-indigo-600 text-white'
+                      ? 'bg-teal-700 text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
                   }`}
                 >
@@ -1684,7 +1685,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
           )}
 
           {/* Camera Presets */}
-          <div className="inline-flex items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg">
+          <div className="inline-flex max-w-full flex-wrap items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg">
             <Camera className="mx-1 h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
             {(
               [
@@ -1700,7 +1701,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
                 onClick={() => applyCameraPreset(key)}
                 className={`px-2 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors ${
                   activePreset === key
-                    ? 'bg-indigo-600 text-white'
+                    ? 'bg-teal-700 text-white'
                     : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
                 }`}
               >
@@ -1725,7 +1726,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
 
         {/* Selected Pallet Pill */}
         {selectedPalletObj && (
-          <div className="absolute right-3 top-3 flex items-center gap-2.5 border border-indigo-200 dark:border-indigo-700 bg-white/95 dark:bg-slate-800/95 px-3 py-2 text-[11px] rounded-xl shadow-sm">
+          <div className="absolute right-3 top-3 flex items-center gap-2.5 border border-teal-200 dark:border-teal-700 bg-white/95 dark:bg-slate-800/95 px-3 py-2 text-[11px] rounded-xl shadow-sm">
             <div>
               <div className="flex items-center gap-1 font-bold text-slate-900 dark:text-slate-100">
                 {selectedPalletObj.isFloorZone

@@ -1,3 +1,4 @@
+import { ChoiceField } from '../shared/ChoiceField';
 import { VehicleMasterSettings } from './VehicleMasterSettings';
 import React, { useEffect, useRef, useState } from 'react';
 import { Box, Check, Palette, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
@@ -235,7 +236,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             onUpdateSettings({ ...applyPalletPreset(preset), palletPresets: [preset, ...previous], usePalletBase: true });
           }}><RotateCcw className="h-3.5 w-3.5" />{t('resetDefaults')}</button>
         </div>
-        <div className="grid divide-y divide-slate-100 dark:divide-slate-800 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] xl:divide-x xl:divide-y-0">
+        <div className="grid grid-cols-1 divide-y divide-slate-100 dark:divide-slate-800 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] xl:divide-x xl:divide-y-0">
           <div className="space-y-3.5 p-5">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-slate-100">
               <span className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400">
@@ -271,15 +272,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/50">
-              <div className="grid grid-cols-1 items-center gap-3.5 sm:grid-cols-3">
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
+              <div className="grid grid-cols-1 items-center gap-3.5 sm:grid-cols-3 xl:grid-cols-2">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200 xl:col-span-2">
                   <input
                     type="checkbox"
                     checked={settings.usePalletBase}
                     onChange={(e) =>
                       onUpdateSettings({ usePalletBase: e.target.checked })
                     }
-                    className="h-4 w-4 rounded accent-indigo-600"
+                    className="h-4 w-4 rounded accent-teal-600"
                   />
                   <span>
                     {settings.usePalletBase
@@ -322,7 +323,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {savedNotice && (
                   <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                     <Check className="h-3 w-3" />
@@ -332,7 +333,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowAddForm((v) => !v)}
-                  className="btn-flat py-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400"
+                  className="btn-flat py-1 text-xs font-semibold text-teal-600 dark:text-teal-400"
                 >
                   {showAddForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
                   <span>
@@ -352,9 +353,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {showAddForm && (
               <form
                 onSubmit={handleCreateNewPreset}
-                className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 dark:border-indigo-900 dark:bg-indigo-950/20"
+                className="space-y-3 rounded-xl border border-teal-200 bg-teal-50/40 p-4 dark:border-teal-900 dark:bg-teal-950/20"
               >
-                <div className="text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                <div className="text-xs font-bold text-teal-700 dark:text-teal-300">
                   {lang === 'th'
                     ? '+ เพิ่มประเภทพาเลทใหม่ (กำหนดขนาด, สี และ Screen แยกต่างหาก)'
                     : '+ Add New Pallet Type (Custom Dimensions, Colors & Screen)'}
@@ -378,18 +379,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-400">
                       {lang === 'th' ? 'รูปแบบพาเลท' : 'Pallet Style'}
                     </label>
-                    <select
-                      value={addStyle}
-                      onChange={(e) => {
-                        const st = e.target.value as PalletStyle;
+                    <ChoiceField
+                      aria-label={lang === 'th' ? 'วัสดุพาเลต' : 'Pallet material'} value={addStyle}
+                      onValueChange={(nextValue) => {
+                        const st = nextValue as PalletStyle;
                         setAddStyle(st);
                         setAddBgColor(st === 'plastic' ? '#1e293b' : '#c48f52');
                       }}
                       className="input-compact"
                     >
-                      <option value="wood">{lang === 'th' ? 'พาเลทไม้ (Wood)' : 'Wooden Pallet'}</option>
-                      <option value="plastic">{lang === 'th' ? 'พาเลทพลาสติก (Plastic)' : 'Plastic Pallet'}</option>
-                    </select>
+                      <option value="wood">{lang === 'th' ? 'พาเลตไม้' : 'Wooden Pallet'}</option>
+                      <option value="plastic">{lang === 'th' ? 'พาเลตพลาสติก' : 'Plastic Pallet'}</option>
+                    </ChoiceField>
                   </div>
                 </div>
 
@@ -498,7 +499,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         onClick={() => setAddScreenBgColor('transparent')}
                         className={`rounded border px-2 py-1 text-[10.5px] font-semibold ${
                           addScreenBgColor === 'transparent'
-                            ? 'border-indigo-600 bg-indigo-600 text-white'
+                            ? 'border-teal-600 bg-teal-700 text-white'
                             : 'border-slate-300 bg-white text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300'
                         }`}
                       >
@@ -514,7 +515,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-2 pt-1">
+                <div className="flex flex-wrap justify-end gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => setShowAddForm(false)}
@@ -532,15 +533,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {/* EDIT SELECTED PALLET TYPE */}
             <div className="flex flex-wrap items-end gap-2">
-              <div className="min-w-[220px] flex-1">
+              <div className="min-w-0 flex-1 basis-56">
                 <label className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">
                   {lang === 'th' ? 'เลือกแก้ไขประเภทพาเลท' : 'Select & Edit Pallet Type'}
                 </label>
                 <div className="flex gap-1.5">
-                  <select
-                    value={settings.selectedPalletPresetId ?? presets[0]?.id}
-                    onChange={(e) => {
-                      const found = presets.find((p) => p.id === e.target.value);
+                  <ChoiceField
+                    aria-label={lang === 'th' ? 'ประเภทพาเลต' : 'Pallet type'} value={settings.selectedPalletPresetId ?? presets[0]?.id}
+                    onValueChange={(nextValue) => {
+                      const found = presets.find((p) => p.id === nextValue);
                       if (found) {
                         onUpdateSettings(applyPalletPreset(found));
                       }
@@ -552,7 +553,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         {p.name} ({p.width.toFixed(2)}×{p.length.toFixed(2)}m)
                       </option>
                     ))}
-                  </select>
+                  </ChoiceField>
                   {presets.length > 1 && settings.selectedPalletPresetId && (
                     <button
                       type="button"
@@ -577,7 +578,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             {/* Style Toggle: Wood vs Plastic */}
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5 min-[400px]:grid-cols-2">
               <button
                 type="button"
                 onClick={() =>
@@ -587,11 +588,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 }
                 className={`rounded-xl border px-3 py-2 text-left text-xs font-semibold transition ${
                   activeStyle === 'wood'
-                    ? 'border-indigo-600 bg-indigo-50/70 text-indigo-800 ring-1 ring-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-200'
+                    ? 'border-teal-600 bg-teal-50/70 text-teal-800 ring-1 ring-teal-600 dark:bg-teal-950/50 dark:text-teal-200'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                 }`}
               >
-                🪵 {lang === 'th' ? 'พาเลทไม้ (Wood)' : 'Wooden Pallet'}
+                🪵 {lang === 'th' ? 'พาเลตไม้' : 'Wooden Pallet'}
               </button>
               <button
                 type="button"
@@ -602,11 +603,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 }
                 className={`rounded-xl border px-3 py-2 text-left text-xs font-semibold transition ${
                   activeStyle === 'plastic'
-                    ? 'border-indigo-600 bg-indigo-50/70 text-indigo-800 ring-1 ring-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-200'
+                    ? 'border-teal-600 bg-teal-50/70 text-teal-800 ring-1 ring-teal-600 dark:bg-teal-950/50 dark:text-teal-200'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                 }`}
               >
-                🧱 {lang === 'th' ? 'พาเลทพลาสติก (Plastic)' : 'Plastic Pallet'}
+                🧱 {lang === 'th' ? 'พาเลตพลาสติก' : 'Plastic Pallet'}
               </button>
             </div>
 
@@ -632,7 +633,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         onClick={() => onUpdateSettings({ palletColor: c })}
                         className={`h-5 w-5 rounded border transition ${
                           activeBg.toLowerCase() === c
-                            ? 'ring-2 ring-indigo-500 ring-offset-1'
+                            ? 'ring-2 ring-teal-500 ring-offset-1'
                             : 'border-slate-300'
                         }`}
                         aria-label={c}
@@ -665,7 +666,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         onClick={() => onUpdateSettings({ palletScreenTextColor: c })}
                         className={`h-5 w-5 rounded border transition ${
                           activeTextColor.toLowerCase() === c
-                            ? 'ring-2 ring-indigo-500 ring-offset-1'
+                            ? 'ring-2 ring-teal-500 ring-offset-1'
                             : 'border-slate-300'
                         }`}
                         aria-label={c}
@@ -686,7 +687,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={() => onUpdateSettings({ palletScreenBgColor: 'transparent' })}
                     className={`rounded border px-2 py-1 text-[10.5px] font-semibold transition ${
                       activeScreenBg === 'transparent'
-                        ? 'border-indigo-600 bg-indigo-600 text-white'
+                        ? 'border-teal-600 bg-teal-700 text-white'
                         : 'border-slate-300 bg-white text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300'
                     }`}
                   >
@@ -708,7 +709,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       onClick={() => onUpdateSettings({ palletScreenBgColor: c })}
                       className={`h-5 w-5 rounded border transition ${
                         activeScreenBg.toLowerCase() === c
-                          ? 'ring-2 ring-indigo-500 ring-offset-1'
+                          ? 'ring-2 ring-teal-500 ring-offset-1'
                           : 'border-slate-300'
                       }`}
                       aria-label={c}
@@ -734,7 +735,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {/* Centered Side Screen Text Inputs */}
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-800/50">
-              <div className="mb-2.5 flex items-center justify-between gap-2">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   {lang === 'th'
                     ? 'ข้อความ Screen ตรงกลางแต่ละด้าน (เช่น TGT1-G)'

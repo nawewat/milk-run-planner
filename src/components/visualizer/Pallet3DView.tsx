@@ -758,18 +758,16 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
 
       for (const box of layer.boxes) {
         boxLookupRef.current.set(box.id, box);
-        const geo = new THREE.BoxGeometry(box.width, box.height, box.length);
-        const mats = factory.createMaterialsForPlacedBox(box, {
-          dimmed: isDimmed,
-          highlighted: false,
-        });
-        const mesh = new THREE.Mesh(geo, mats);
+        const mesh = factory.createPlacedLoadModel(box, isDimmed);
         const center = placedBoxToThreeCenter(box, settings, extraZ);
         boxCenterLookupRef.current.set(box.id, { box, center });
         mesh.position.set(center.x, center.y, center.z);
-        mesh.castShadow = !isDimmed;
-        mesh.receiveShadow = true;
-        mesh.userData = { boxId: box.id };
+        mesh.traverse((part) => {
+          if (!(part instanceof THREE.Mesh)) return;
+          part.castShadow = !isDimmed;
+          part.receiveShadow = true;
+          part.userData = { boxId: box.id };
+        });
         root.add(mesh);
 
         if (box.isOverflow) {
@@ -847,7 +845,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
       aria-label={`3D · ${settings.palletWidth.toFixed(2)} × ${settings.palletLength.toFixed(2)} × ${settings.palletMaxTotalHeight.toFixed(2)} m`}>
       <div className="panel-header flex-wrap gap-2">
         <div className="flex items-center gap-1.5">
-          <Box className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+          <Box className="h-4 w-4 text-teal-600 dark:text-teal-400" />
           <span className="font-semibold text-slate-800 dark:text-slate-100">
             3D
           </span>
@@ -861,7 +859,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
 
         <div className="flex flex-wrap items-center gap-1">
           {!webglError && (
-            <div className="inline-flex items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg">
+            <div className="inline-flex max-w-full flex-wrap items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg">
               <Camera className="mx-1 h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
               {(
                 [
@@ -878,7 +876,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
                   aria-pressed={activePreset === key}
                   className={`px-2 py-0.5 text-[11px] font-semibold rounded-md cursor-pointer ${
                     activePreset === key
-                      ? 'bg-indigo-600 text-white'
+                      ? 'bg-teal-700 text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
                   }`}
                 >
@@ -920,7 +918,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
           onChange={(e) => setVisibleLayers(Number(e.target.value))}
           disabled={pallet.layers.length <= 1}
           aria-label={t('simpleLayer')}
-          className="h-1.5 flex-1 cursor-pointer accent-indigo-600 disabled:opacity-40"
+          className="h-1.5 flex-1 cursor-pointer accent-teal-600 disabled:opacity-40"
         />
         <span className="font-mono text-[11px] font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
           {Math.min(visibleLayers, maxLayers)}/{maxLayers}
@@ -996,7 +994,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
 
         {/* Compact Hover/Click Box Tooltip (only when NOT in interactiveMode so it never blocks the 3D model) */}
         {!interactiveMode && activeBox && (
-          <div className="absolute right-2.5 top-2.5 z-10 w-60 border border-indigo-200 dark:border-indigo-700 bg-white/95 dark:bg-slate-800/95 p-2.5 shadow-sm rounded-xl">
+          <div className="absolute right-2.5 top-2.5 z-10 w-60 max-w-[calc(100%-1.25rem)] max-h-[calc(100%-1.25rem)] overflow-y-auto overscroll-contain [overflow-wrap:anywhere] border border-teal-200 dark:border-teal-700 bg-white/95 dark:bg-slate-800/95 p-2.5 shadow-sm rounded-xl">
             <div className="flex items-start justify-between gap-1.5">
               <div>
                 <div className="flex items-center gap-1.5">
@@ -1008,12 +1006,12 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
                     {activeBox.fgCode}
                   </span>
                 </div>
-                <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300 line-clamp-1">
+                <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
                   {activeBox.partName}
                 </p>
               </div>
               {activeBox.movedFromBinTime && (
-                <span className="inline-flex items-center gap-0.5 border border-amber-400 bg-amber-50 dark:bg-amber-950 px-1 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300 rounded-md">
+                <span className="inline-flex max-w-full flex-wrap items-center gap-0.5 border border-amber-400 bg-amber-50 dark:bg-amber-950 px-1 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300 rounded-md">
                   <ArrowRightLeft className="h-2.5 w-2.5" />
                   {activeBox.movedFromBinTime}
                 </span>
@@ -1035,7 +1033,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
               </div>
               <div className="col-span-2 flex items-center justify-between bg-slate-50 dark:bg-slate-900/70 px-1.5 py-1 border border-slate-200 dark:border-slate-700 rounded-md">
                 <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200">
-                  <Tag className="h-3 w-3 text-indigo-600 dark:text-indigo-400" />
+                  <Tag className="h-3 w-3 text-teal-600 dark:text-teal-400" />
                   <strong>{LABEL_EDGE_SHORT[activeBox.labelEdge]}</strong>
                 </span>
                 {activeBox.noPalletStack && (
@@ -1053,7 +1051,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
                       <button
                         type="button"
                         onClick={() => onChangeBoxLayer(activeBox.id, 1)}
-                        className="inline-flex flex-1 items-center justify-center gap-0.5 rounded bg-indigo-50 px-1.5 py-1 text-[10.5px] font-bold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/70 dark:text-indigo-300"
+                        className="inline-flex flex-1 items-center justify-center gap-0.5 rounded bg-teal-50 px-1.5 py-1 text-[10.5px] font-bold text-teal-700 hover:bg-teal-100 dark:bg-teal-950/70 dark:text-teal-300"
                         title={lang === 'th' ? 'ยกขึ้นชั้นบน (Layer +1)' : 'Move Up 1 Layer'}
                       >
                         <ArrowUp className="h-3 w-3" />
@@ -1121,7 +1119,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
                     <button
                       type="button"
                       onClick={() => onChangeBoxLayer(activeBox.id, 1)}
-                      className="inline-flex items-center gap-0.5 rounded bg-indigo-50 px-2 py-1 text-[10.5px] font-bold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/70 dark:text-indigo-300"
+                      className="inline-flex items-center gap-0.5 rounded bg-teal-50 px-2 py-1 text-[10.5px] font-bold text-teal-700 hover:bg-teal-100 dark:bg-teal-950/70 dark:text-teal-300"
                     >
                       <ArrowUp className="h-3 w-3" />
                       <span>{lang === 'th' ? 'ชั้นบน' : 'Layer +1'}</span>

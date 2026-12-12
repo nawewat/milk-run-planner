@@ -1,3 +1,4 @@
+import { ChoiceField } from '../shared/ChoiceField';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -198,19 +199,19 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
             </div>
           </div>
 
-          <div className="no-print flex flex-wrap items-center gap-2">
+          <div className="master-actions no-print flex flex-wrap items-center gap-2">
             <div className="w-32">
-              <select
+              <ChoiceField
                 value={importMode}
-                onChange={(e) =>
-                  setImportMode(e.target.value as 'replace' | 'append')
+                onValueChange={(nextValue) =>
+                  setImportMode(nextValue as 'replace' | 'append')
                 }
                 aria-label="Import Mode"
                 className="input-compact"
               >
                 <option value="replace">{t('replaceMode')}</option>
                 <option value="append">{t('appendMode')}</option>
-              </select>
+              </ChoiceField>
             </div>
 
             <button
@@ -218,7 +219,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
               onClick={() => fileInputRef.current?.click()}
               className="btn-flat"
             >
-              <Upload className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              <Upload className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
               <span>{t('uploadExcel')}</span>
             </button>
             <input
@@ -303,7 +304,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
       {/* Dense FG Table */}
       <div className="panel-card overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="data-table min-w-[820px]">
+          <table className="data-table record-table min-w-[820px]">
             <thead>
               <tr>
                 <th>{t('colFgCode')}</th>
@@ -333,27 +334,28 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                   const box = boxByCode.get(rec.boxNo.trim().toUpperCase());
                   return (
                     <tr key={rec.id}>
-                      <td className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                      <td data-label={t('colFgCode')} className="font-mono font-bold text-slate-900 dark:text-slate-100">
                         {rec.fgCode}
                       </td>
-                      <td className="text-slate-800 dark:text-slate-200">
+                      <td data-label={t('colPartName')} className="text-slate-800 dark:text-slate-200">
                         {rec.partName}
                       </td>
-                      <td>
+                      <td data-label={t('supplier')}>
                         <input
                           type="text"
                           value={rec.supplier}
                           onChange={(e) =>
                             onUpdateFg({ ...rec, supplier: e.target.value })
                           }
-                          placeholder="Supplier..."
-                          className="input-compact w-28 font-mono text-[11px]"
+                          aria-label={t('supplier')} placeholder="Supplier..."
+                          className="input-compact w-40 font-mono text-[11px]"
                         />
+                        {rec.supplier.length > 12 && <div className="col-start-2 mt-1 max-w-48 wrap-anywhere">{rec.supplier}</div>}
                       </td>
-                      <td className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+                      <td data-label={t('colBoxNo')} className="font-mono font-semibold text-teal-600 dark:text-teal-400">
                         {rec.boxNo}
                       </td>
-                      <td>
+                      <td data-label={t('colBoxType')}>
                         {box ? (
                           <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                             {box.boxType}
@@ -364,12 +366,12 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                           </span>
                         )}
                       </td>
-                      <td className="font-mono text-slate-700 dark:text-slate-300">
+                      <td data-label={t('colSize')} className="font-mono text-slate-700 dark:text-slate-300">
                         {box
                           ? `${box.width.toFixed(2)}×${box.length.toFixed(2)}×${box.height.toFixed(2)}`
                           : '—'}
                       </td>
-                      <td className="text-center">
+                      <td data-label={t('colColor')} className="text-center">
                         {box ? (
                           <span
                             className="inline-block h-4 w-6 rounded-xs border border-black/20"
@@ -380,7 +382,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                           '—'
                         )}
                       </td>
-                      <td className="no-print text-right">
+                      <td data-label={t('colAction')} className="no-print text-right">
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
@@ -388,7 +390,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                             className="btn-flat px-2 py-1"
                             title={t('edit')}
                           >
-                            <Pencil className="h-3 w-3 text-indigo-600 dark:text-indigo-400" />
+                            <Pencil className="h-3 w-3 text-teal-600 dark:text-teal-400" />
                           </button>
                           <button
                             type="button"
@@ -434,7 +436,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-3.5 p-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colFgCode')} *
@@ -455,21 +457,17 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                   <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('supplier')}
                   </label>
-                  <input
-                    type="text"
-                    list="supplier-datalist"
+                  <ChoiceField editable aria-label={t('supplier')}
                     value={form.supplier}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, supplier: e.target.value }))
+                    onValueChange={(nextValue) =>
+                      setForm((prev) => ({ ...prev, supplier: nextValue }))
                     }
                     placeholder="SUP-A"
-                    className="input-compact font-mono font-semibold"
-                  />
-                  <datalist id="supplier-datalist">
+                    className="input-compact font-mono font-semibold">
                     {supplierSuggestions.map((s) => (
                       <option key={s} value={s} />
                     ))}
-                  </datalist>
+                  </ChoiceField>
                 </div>
               </div>
 
@@ -492,10 +490,10 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                 <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                   {t('colBoxNo')} *
                 </label>
-                <select
-                  value={form.boxNo}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, boxNo: e.target.value }))
+                <ChoiceField
+                  aria-label={t('colBoxNo')} value={form.boxNo}
+                  onValueChange={(nextValue) =>
+                    setForm((prev) => ({ ...prev, boxNo: nextValue }))
                   }
                   className="input-compact"
                 >
@@ -506,7 +504,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                       {b.length.toFixed(2)}×{b.height.toFixed(2)}m)
                     </option>
                   ))}
-                </select>
+                </ChoiceField>
               </div>
 
               {formError && (
@@ -515,7 +513,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}

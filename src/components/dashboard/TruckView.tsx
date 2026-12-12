@@ -106,14 +106,14 @@ export const TruckView: React.FC<TruckViewProps> = ({
                   onClick={() => onSelectBinTime(roundKey(r))}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-xs font-semibold transition-colors ${
                     active
-                      ? 'bg-indigo-600 text-white shadow-xs'
+                      ? 'bg-teal-700 text-white shadow-xs'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                   }`}
                 >
                   <span>{roundKey(r)}</span>
                   <span
                     className={`text-[10.5px] ${
-                      active ? 'text-indigo-200' : 'text-slate-500 dark:text-slate-400'
+                      active ? 'text-teal-200' : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >
                     {r.totalPallets}P
@@ -128,14 +128,14 @@ export const TruckView: React.FC<TruckViewProps> = ({
             <div className="flex flex-wrap items-center gap-1 border-l border-slate-200 pl-2.5 dark:border-slate-700">
               {activeRound.suppliers.map((sup) => (
                 <button
-                  key={sup}
+                  key={sup} style={{ overflowWrap: 'anywhere' }}
                   type="button"
                   onClick={() =>
                     setHighlightedSupplier((prev) => (prev === sup ? null : sup))
                   }
                   className={`rounded-md px-2 py-1 font-mono text-[11px] font-semibold transition-colors ${
                     highlightedSupplier === sup
-                      ? 'bg-indigo-600 text-white'
+                      ? 'bg-teal-700 text-white'
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                   }`}
                 >
@@ -147,13 +147,13 @@ export const TruckView: React.FC<TruckViewProps> = ({
         </div>
 
         {/* 3D / 2D Toggle */}
-        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+        <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
           <button
             type="button"
             onClick={() => setViewMode('3d')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
               viewMode === '3d'
-                ? 'bg-indigo-600 text-white shadow-xs'
+                ? 'bg-teal-700 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >
@@ -165,7 +165,7 @@ export const TruckView: React.FC<TruckViewProps> = ({
             onClick={() => setViewMode('2d')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
               viewMode === '2d'
-                ? 'bg-indigo-600 text-white shadow-xs'
+                ? 'bg-teal-700 text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
             }`}
           >

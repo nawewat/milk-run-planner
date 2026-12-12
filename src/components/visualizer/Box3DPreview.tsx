@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Box, Lock, Pause, Play, RotateCcw } from 'lucide-react';
+import { isRackType } from '../../types/rack';
+import { rackFrame } from './rackModel';
 import type { LabelEdge } from '../../types/milkrun';
 import {
   BoxTextureFactory,
@@ -29,15 +31,15 @@ type PreviewBox = Pick<Box3DPreviewProps,
 
 function previewBoxDimensions({ width, length, height }: PreviewBox) {
   return {
-    width: Math.max(0.08, Math.min(1.5, Number.isFinite(width) ? width : 0.5)),
-    length: Math.max(0.08, Math.min(1.5, Number.isFinite(length) ? length : 0.4)),
-    height: Math.max(0.05, Math.min(1.5, Number.isFinite(height) ? height : 0.3)),
+    width: Math.max(0.08, Math.min(2.5, Number.isFinite(width) ? width : 0.5)),
+    length: Math.max(0.08, Math.min(2.5, Number.isFinite(length) ? length : 0.4)),
+    height: Math.max(0.05, Math.min(2.5, Number.isFinite(height) ? height : 0.3)),
   };
 }
 
 function makePreviewBox(factory: BoxTextureFactory, box: PreviewBox) {
   const dims = previewBoxDimensions(box);
-  const materials = factory.createBoxMaterials({
+  const mesh = factory.createLoadModel({
     ...dims,
     color: box.color || '#3f434a',
     rimColor: box.rimColor,
@@ -48,10 +50,13 @@ function makePreviewBox(factory: BoxTextureFactory, box: PreviewBox) {
     noPalletStack: box.noPalletStack ?? false,
     labelEdge: box.tagSide ?? 'front',
   });
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(dims.width, dims.height, dims.length), materials);
   mesh.position.y = dims.height * 0.5;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  mesh.traverse(part => {
+    if (part instanceof THREE.Mesh) {
+      part.castShadow = true;
+      part.receiveShadow = true;
+    }
+  });
   return mesh;
 }
 
@@ -104,7 +109,7 @@ export function FixedBoxThumbnail({ box }: { box: PreviewBox }) {
     thumbnailRenderer.render(scene, camera);
     context.clearRect(0, 0, THUMBNAIL_SIZE, THUMBNAIL_SIZE);
     context.drawImage(thumbnailRenderer.domElement, 0, 0);
-    mesh.geometry.dispose();
+    disposeObjectGeometries(mesh);
     factory.dispose();
   }, [box]);
 
@@ -185,6 +190,39 @@ export function drawIsometricBoxOnCanvas(
     ctx.lineWidth = 1.2;
     ctx.stroke();
   };
+
+  if (isRackType(opts.boxType)) {
+    const frame = opts.rimColor || '#ad9462';
+    const rail = (a: [number, number], b: [number, number], color: string) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1.3, Math.min(bw, bl, bh) * 0.07 * scale);
+      ctx.beginPath();
+      ctx.moveTo(...a);
+      ctx.lineTo(...b);
+      ctx.stroke();
+    };
+    const { base, deckHeight } = rackFrame(bw, bl, bh);
+    const footColor = opts.baseColor || frame;
+    for (const part of base) {
+      const x0 = bw / 2 + part.x - part.width / 2;
+      const x1 = x0 + part.width;
+      const bottom = bh / 2 + part.y - part.height / 2;
+      const top = bottom + part.height;
+      drawPoly([p(x0, 0, top), p(x1, 0, top), p(x1, bl, top), p(x0, bl, top)], footColor, rimStroke);
+      drawPoly([p(x0, bl, top), p(x1, bl, top), p(x1, bl, bottom), p(x0, bl, bottom)], footColor, rimStroke);
+      drawPoly([p(x1, 0, top), p(x1, bl, top), p(x1, bl, bottom), p(x1, 0, bottom)], shade(footColor, 0.75), rimStroke);
+    }
+    drawPoly([p(0, bl, bh * .83), p(bw, bl, bh * .83), p(bw, bl, deckHeight), p(0, bl, deckHeight)], '#68767e', '#465159');
+    drawPoly([p(bw, 0, bh * .83), p(bw, bl, bh * .83), p(bw, bl, deckHeight), p(bw, 0, deckHeight)], '#4b5961', '#465159');
+    for (const z of [bh * .23, bh * .73, bh * .87]) {
+      rail(p(0, bl, z), p(bw, bl, z), frame);
+      rail(p(bw, bl, z), p(bw, 0, z), frame);
+    }
+    for (const [x, y] of [[0, bl], [bw, bl], [bw, 0]]) {
+      rail(p(x, y, deckHeight), p(x, y, bh), frame);
+    }
+    return;
+  }
 
   // Top face (z = bh)
   drawPoly(
@@ -299,14 +337,26 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = React.memo(({
   const autoSpinRef = useRef<boolean>(autoSpin);
   autoSpinRef.current = autoSpin;
 
-  const safeW = Math.max(0.08, Math.min(1.5, Number.isFinite(width) ? width : 0.5));
-  const safeL = Math.max(0.08, Math.min(1.5, Number.isFinite(length) ? length : 0.4));
-  const safeH = Math.max(0.05, Math.min(1.5, Number.isFinite(height) ? height : 0.3));
+  const safeW = Math.max(0.08, Math.min(2.5, Number.isFinite(width) ? width : 0.5));
+  const safeL = Math.max(0.08, Math.min(2.5, Number.isFinite(length) ? length : 0.4));
+  const safeH = Math.max(0.05, Math.min(2.5, Number.isFinite(height) ? height : 0.3));
 
   const resetFrontCamera = useCallback(() => {
     const cam = cameraRef.current;
     const ctrl = controlsRef.current;
     if (!cam || !ctrl) return;
+    if (isRackType(boxType)) {
+      const halfFov = THREE.MathUtils.degToRad(cam.fov / 2);
+      const fitFov = Math.min(halfFov, Math.atan(Math.tan(halfFov) * cam.aspect));
+      const halfDiagonal = Math.hypot(safeW, safeL, safeH) / 2;
+      const distance = (halfDiagonal / Math.sin(fitFov)) * 1.04;
+      ctrl.target.set(0, safeH * 0.48, 0);
+      ctrl.maxDistance = Math.max(3.8, distance * 1.5);
+      cam.position.set(0.42, 0.2, 1).setLength(distance).add(ctrl.target);
+      ctrl.update();
+      return;
+    }
+    ctrl.maxDistance = 3.8;
     const refSpan = compactModelOnly
       ? Math.max(0.55, Math.sqrt(safeW * safeW + safeL * safeL + safeH * safeH))
       : Math.max(0.75, Math.max(safeW, safeL, safeH));
@@ -314,7 +364,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = React.memo(({
     cam.position.set(radius * 0.62, radius * 0.68, radius * 1.15);
     ctrl.target.set(0, safeH * 0.5, 0);
     ctrl.update();
-  }, [safeW, safeL, safeH, compactModelOnly]);
+  }, [safeW, safeL, safeH, compactModelOnly, boxType]);
 
   useEffect(() => {
     if (compactModelOnly) return;
@@ -555,7 +605,7 @@ export const Box3DPreview: React.FC<Box3DPreviewProps> = React.memo(({
     <div className="panel-card overflow-hidden">
       <div className="panel-header">
         <div className="flex items-center gap-1.5">
-          <Box className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+          <Box className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
           <span className="font-mono font-semibold text-slate-800 dark:text-slate-100">
             {boxNo || 'BOX'}
           </span>

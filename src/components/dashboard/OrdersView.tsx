@@ -1,3 +1,4 @@
+import { ChoiceField } from '../shared/ChoiceField';
 import { VehicleSelect } from '../shared/VehicleSelect';
 import { DatePicker } from '../shared/DatePicker';
 import React, { useMemo, useRef, useState } from 'react';
@@ -282,7 +283,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       <section className="panel-card overflow-hidden">
         {/* Card Toolbar Header */}
         <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="order-filters flex flex-wrap items-center gap-2">
             {/* Search Input with pl-9 (zero icon overlap!) */}
             <div className="relative w-52">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
@@ -296,16 +297,16 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             </div>
 
             <DatePicker value={dateFilter} onChange={setDateFilter} label={dateLabel} lang={lang} filter dates={dates} />
-            <select value={pointFilter} onChange={(e) => setPointFilter(e.target.value)}
+            <ChoiceField value={pointFilter} onValueChange={(nextValue) => setPointFilter(nextValue)}
               aria-label={t('colDeliveryPoint')} className="input-compact w-auto">
               <option value="ALL">{lang === 'th' ? 'ทุกจุดส่ง' : 'All delivery points'}</option>
               {points.map((point) => <option key={point}>{point}</option>)}
-            </select>
+            </ChoiceField>
 
             <div className="w-32">
-              <select
+              <ChoiceField
                 value={roundFilter}
-                onChange={(e) => setRoundFilter(e.target.value)}
+                onValueChange={(nextValue) => setRoundFilter(nextValue)}
                 aria-label="Filter by Bin Time"
                 className="input-compact"
               >
@@ -315,13 +316,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     {bt}
                   </option>
                 ))}
-              </select>
+              </ChoiceField>
             </div>
 
             <div className="w-32">
-              <select
+              <ChoiceField
                 value={supplierFilter}
-                onChange={(e) => setSupplierFilter(e.target.value)}
+                onValueChange={(nextValue) => setSupplierFilter(nextValue)}
                 aria-label="Filter by Supplier"
                 className="input-compact"
               >
@@ -331,7 +332,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     {sup}
                   </option>
                 ))}
-              </select>
+              </ChoiceField>
             </div>
 
             <VehicleSelect settings={settings} lang={lang} onChange={onSelectVehicle} />
@@ -349,28 +350,28 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   onImportOrders(orders.map((order) => ids.has(order.id) ? { ...order, date: batchDate } : order), 'replace');
                   setDateFilter(batchDate);
                 }}>
-                {lang === 'th' ? 'กำหนดวันที่ให้ผลการกรอง' : 'Assign date to filtered orders'} ({filteredOrders.length})
+                {lang === 'th' ? 'กำหนดวันที่' : 'Assign date'} ({filteredOrders.length})
               </button>
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="order-actions flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => { setUploadErrors([]); setUploadModalOpen(true); }}
               className="btn-flat"
             >
-              <Upload className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              <Upload className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
               <span>{t('uploadExcel')}</span>
             </button>
 
-            <label className="flex items-center gap-2 text-xs font-medium">
+            <label className="flex flex-wrap items-center gap-2 text-xs font-medium">
               {lang === 'th' ? 'Dock ของเทมเพลต' : 'Template dock'}
-              <select className="input-compact w-auto" value={templateDock}
-                onChange={(event) => setTemplateDock(event.target.value === '7E' ? '7E' : '7D')}>
+              <ChoiceField className="input-compact w-auto" value={templateDock}
+                onValueChange={(nextValue) => setTemplateDock(nextValue === '7E' ? '7E' : '7D')}>
                 <option value="7D">7D</option>
                 <option value="7E">7E</option>
-              </select>
+              </ChoiceField>
             </label>
             <button
               type="button"
@@ -396,7 +397,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               {lang === 'th' ? 'เทมเพลต CSV' : 'CSV template'}
             </button>
             <button type="button" onClick={() => onExport('csv')} className="btn-flat">
-              {lang === 'th' ? 'ส่งออกออเดอร์ CSV' : 'Export orders CSV'}
+              {lang === 'th' ? 'ส่งออก CSV' : 'Export CSV'}
             </button>
 
 
@@ -452,7 +453,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
         {/* Order Table */}
         <div className="overflow-x-auto">
-          <table className="data-table min-w-[1000px]">
+          <table className="data-table record-table min-w-[1000px]">
             <thead>
               <tr>
                 <th>{t('colFgCode')}</th>
@@ -497,18 +498,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         </td>
                       </tr>}
                     <tr>
-                      <td className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                      <td data-label={t('colFgCode')} className="font-mono font-bold text-slate-900 dark:text-slate-100">
                         {o.fgCode}
                       </td>
-                      <td className="text-slate-700 dark:text-slate-300">
+                      <td data-label={t('colPartName')} className="text-slate-700 dark:text-slate-300">
                         {res?.partName ?? o.partName}
                       </td>
-                      <td>
+                      <td data-label={t('supplier')}>
                         <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                           {res?.supplier ?? '—'}
                         </span>
                       </td>
-                      <td className="text-center">
+                      <td data-label={t('colQtyBox')} className="text-center">
                         <div className="mx-auto w-16">
                           <input
                             type="number"
@@ -537,23 +538,23 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           </p>}
                         </div>
                       </td>
-                      <td className="whitespace-nowrap font-mono">{o.date ?? '—'}</td>
-                      <td className="text-center font-mono font-semibold text-slate-700 dark:text-slate-300">
+                      <td data-label={dateLabel} className="whitespace-nowrap font-mono">{o.date ?? '—'}</td>
+                      <td data-label={t('colBinTime')} className="text-center font-mono font-semibold text-slate-700 dark:text-slate-300">
                         {o.binTime}
                       </td>
-                      <td className="text-center">
+                      <td data-label={t('colDeliveryPoint')} className="text-center">
                         <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[11px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                           {o.deliveryPoint || '7D'}
                         </span>
                       </td>
-                      <td
+                      <td data-label={t('colBoxNo')}
                         className={`col-override font-mono ${
                           o.boxNoOverride ? 'font-bold' : ''
                         }`}
                       >
                         {res?.boxNo ?? '—'}
                       </td>
-                      <td
+                      <td data-label={t('colBoxType')}
                         className={`col-override font-mono ${
                           o.boxTypeOverride ? 'font-bold' : ''
                         }`}
@@ -568,28 +569,28 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           <span>{res?.boxType ?? '—'}</span>
                         </span>
                       </td>
-                      <td
+                      <td data-label={t('colWidth')}
                         className={`col-override text-right font-mono ${
                           o.widthOverride !== undefined ? 'font-bold' : ''
                         }`}
                       >
                         {res && res.width > 0 ? res.width.toFixed(2) : '—'}
                       </td>
-                      <td
+                      <td data-label={t('colLength')}
                         className={`col-override text-right font-mono ${
                           o.lengthOverride !== undefined ? 'font-bold' : ''
                         }`}
                       >
                         {res && res.length > 0 ? res.length.toFixed(2) : '—'}
                       </td>
-                      <td
+                      <td data-label={t('colHeight')}
                         className={`col-override text-right font-mono ${
                           o.heightOverride !== undefined ? 'font-bold' : ''
                         }`}
                       >
                         {res && res.height > 0 ? res.height.toFixed(2) : '—'}
                       </td>
-                      <td className="text-center">
+                      <td data-label={t('colStatus')} className="text-center">
                         {isOk ? (
                           <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800">
                             {t('statusOk')}
@@ -605,7 +606,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           </span>
                         )}
                       </td>
-                      <td className="no-print text-right">
+                      <td data-label={t('colAction')} className="no-print text-right">
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
@@ -613,7 +614,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                             className="btn-flat px-2 py-1"
                             title={t('edit')}
                           >
-                            <Pencil className="h-3 w-3 text-indigo-600 dark:text-indigo-400" />
+                            <Pencil className="h-3 w-3 text-teal-600 dark:text-teal-400" />
                           </button>
                           <button
                             type="button"
@@ -672,16 +673,16 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                   Mode
                 </label>
-                <select
-                  value={importMode}
-                  onChange={(e) =>
-                    setImportMode(e.target.value as 'replace' | 'append')
+                <ChoiceField
+                  aria-label={lang === 'th' ? 'วิธีนำเข้า' : 'Import mode'} value={importMode}
+                  onValueChange={(nextValue) =>
+                    setImportMode(nextValue as 'replace' | 'append')
                   }
                   className="input-compact"
                 >
                   <option value="replace">{t('replaceMode')}</option>
                   <option value="append">{t('appendMode')}</option>
-                </select>
+                </ChoiceField>
               </div>
 
               {importPreview.length > 0 && (
@@ -710,7 +711,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => { setImportPreview([]); setUploadModalOpen(false); }}
@@ -776,16 +777,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colFgCode')} *
                   </label>
-                  <input
-                    type="text"
-                    list="fg-master-datalist"
+                  <ChoiceField editable aria-label={t('colFgCode')}
                     required
                     value={form.fgCode}
-                    onChange={(e) => handleModalFgChange(e.target.value)}
+                    onValueChange={handleModalFgChange}
                     placeholder="FG-1001"
-                    className="input-compact font-mono font-bold"
-                  />
-                  <datalist id="fg-master-datalist">
+                    className="input-compact font-mono font-bold">
                     {fgMasters.map((f) => (
                       <option
                         key={f.id}
@@ -793,7 +790,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         label={`${f.partName} (${f.supplier} • ${f.boxNo})`}
                       />
                     ))}
-                  </datalist>
+                  </ChoiceField>
                 </div>
 
                 <div>
@@ -811,7 +808,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colQtyBox')} *
@@ -837,46 +834,38 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colBinTime')} *
                   </label>
-                  <input
-                    type="text"
-                    list="bintime-datalist"
+                  <ChoiceField editable aria-label={t('colBinTime')}
                     required
                     value={form.binTime}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, binTime: e.target.value }))
+                    onValueChange={(nextValue) =>
+                      setForm((prev) => ({ ...prev, binTime: nextValue }))
                     }
                     placeholder="08:00"
-                    className="input-compact font-mono font-bold"
-                  />
-                  <datalist id="bintime-datalist">
+                    className="input-compact font-mono font-bold">
                     {binTimeList.map((bt) => (
                       <option key={bt} value={bt} />
                     ))}
-                  </datalist>
+                  </ChoiceField>
                 </div>
 
                 <div>
                   <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                     {t('colDeliveryPoint')} *
                   </label>
-                  <input
-                    type="text"
-                    list="delivery-point-datalist"
+                  <ChoiceField editable aria-label={t('colDeliveryPoint')}
                     required
                     value={form.deliveryPoint}
-                    onChange={(e) =>
+                    onValueChange={(nextValue) =>
                       setForm((prev) => ({
                         ...prev,
-                        deliveryPoint: e.target.value,
+                        deliveryPoint: nextValue,
                       }))
                     }
                     placeholder="7D / 7E"
-                    className="input-compact font-mono font-bold"
-                  />
-                  <datalist id="delivery-point-datalist">
+                    className="input-compact font-mono font-bold">
                     <option value="7D" />
                     <option value="7E" />
-                  </datalist>
+                  </ChoiceField>
                 </div>
               </div>
 
@@ -885,17 +874,17 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 <div className="text-[11px] font-semibold text-amber-900 dark:text-amber-300">
                   {t('overrideHint')}
                 </div>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
                       {t('colBoxNo')}
                     </label>
-                    <select
-                      value={form.boxNoOverride}
-                      onChange={(e) =>
+                    <ChoiceField
+                      aria-label={t('colBoxNo')} value={form.boxNoOverride}
+                      onValueChange={(nextValue) =>
                         setForm((prev) => ({
                           ...prev,
-                          boxNoOverride: e.target.value,
+                          boxNoOverride: nextValue,
                         }))
                       }
                       className="input-compact"
@@ -906,7 +895,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           {b.boxNo} ({b.boxType})
                         </option>
                       ))}
-                    </select>
+                    </ChoiceField>
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">
@@ -996,7 +985,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}

@@ -60,7 +60,7 @@ export const TruckLayoutView: React.FC<TruckLayoutViewProps> = ({
       <section className="panel-card overflow-hidden">
         <div className="panel-header flex-wrap gap-2">
           <div className="flex items-center gap-2">
-            <Truck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            <Truck className="h-4 w-4 text-teal-600 dark:text-teal-400" />
             <span className="font-semibold text-slate-800 dark:text-slate-100">
               {t('vehicle4W')} ({settings.truck4W.width.toFixed(2)} ×{' '}
               {settings.truck4W.length.toFixed(2)} ×{' '}
@@ -99,14 +99,14 @@ export const TruckLayoutView: React.FC<TruckLayoutViewProps> = ({
                 key={truckNum}
                 type="button"
                 onClick={() => onSelectPallet(floorPlan.palletNumber)}
-                className={`flex flex-col gap-2.5 border bg-white dark:bg-slate-900 p-3.5 text-left rounded-xl transition-all cursor-pointer hover:border-indigo-400 ${
+                className={`flex flex-col gap-2.5 border bg-white dark:bg-slate-900 p-3.5 text-left rounded-xl transition-all cursor-pointer hover:border-teal-400 ${
                   isSelected
-                    ? 'border-indigo-600 ring-2 ring-indigo-600/25'
+                    ? 'border-teal-600 ring-2 ring-teal-600/25'
                     : 'border-slate-200 dark:border-slate-700'
                 } ${!matchesSupplier ? 'opacity-35' : ''}`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="bg-indigo-600 px-2.5 py-0.5 font-mono text-[11px] font-bold text-white rounded-md">
+                  <span className="bg-teal-600 px-2.5 py-0.5 font-mono text-[11px] font-bold text-white rounded-md">
                     4W Truck #{truckNum}
                   </span>
                   <span className="font-mono text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -127,7 +127,7 @@ export const TruckLayoutView: React.FC<TruckLayoutViewProps> = ({
 
                 <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
                   <div
-                    className="h-full bg-indigo-600 rounded-full"
+                    className="h-full bg-teal-600 rounded-full"
                     style={{ width: `${heightPct}%` }}
                   />
                 </div>
@@ -139,7 +139,7 @@ export const TruckLayoutView: React.FC<TruckLayoutViewProps> = ({
                         key={sup}
                         className={`px-1.5 py-0.5 text-[10px] font-semibold rounded-md border ${
                           highlightedSupplier === sup
-                            ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
+                            ? 'border-teal-500 bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300'
                             : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                         }`}
                       >
@@ -274,11 +274,11 @@ export const TruckLayoutView: React.FC<TruckLayoutViewProps> = ({
                         type="button"
                         onClick={() => onSelectPallet(pallet.palletNumber)}
                         title={`P#${pallet.palletNumber} • ${t('bayLabel')} #${pallet.bayNumber} • ${t('tierLabel')} ${pallet.tier} • ${pallet.primaryBoxType}`}
-                        className={`relative flex h-[78px] flex-col justify-between border bg-white dark:bg-slate-900 p-1.5 text-left transition-all cursor-pointer rounded-lg hover:bg-indigo-50/50 dark:hover:bg-slate-800 ${
+                        className={`relative flex min-h-[78px] min-w-0 flex-col justify-between border bg-white dark:bg-slate-900 p-1.5 text-left transition-all cursor-pointer rounded-lg hover:bg-teal-50/50 dark:hover:bg-slate-800 ${
                           isSelected
-                            ? 'border-indigo-600 ring-2 ring-indigo-600/25 z-10'
+                            ? 'border-teal-600 ring-2 ring-teal-600/25 z-10'
                             : highlightedSupplier && matchesSupplier
-                              ? 'border-indigo-500 ring-1 ring-indigo-400/50'
+                              ? 'border-teal-500 ring-1 ring-teal-400/50'
                               : pallet.hasMovedItems
                                 ? 'border-amber-400 dark:border-amber-600'
                                 : 'border-slate-200 dark:border-slate-700'
@@ -303,8 +303,8 @@ export const TruckLayoutView: React.FC<TruckLayoutViewProps> = ({
                           </span>
                         </div>
 
-                        <div className="flex items-center justify-between gap-1 text-[10px]">
-                          <span className="truncate font-semibold text-slate-700 dark:text-slate-300">
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                          <span className="min-w-0 [overflow-wrap:anywhere] font-semibold text-slate-700 dark:text-slate-300">
                             {pallet.isMixedRemainder
                               ? 'MIX'
                               : pallet.primaryBoxType}
@@ -352,7 +352,7 @@ export const TruckLayoutView: React.FC<TruckLayoutViewProps> = ({
     <section className="panel-card overflow-hidden">
       <div className="panel-header flex-wrap gap-2">
         <div className="flex items-center gap-2">
-          <Truck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+          <Truck className="h-4 w-4 text-teal-600 dark:text-teal-400" />
           <span className="font-semibold text-slate-800 dark:text-slate-100">
             {t('view2DGrid')} ({floorBays} {t('bayLabel')} × {tiers}{' '}
             {t('tierLabel')} = {maxPalletsPerTruck})
@@ -383,7 +383,7 @@ export const TruckLayoutView: React.FC<TruckLayoutViewProps> = ({
             <div key={truckNum} className="pt-2 first:pt-0">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2">
-                  <span className="bg-indigo-600 px-2.5 py-0.5 font-mono text-[11px] font-bold text-white rounded-md">
+                  <span className="bg-teal-600 px-2.5 py-0.5 font-mono text-[11px] font-bold text-white rounded-md">
                     Truck #{truckNum}
                   </span>
                   <span className="font-mono font-bold text-slate-800 dark:text-slate-100">

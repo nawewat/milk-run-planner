@@ -520,7 +520,7 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
                 key={layer.layerIndex}
                 type="button"
                 onClick={() => setTab(layer.layerIndex)}
-                className="flex flex-col border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-left hover:border-indigo-500 rounded-xl cursor-pointer"
+                className="flex flex-col border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-left hover:border-teal-500 rounded-xl cursor-pointer"
               >
                 <div className="mb-1.5 flex items-center justify-between gap-1 text-xs">
                   <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
@@ -611,7 +611,7 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
     <div className="panel-card flex h-full flex-col overflow-hidden">
       <div className="panel-header">
         <div className="flex items-center gap-1.5">
-          <LayoutGrid className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+          <LayoutGrid className="h-4 w-4 text-teal-600 dark:text-teal-400" />
           <span className="font-semibold text-slate-800 dark:text-slate-100">
             2D ({pW.toFixed(2)} × {pL.toFixed(2)}m)
           </span>
@@ -629,7 +629,7 @@ export const Pallet2DLayerView: React.FC<Pallet2DLayerViewProps> = ({
               onClick={() => setTab(layer.layerIndex)}
               className={`flex items-center gap-1 whitespace-nowrap border px-2.5 py-1 text-[11px] font-bold rounded-lg cursor-pointer transition-colors ${
                 isActive
-                  ? 'border-indigo-600 bg-indigo-600 text-white'
+                  ? 'border-teal-600 bg-teal-700 text-white'
                   : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >

@@ -160,7 +160,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
     <div className="panel-card flex h-full flex-col overflow-hidden">
       <div className="panel-header flex-wrap gap-1">
         <span className="inline-flex items-center gap-1.5">
-          <Move className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+          <Move className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
           <span>
             {lang === 'th'
               ? `ผังจัดกล่อง · ชั้นกล่อง ${layerIndex + 1}`
@@ -206,7 +206,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
         <div
           className={`h-full w-full rounded-xl border border-dashed transition ${
             isDragOver
-              ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/30'
+              ? 'border-teal-500 bg-teal-50/40 dark:bg-teal-950/30'
               : 'border-slate-200 bg-slate-50/60 dark:border-slate-700 dark:bg-slate-900/50'
           }`}
         >

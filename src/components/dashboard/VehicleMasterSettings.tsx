@@ -1,3 +1,4 @@
+import { ChoiceField } from '../shared/ChoiceField';
 import { useState, type FormEvent } from 'react';
 import { Pencil, Plus, Search, Trash2, Truck, X } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
@@ -102,7 +103,7 @@ export function VehicleMasterSettings({ settings, lang, onUpdateSettings }: Vehi
   return <div className={`grid gap-4 ${form ? 'xl:grid-cols-[minmax(0,1.5fr)_minmax(20rem,1fr)]' : ''}`}>
     <section className="panel-card min-w-0 overflow-hidden">
       <div className="panel-header">
-        <span className="flex items-center gap-2"><Truck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />{text('รถ Master', 'Vehicle master')}</span>
+        <span className="flex items-center gap-2"><Truck className="h-4 w-4 text-teal-600 dark:text-teal-400" />{text('รถ Master', 'Vehicle master')}</span>
         <button type="button" className="btn-primary" onClick={() => openEditor()}>
           <Plus className="h-4 w-4" />{text('เพิ่มรถ', 'Add vehicle')}
         </button>
@@ -116,7 +117,7 @@ export function VehicleMasterSettings({ settings, lang, onUpdateSettings }: Vehi
         </label>
       </div>
       <div className="overflow-x-auto">
-        <table className="data-table min-w-[670px]">
+        <table className="data-table record-table min-w-[670px]">
           <thead><tr>
             <th>{text('ชื่อรถ', 'Vehicle name')}</th>
             <th>{t('vehicleType')}</th>
@@ -133,12 +134,12 @@ export function VehicleMasterSettings({ settings, lang, onUpdateSettings }: Vehi
               const grid = compute6WDeckGrid(record, settings.palletWidth, settings.palletLength);
               const bays = Math.min(grid.rows * grid.columns, record.floorBays ?? automatic.floorBays);
               return <tr key={record.id}>
-                <td className="font-semibold">{record.name}</td>
-                <td>{vehicleCategoryLabel(record.category, lang)}</td>
-                <td>{loadingLabel(record.loadingMode)}</td>
-                <td className="whitespace-nowrap font-mono">{record.width} × {record.length} × {record.height}</td>
-                <td className="whitespace-nowrap font-mono">{record.loadingMode === 'pallet' ? `${bays} × ${record.palletTiers ?? automatic.palletTiers}` : '—'}</td>
-                <td><div className="flex items-center gap-1 whitespace-nowrap">
+                <td data-label={text('ชื่อรถ', 'Vehicle name')} className="font-semibold">{record.name}</td>
+                <td data-label={t('vehicleType')}>{vehicleCategoryLabel(record.category, lang)}</td>
+                <td data-label={text('วิธีบรรทุก', 'Loading mode')}>{loadingLabel(record.loadingMode)}</td>
+                <td data-label={text('กว้าง × ยาว × สูง (ม.)', 'W × L × H (m)')} className="whitespace-nowrap font-mono">{record.width} × {record.length} × {record.height}</td>
+                <td data-label="Bay × Tier" className="whitespace-nowrap font-mono">{record.loadingMode === 'pallet' ? `${bays} × ${record.palletTiers ?? automatic.palletTiers}` : '—'}</td>
+                <td data-label={t('colAction')}><div className="flex flex-wrap items-center gap-1 whitespace-nowrap">
                   <button type="button" className={isActive ? 'btn-primary' : 'btn-flat'} aria-pressed={isActive}
                     onClick={() => onUpdateSettings({ vehicleProfiles: records, selectedVehicleId: record.id })}>
                     {isActive ? text('ใช้อยู่', 'In use') : text('ใช้วางแผน', 'Use for planning')}
@@ -156,7 +157,7 @@ export function VehicleMasterSettings({ settings, lang, onUpdateSettings }: Vehi
       </div>
     </section>
 
-    {form && <form className="panel-card self-start" onSubmit={save}>
+    {form && <form className="panel-card min-w-0 self-start" onSubmit={save}>
       <div className="panel-header">
         <span>{form.id ? text('แก้ไขรถ', 'Edit vehicle') : text('เพิ่มรถ', 'Add vehicle')}</span>
         <button type="button" className="btn-flat p-1.5" aria-label={t('cancel')} onClick={() => setForm(undefined)}><X className="h-4 w-4" /></button>
@@ -165,19 +166,19 @@ export function VehicleMasterSettings({ settings, lang, onUpdateSettings }: Vehi
         <label className="block font-semibold">{text('ชื่อรถ', 'Vehicle name')}
           <input required value={form.name} maxLength={80} onChange={(event) => updateForm({ name: event.target.value })} className="input-compact mt-1" />
         </label>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-2 min-[440px]:grid-cols-2">
           <label className="font-semibold">{t('vehicleType')}
-            <select value={form.category} className="input-compact mt-1"
-              onChange={(event) => updateForm({ category: event.target.value as VehicleProfile['category'] })}>
+            <ChoiceField value={form.category} className="input-compact mt-1"
+              onValueChange={(nextValue) => updateForm({ category: nextValue as VehicleProfile['category'] })}>
               {VEHICLE_CATEGORIES.map((category) => <option key={category} value={category}>{vehicleCategoryLabel(category, lang)}</option>)}
-            </select>
+            </ChoiceField>
           </label>
           <label className="font-semibold">{text('วิธีบรรทุก', 'Loading mode')}
-            <select value={form.loadingMode} className="input-compact mt-1"
-              onChange={(event) => updateForm({ loadingMode: event.target.value as VehicleProfile['loadingMode'] })}>
+            <ChoiceField value={form.loadingMode} className="input-compact mt-1"
+              onValueChange={(nextValue) => updateForm({ loadingMode: nextValue as VehicleProfile['loadingMode'] })}>
               <option value="pallet">{loadingLabel('pallet')}</option>
               <option value="floor">{loadingLabel('floor')}</option>
-            </select>
+            </ChoiceField>
           </label>
         </div>
         <div className="grid grid-cols-3 gap-2">
@@ -187,7 +188,7 @@ export function VehicleMasterSettings({ settings, lang, onUpdateSettings }: Vehi
                 onChange={(event) => updateForm({ [key]: event.target.value })} />
             </label>)}
         </div>
-        {form.loadingMode === 'pallet' && <div className="grid grid-cols-2 gap-2">
+        {form.loadingMode === 'pallet' && <div className="grid grid-cols-1 gap-2 min-[440px]:grid-cols-2">
           {([['floorBays', t('floorBays')], ['palletTiers', t('palletTiers')]] as const)
             .map(([key, label]) => <label key={key} className="font-semibold">{label}
               <input type="text" inputMode="numeric" value={form[key]} className="input-compact mt-1"

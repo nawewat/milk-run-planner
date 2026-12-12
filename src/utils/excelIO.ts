@@ -507,13 +507,16 @@ export function exportPlanToExcel(
     Suppliers: r.suppliers.join(', '),
     'Trucks Used': r.trucksUsed,
     'Extra Truck': r.extraTruckRecommended ? 'YES' : 'NO',
-    Pallets: r.totalPallets,
+    Pallets: r.vehicleType === '4w' ? r.totalPallets : r.pallets.filter(load => !load.isFloorZone).length,
     Capacity: r.truckCapacityPallets,
     'Slot %': Number(r.palletSlotUtilizationPct.toFixed(1)),
     'Avg Height %': Number(r.avgPalletHeightUtilizationPct.toFixed(1)),
     'Overall %': Number(r.overallUtilizationPct.toFixed(1)),
     'Pulled From Next': r.pulledFromNext.reduce((sum, m) => sum + m.qtyBox, 0),
     'Spilled To Next': r.spilledToNext.reduce((sum, m) => sum + m.qtyBox, 0),
+    ...(r.pallets.some(load => load.isFloorZone && load.primaryBoxType === 'Rack')
+      ? { 'Rack Floor Loads': r.pallets.filter(load => load.isFloorZone && load.primaryBoxType === 'Rack').length }
+      : {}),
   }));
   const roundSheet = XLSX.utils.json_to_sheet(roundRows);
   roundSheet['!cols'] = [
@@ -538,7 +541,7 @@ export function exportPlanToExcel(
       'Bin Time': p.binTime,
       'Delivery Point': p.deliveryPoint,
       'Truck #': p.truckNumber,
-      'Pallet #': p.palletNumber,
+      'Pallet #': p.isFloorZone && p.primaryBoxType === 'Rack' ? '' : p.palletNumber,
       Bay: p.bayNumber,
       Tier: p.tier,
       Supplier: p.suppliers.join(', '),

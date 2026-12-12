@@ -1,8 +1,10 @@
+import { isRackType } from '../types/rack';
 import { findPalletStackBlock } from './palletStacking';
 import {
   DEFAULT_TRUCK_SETTINGS,
   getMaxPalletsPerTruck,
   getNetStackableHeight,
+  getVehicleFloorSettings,
   type BinTimeRoundPlan,
   type MovedOrderSummary,
   type PalletLayer,
@@ -58,9 +60,8 @@ export function allocatePalletsToTrucks(
   const eff = getEffectivePackingSettings(settings);
   const floorBays = Math.max(1, Math.floor(eff.floorBays));
   const palletTiers = Math.max(1, Math.floor(eff.palletTiers));
-  const netH = getNetStackableHeight(eff);
   const baseH = eff.usePalletBase ? eff.palletBaseHeight : 0;
-  const deckNetVolume = eff.palletWidth * eff.palletLength * netH;
+
 
   const sortDrafts = (list: PalletDraft[]): PalletDraft[] =>
     [...list].sort((a, b) => {
@@ -89,7 +90,7 @@ export function allocatePalletsToTrucks(
       });
     }
   } else {
-    const checkedDrafts = drafts.map((draft) => ({
+    const checkedDrafts = drafts.filter(draft => !draft.isFloorZone).map((draft) => ({
       ...draft, noPalletStack: draft.noPalletStack || Boolean(findPalletStackBlock(draft.layers)),
     }));
     const stackables = sortDrafts(checkedDrafts.filter((d) => !d.noPalletStack));
@@ -210,6 +211,12 @@ export function allocatePalletsToTrucks(
     }
   }
 
+  if (!is4W) {
+    for (const draft of drafts.filter(draft => draft.isFloorZone)) {
+      positioned.push({ truckNumber: ++truckNumber, bayNumber: 1, tier: 1, draft });
+    }
+  }
+
   // Materialize PalletPlan objects with exact Z coordinates, suppliers, and utilization metrics
   const pallets: PalletPlan[] = positioned.map((entry, idx) => {
     const palletNumber = idx + 1;
@@ -254,8 +261,11 @@ export function allocatePalletsToTrucks(
       zCursor = round3(zCursor + built.height);
     }
 
+    const envelope = draft.isFloorZone ? getVehicleFloorSettings(settings) : eff;
+    const netH = getNetStackableHeight(envelope);
+    const deckNetVolume = envelope.palletWidth * envelope.palletLength * netH;
     const usedHeight = round3(zCursor);
-    const totalHeightWithBase = round3(usedHeight + baseH);
+    const totalHeightWithBase = round3(usedHeight + (draft.isFloorZone ? 0 : baseH));
     const heightUtilizationPct =
       netH > 0 ? Math.min(100, round1((usedHeight / netH) * 100)) : 0;
     const volumeUtilizationPct =
@@ -309,11 +319,13 @@ export function packBinTimeRound(
   const is4W = settings.vehicleType === '4w';
   const eff = getEffectivePackingSettings(settings);
   const { patternDrafts, remainingOrders } = applySavedPatternsToOrders(
-    validOrders,
+    validOrders.filter(order => !isRackType(order.boxType)),
     savedPatterns,
     settings
   );
-  const standardDrafts = buildPalletDraftsForRound(remainingOrders, settings);
+  const standardDrafts = buildPalletDraftsForRound(
+    [...remainingOrders, ...validOrders.filter(order => isRackType(order.boxType))], settings
+  );
   const drafts = [...patternDrafts, ...standardDrafts];
   const { pallets, trucksUsed, availableLowerSlots } = allocatePalletsToTrucks(
     drafts,
@@ -323,8 +335,10 @@ export function packBinTimeRound(
 
   const totalPallets = pallets.length;
   const maxPerTruck = getMaxPalletsPerTruck(eff);
-  const truckCapacityPallets =
-    trucksUsed > 0 ? trucksUsed * maxPerTruck : maxPerTruck;
+  const floorLoads = is4W ? [] : pallets.filter(pallet => pallet.isFloorZone);
+  const truckCapacityPallets = trucksUsed > 0
+    ? (trucksUsed - floorLoads.length) * maxPerTruck + floorLoads.length
+    : maxPerTruck;
 
   const avgPalletHeightUtilizationPct =
     totalPallets === 0
@@ -383,6 +397,10 @@ export function packBinTimeRound(
                 avgPalletHeightUtilizationPct * 0.35
             );
 
+  const floorAreaPct = floorLoads.reduce((sum, load) => sum + (load.layers[0]?.areaUtilizationPct ?? 0), 0);
+  const mixedTruckUtilization = floorLoads.length
+    ? round1((floorAreaPct + (totalPallets - floorLoads.length) / Math.max(1, maxPerTruck) * 100) / trucksUsed)
+    : overallUtilizationPct;
   const roundSuppliers = new Set<string>();
   const roundDeliveryPoints = new Set<string>();
   for (const p of pallets) {
@@ -406,7 +424,7 @@ export function packBinTimeRound(
     availableLowerSlots,
     palletSlotUtilizationPct,
     avgPalletHeightUtilizationPct,
-    overallUtilizationPct,
+    overallUtilizationPct: mixedTruckUtilization,
     pallets,
     pulledFromNext,
     spilledToNext,

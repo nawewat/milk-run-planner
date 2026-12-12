@@ -1,3 +1,4 @@
+import { ChoiceField } from '../shared/ChoiceField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRightLeft,
@@ -93,7 +94,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
       {/* Simple Clean Header Bar */}
       <div className="panel-header flex-wrap gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 rounded-lg">
+          <div className="inline-flex min-w-0 max-w-full items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 rounded-lg">
             <button
               type="button"
               disabled={!hasPrev}
@@ -105,10 +106,10 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
 
-            <select
+            <ChoiceField
               aria-label={t('palletInspector')}
               value={pallet.palletNumber}
-              onChange={(e) => onSelectPallet(Number(e.target.value))}
+              onValueChange={(nextValue) => onSelectPallet(Number(nextValue))}
               className="bg-transparent px-2 py-0.5 font-mono text-xs font-bold text-slate-900 dark:text-slate-100 focus:outline-none cursor-pointer"
             >
               {allPallets.map((p) => (
@@ -122,7 +123,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
                     : `P#${p.palletNumber} • ${t('bayLabel')} #${p.bayNumber} • ${t('tierLabel')} ${p.tier}`}
                 </option>
               ))}
-            </select>
+            </ChoiceField>
 
             <button
               type="button"
@@ -136,7 +137,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
             </button>
           </div>
 
-          <span className="bg-indigo-600 px-2.5 py-0.5 font-mono text-[11px] font-bold text-white rounded-md">
+          <span className="bg-teal-600 px-2.5 py-0.5 font-mono text-[11px] font-bold text-white rounded-md">
             {pallet.isFloorZone
               ? t('floorZone')
               : `${t('bayLabel')} #${pallet.bayNumber} • ${t('tierLabel')} ${pallet.tier}`}
@@ -153,7 +154,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
           )}
 
           {pallet.isMixedRemainder && (
-            <span className="border border-indigo-200 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950 px-2 py-0.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 rounded-md">
+            <span className="border border-teal-200 dark:border-teal-700 bg-teal-50 dark:bg-teal-950 px-2 py-0.5 text-[11px] font-bold text-teal-700 dark:text-teal-300 rounded-md">
               {t('mixedRemainder')}
             </span>
           )}
@@ -174,13 +175,13 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
         </div>
 
         {/* View Mode Toggles */}
-        <div className="inline-flex items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg">
+        <div className="inline-flex max-w-full flex-wrap items-center gap-0.5 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 rounded-lg">
           <button
             type="button"
             onClick={() => setViewMode('split')}
             className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors ${
               viewMode === 'split'
-                ? 'bg-indigo-600 text-white'
+                ? 'bg-teal-700 text-white'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
             }`}
           >
@@ -192,7 +193,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
             onClick={() => setViewMode('3d')}
             className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors ${
               viewMode === '3d'
-                ? 'bg-indigo-600 text-white'
+                ? 'bg-teal-700 text-white'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
             }`}
           >
@@ -204,7 +205,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
             onClick={() => setViewMode('2d')}
             className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md cursor-pointer transition-colors ${
               viewMode === '2d'
-                ? 'bg-indigo-600 text-white'
+                ? 'bg-teal-700 text-white'
                 : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700'
             }`}
           >
@@ -244,7 +245,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
           <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
             {t('simpleArea')}
           </div>
-          <div className="mt-0.5 font-mono text-sm font-bold text-indigo-600 dark:text-indigo-400">
+          <div className="mt-0.5 font-mono text-sm font-bold text-teal-600 dark:text-teal-400">
             {avgAreaUtilizationPct.toFixed(0)}%
           </div>
         </div>
@@ -253,7 +254,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
           <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
             {t('supplier')}
           </div>
-          <div className="mt-0.5 truncate text-xs font-bold text-slate-800 dark:text-slate-100">
+          <div className="mt-0.5 wrap-anywhere text-xs font-bold text-slate-800 dark:text-slate-100">
             {pallet.suppliers.length > 0 ? pallet.suppliers.join(', ') : '—'}
           </div>
         </div>
@@ -262,7 +263,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
       {/* Main 3D / 2D Views */}
       <div className="p-3">
         {viewMode === 'split' && typeof activeLayerTab === 'number' && (
-          <div className="mb-2.5 flex items-center justify-between border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-1.5 text-[11px] text-slate-700 dark:text-slate-200 rounded-lg">
+          <div className="mb-2.5 flex flex-wrap gap-2 items-center justify-between border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-1.5 text-[11px] text-slate-700 dark:text-slate-200 rounded-lg">
             <span className="inline-flex items-center gap-1.5">
               <Ruler className="h-3.5 w-3.5 text-slate-500" />
               {t('simpleLayer')} <strong>{activeLayerTab + 1}</strong>
@@ -272,7 +273,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
                 type="checkbox"
                 checked={syncLayerHighlight}
                 onChange={(e) => setSyncLayerHighlight(e.target.checked)}
-                className="h-3.5 w-3.5 accent-indigo-600"
+                className="h-3.5 w-3.5 accent-teal-600"
               />
               3D Highlight
             </label>
@@ -317,7 +318,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
         <div className="panel-card mt-3 overflow-hidden">
           <div className="panel-header">
             <div className="flex items-center gap-1.5">
-              <Layers className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+              <Layers className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
               <span className="font-semibold text-slate-800 dark:text-slate-100">
                 {t('simpleLayer')} ({pallet.layers.length})
               </span>
@@ -360,7 +361,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
                         }
                       }}
                       className={`cursor-pointer ${
-                        isActive ? '!bg-indigo-50/70 dark:!bg-indigo-950/40' : ''
+                        isActive ? '!bg-teal-50/70 dark:!bg-teal-950/40' : ''
                       }`}
                     >
                       <td className="font-mono font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
@@ -392,7 +393,7 @@ export const PalletInspector: React.FC<PalletInspectorProps> = ({
                             ),
                           )}
                           {movedCount > 0 && (
-                            <span className="inline-flex items-center gap-0.5 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300 rounded-md">
+                            <span className="inline-flex max-w-full flex-wrap items-center gap-0.5 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300 rounded-md">
                               <ArrowRightLeft className="h-2.5 w-2.5" />×
                               {movedCount}
                             </span>

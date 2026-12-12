@@ -71,11 +71,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const summary = visibleRounds.reduce((totals, round) => ({
     trucks: totals.trucks + round.trucksUsed,
     extra: totals.extra + Math.max(0, round.trucksUsed - 1),
-    pallets: totals.pallets + round.totalPallets,
+    pallets: totals.pallets + (round.vehicleType === '4w'
+      ? round.totalPallets : round.pallets.filter(load => !load.isFloorZone).length),
+    floorZones: totals.floorZones + (round.vehicleType === '4w'
+      ? 0 : round.pallets.filter(load => load.isFloorZone).length),
     boxes: totals.boxes + round.pallets.reduce((sum, pallet) => sum + pallet.boxCount, 0),
     utilization: totals.utilization + (round.trucksUsed > 0 ? round.overallUtilizationPct : 0),
     active: totals.active + Number(round.trucksUsed > 0),
-  }), { trucks: 0, extra: 0, pallets: 0, boxes: 0, utilization: 0, active: 0 });
+  }), { trucks: 0, extra: 0, pallets: 0, floorZones: 0, boxes: 0, utilization: 0, active: 0 });
   const avgUtilization = summary.active ? summary.utilization / summary.active : 0;
 
   const activeRound =
@@ -122,7 +125,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Top Toolbar: Vehicle 6W/4W Selector + Actions */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-2.5">
+      <div className="dashboard-actions no-print flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <VehicleSelect settings={settings} lang={lang} onChange={onSelectVehicle} />
 
@@ -151,7 +154,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      <div className="inline-flex items-center gap-2 text-sm font-semibold">
+      <div className="inline-flex max-w-full flex-wrap items-center gap-2 text-sm font-semibold">
         <span>{lang === 'th' ? 'วันที่จัดส่ง' : 'Delivery date'}</span>
         <DatePicker value={dateFilter} onChange={setDateFilter}
           label={lang === 'th' ? 'เลือกวันที่จัดส่ง' : 'Select delivery date'} lang={lang} dates={dates} filter />
@@ -164,7 +167,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
               {t('totalTrucks')}
             </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-600 dark:bg-teal-950 dark:text-teal-400">
               <Truck className="h-4 w-4" />
             </span>
           </div>
@@ -202,6 +205,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {settings.vehicleType === '4w'
                 ? t('trucksUnit')
                 : t('palletsUnit')}
+              {summary.floorZones > 0 && ` · ${summary.floorZones} ${t('floorZone')}`}
             </span>
           </div>
         </div>
@@ -272,7 +276,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="data-table min-w-[740px]">
+          <table className="data-table record-table min-w-[740px]">
             <thead>
               <tr>
                 <th>{lang === 'th' ? 'วันที่จัดส่ง' : 'Delivery date'}</th>
@@ -315,26 +319,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       key={roundKey(r)}
                       onClick={() => open3DModal(roundKey(r))}
                       className={`cursor-pointer ${
-                        isSelected ? 'bg-indigo-50/50 dark:bg-indigo-950/30' : ''
+                        isSelected ? 'bg-teal-50/50 dark:bg-teal-950/30' : ''
                       }`}
                     >
-                      <td className="whitespace-nowrap">{formatOrderDate(r.date ?? '', lang)}</td>
-                      <td className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                      <td data-label={lang === 'th' ? 'วันที่จัดส่ง' : 'Delivery date'} className="whitespace-nowrap">{formatOrderDate(r.date ?? '', lang)}</td>
+                      <td data-label={t('colBinTime')} className="font-mono font-bold text-slate-900 dark:text-slate-100">
                         <span className="inline-flex items-center gap-2">
                           <span
                             className={`h-2 w-2 rounded-full ${
-                              isSelected ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-600'
+                              isSelected ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-600'
                             }`}
                           />
                           {r.binTime}
                         </span>
                       </td>
-                      <td>
+                      <td data-label={t('supplier')}>
                         <div className="flex flex-wrap gap-1">
                           {r.suppliers.length > 0 ? (
                             r.suppliers.map((sup) => (
                               <span
-                                key={sup}
+                                key={sup} style={{ overflowWrap: 'anywhere' }}
                                 className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300"
                               >
                                 {sup}
@@ -345,16 +349,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="text-center font-mono font-semibold text-slate-800 dark:text-slate-200">
+                      <td data-label={t('totalTrucks')} className="text-center font-mono font-semibold text-slate-800 dark:text-slate-200">
                         {r.trucksUsed}
                       </td>
-                      <td className="text-center font-mono text-slate-700 dark:text-slate-300">
+                      <td data-label={t('palletSlots')} className="text-center font-mono text-slate-700 dark:text-slate-300">
                         <div className="inline-flex flex-wrap items-center justify-center gap-1">
                           <strong className="text-slate-900 dark:text-slate-100">
-                            {r.totalPallets}
+                            {r.vehicleType === '4w' ? r.totalPallets : r.pallets.filter(load => !load.isFloorZone).length}
                           </strong>
+                          {r.vehicleType !== '4w' && r.pallets.some(load => load.isFloorZone) && (
+                            <span className="text-[10px]">{r.pallets.filter(load => load.isFloorZone).length} {t('floorZone')}</span>
+                          )}
                           {r.vehicleType !== '4w' && r.trucksUsed > 0 && r.truckCapacityPallets > r.totalPallets && (
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-400"
+                            <span className="whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-400"
                               title={lang === 'th'
                                 ? 'ช่องตามผังที่ยังไม่ได้ใช้ ขึ้นกับความสูงและข้อห้ามซ้อนของพาเลทแต่ละใบ'
                                 : 'Unused nominal slots. Fit depends on pallet height and stacking rules.'}>
@@ -363,7 +370,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="text-center font-mono font-bold">
+                      <td data-label={t('overallUtil')} className="text-center font-mono font-bold">
                         <span
                           className={
                             r.overallUtilizationPct > 100
@@ -376,7 +383,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           {r.overallUtilizationPct.toFixed(1)}%
                         </span>
                       </td>
-                      <td>
+                      <td data-label={lang === 'th' ? 'ปรับรอบ' : 'Transfers'}>
                         <div className="flex flex-wrap gap-1.5">
                           {pulledTotal > 0 && (
                             <span className="inline-flex items-center gap-1 rounded-md bg-teal-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-teal-700 ring-1 ring-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:ring-teal-800">
@@ -395,7 +402,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="text-center">
+                      <td data-label={t('colStatus')} className="text-center">
                         {r.extraTruckRecommended ? (
                           <span className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800">
                             <AlertTriangle className="h-3 w-3" />
@@ -408,14 +415,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </span>
                         )}
                       </td>
-                      <td
+                      <td data-label={t('colAction')}
                         className="no-print text-right"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
                           type="button"
                           onClick={() => open3DModal(roundKey(r))}
-                          className="btn-flat py-1 text-[11px] text-indigo-600 dark:text-indigo-400"
+                          className="btn-flat py-1 text-[11px] text-teal-600 dark:text-teal-400"
                         >
                           <Truck className="h-3 w-3" />
                           <span>3D</span>
@@ -497,7 +504,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {/* Modal Header */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-lg bg-indigo-600 px-2.5 py-1 font-mono text-xs font-bold text-white">
+                <span className="rounded-lg bg-teal-600 px-2.5 py-1 font-mono text-xs font-bold text-white">
                   {roundKey(modalRound)}
                 </span>
                 <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
@@ -533,14 +540,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div className="flex flex-wrap items-center gap-1 border-l border-slate-200 pl-2 dark:border-slate-700">
                     {modalRound.suppliers.map((sup) => (
                       <button
-                        key={sup}
+                        key={sup} style={{ overflowWrap: 'anywhere' }}
                         type="button"
                         onClick={() =>
                           setModalSupplier((prev) => (prev === sup ? null : sup))
                         }
                         className={`rounded-md px-2 py-1 font-mono text-[11px] font-semibold transition-colors ${
                           modalSupplier === sup
-                            ? 'bg-indigo-600 text-white'
+                            ? 'bg-teal-700 text-white'
                             : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                         }`}
                       >
@@ -563,11 +570,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             {/* Modal Body */}
             <div className="flex-1 space-y-4 overflow-y-auto bg-slate-50 p-4 dark:bg-slate-950">
-              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                 <span>{t('clickPalletHint')}</span>
                 <span className="font-mono">
                   {modalRound.trucksUsed} {t('trucksUnit')} •{' '}
-                  {modalRound.totalPallets} {t('palletsUnit')} •{' '}
+                  {modalRound.pallets.filter(load => !load.isFloorZone).length} {t('palletsUnit')} •{' '}
+                  {modalRound.pallets.some(load => load.isFloorZone) &&
+                    `${modalRound.pallets.filter(load => load.isFloorZone).length} ${t('floorZone')} • `}
                   {modalRound.overallUtilizationPct.toFixed(1)}%
                 </span>
               </div>
