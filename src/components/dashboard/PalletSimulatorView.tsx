@@ -1,7 +1,7 @@
 import { isRackType } from '../../types/rack';
 import { ChoiceField } from '../shared/ChoiceField';
 import { FixedBoxThumbnail } from '../visualizer/Box3DPreview';
-import { hasEnoughBoxSupport, findPalletStackBlock, STACK_PLANE_TOLERANCE } from '../../engine/palletStacking';
+import { findPalletStackBlock, resolveBoxStack, type StackInputBox } from '../../engine/palletStacking';
 import { getSupplierBoxCodes, palletPatternKey } from '../../types/palletPattern';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
@@ -171,6 +171,16 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       }] : [];
     }), [boxMap]);
 
+  const toStackInput = useCallback((box: SimPlacedBox): StackInputBox | null => {
+    const master = boxMap.get(box.boxNo.trim().toUpperCase());
+    return master ? {
+      x: box.x, y: box.y, layerIndex: box.layerIndex,
+      width: box.rotated ? master.length : master.width,
+      length: box.rotated ? master.width : master.length,
+      height: master.height, boxStackable: master.boxStackable,
+    } : null;
+  }, [boxMap]);
+
   // Filter boxes strictly to the ones mapped to the selected Supplier in FG Master
   const supplierBoxes = useMemo(() => {
     const supKey = supplier.trim().toUpperCase();
@@ -234,7 +244,10 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     let totalOverflow = 0;
     let blockedTags = 0;
 
-    let prevLayerPlaced: PlacedBox[] = [];
+    // Box-on-box: each box sits on the box tops directly beneath it, not on a shared layer plane.
+    const known = simBoxes.filter((box) => boxMap.has(box.boxNo.trim().toUpperCase()));
+    const stack = resolveBoxStack(known.map((box) => toStackInput(box) as StackInputBox));
+    const stackById = new Map(known.map((box, index) => [box.id, stack[index]]));
 
     for (let li = 0; li <= maxLayerIdx; li++) {
       const layerItems = simBoxes.filter((b) => b.layerIndex === li);
@@ -243,21 +256,18 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       const resolvedInLayer = layerItems
         .map((item) => {
           const bm = boxMap.get(item.boxNo.trim().toUpperCase());
-          if (!bm) return null;
+          const resolved = stackById.get(item.id);
+          if (!bm || !resolved) return null;
           const w = item.rotated ? bm.length : bm.width;
           const l = item.rotated ? bm.width : bm.length;
-          return { item, bm, w, l, h: bm.height, x: item.x, y: item.y, width: w, length: l };
+          return { item, bm, w, l, h: bm.height, x: item.x, y: item.y, width: w, length: l, z: resolved.z, supported: resolved.supported };
         })
         .filter((x): x is NonNullable<typeof x> => x !== null);
 
-      const layerHeight = resolvedInLayer.reduce(
-        (m, r) => Math.max(m, r.h),
-        0
-      );
-      const zStart = round3(zCursor);
-      const unevenBelow = li > 0 && prevLayerPlaced.some((box) =>
-        Math.abs(box.z + box.height - zStart) > STACK_PLANE_TOLERANCE);
-      const hasHigherBoxes = simBoxes.some((box) => box.layerIndex > li);
+      const zStart = resolvedInLayer.length
+        ? round3(Math.min(...resolvedInLayer.map((r) => r.z)))
+        : round3(zCursor);
+      const layerTop = resolvedInLayer.reduce((m, r) => Math.max(m, r.z + r.h), zStart);
 
       const placedBoxes: PlacedBox[] = resolvedInLayer.map((r, idx) => {
         const visibleEdge = chooseOutwardLabelEdge(r, resolvedInLayer, r.bm.tagSide);
@@ -278,20 +288,8 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             )
         );
 
-        let unsupported = false;
-        const boxZ = li > 0 ? zStart : 0;
-        if (li > 0) {
-          const stackable = prevLayerPlaced.every((box) =>
-            boxMap.get(box.boxNo.trim().toUpperCase())?.boxStackable);
-          const supportedArea = prevLayerPlaced.reduce((area, below) => {
-            if (below.isOverflow || Math.abs(below.z + below.height - zStart) > STACK_PLANE_TOLERANCE) return area;
-            const ix = Math.max(0, Math.min(r.x + r.w, below.x + below.width) - Math.max(r.x, below.x));
-            const iy = Math.max(0, Math.min(r.y + r.l, below.y + below.length) - Math.max(r.y, below.y));
-            return area + ix * iy;
-          }, 0);
-          unsupported = !stackable || (unevenBelow && hasHigherBoxes) || !hasEnoughBoxSupport(supportedArea, r.w * r.l);
-        }
-
+        const unsupported = !r.supported;
+        const boxZ = r.z;
         const outOfBounds =
           r.item.x < -1e-4 ||
           r.item.y < -1e-4 ||
@@ -353,19 +351,17 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       });
 
       const areaUsed = resolvedInLayer.reduce((s, r) => s + r.w * r.l, 0);
-      prevLayerPlaced = placedBoxes;
       if (placedBoxes.length > 0 || li === 0) {
         layers.push({
           layerIndex: li,
           zStart,
-          height: round3(layerHeight),
+          height: round3(layerTop - zStart),
           boxType: 'Mixed',
           boxes: placedBoxes,
-          unevenSupport: unevenBelow && placedBoxes.length > 0,
           areaUtilizationPct: Math.min(100, round1((areaUsed / deckArea) * 100)),
         });
       }
-      zCursor = round3(zCursor + layerHeight);
+      zCursor = round3(Math.max(zCursor, layerTop));
     }
 
     const usedHeight = round3(maxBoxTop);
@@ -398,7 +394,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       overflowCount: totalOverflow,
       blockedTagCount: blockedTags,
     };
-  }, [simBoxes, layerCount, boxMap, settings, supplier, deliveryPoint]);
+  }, [simBoxes, layerCount, boxMap, toStackInput, settings, supplier, deliveryPoint]);
 
   const isDirty = layoutSignature(simBoxes) !== layoutSignature(activeSavedPattern?.boxes ?? []) ||
     (Boolean(activeSavedPattern) && activeSavedPattern?.noPalletStack !== pallet.noPalletStack);
@@ -435,20 +431,14 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       const pw = settings.palletWidth;
       const pl = settings.palletLength;
 
+      const netH = getNetStackableHeight(settings);
       const footprints = footprintsForLayer(otherBoxes, layerIdx);
-      const lower = otherBoxes.filter((box) => box.layerIndex === layerIdx - 1);
-      if (layerIdx > 0 && lower.some((box) => !boxMap.get(box.boxNo.trim().toUpperCase())?.boxStackable)) return null;
-      const layerTop = Math.max(0, ...lower.map((box) => boxMap.get(box.boxNo.trim().toUpperCase())?.height ?? 0));
-      const unevenBelow = lower.some((box) =>
-        Math.abs((boxMap.get(box.boxNo.trim().toUpperCase())?.height ?? 0) - layerTop) > STACK_PLANE_TOLERANCE);
-      if (layerIdx > 0 && unevenBelow && otherBoxes.some((box) => box.layerIndex > layerIdx)) return null;
-      const heights = new Map<number, number>();
-      for (const box of otherBoxes) {
-        const height = boxMap.get(box.boxNo.trim().toUpperCase())?.height ?? 0;
-        heights.set(box.layerIndex, Math.max(heights.get(box.layerIndex) ?? 0, height));
-      }
-      heights.set(layerIdx, Math.max(heights.get(layerIdx) ?? 0, bm.height));
-      if ([...heights.values()].reduce((sum, height) => sum + height, 0) > getNetStackableHeight(settings) + 1e-4) return null;
+      const inputs = otherBoxes.flatMap((box) => toStackInput(box) ?? []);
+      const baseStack = resolveBoxStack(inputs);
+      // Boxes already flagged stay flagged; a placement must not break any box that was fine.
+      const wasValid = baseStack.map((box, index) => box.supported && box.z + inputs[index].height <= netH + 1e-4);
+      const hasUpperBoxes = inputs.some((box) => box.layerIndex > layerIdx);
+      const lowerInputs = inputs.filter((box) => box.layerIndex < layerIdx);
 
       const isPlacementValid = (
         cx: number,
@@ -464,24 +454,22 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             return false;
           }
         }
-        if (layerIdx > 0) {
-          let supported = 0;
-          for (const below of otherBoxes) {
-            if (below.layerIndex !== layerIdx - 1) continue;
-            const bbm = boxMap.get(below.boxNo.trim().toUpperCase());
-            if (!bbm?.boxStackable || Math.abs(bbm.height - layerTop) > STACK_PLANE_TOLERANCE) continue;
-            const bw = below.rotated ? bbm.length : bbm.width;
-            const bl = below.rotated ? bbm.width : bbm.length;
-            const ix = Math.max(0, Math.min(cx + cw, below.x + bw) - Math.max(cx, below.x));
-            const iy = Math.max(0, Math.min(cy + cl, below.y + bl) - Math.max(cy, below.y));
-            supported += ix * iy;
-          }
-          if (!hasEnoughBoxSupport(supported, cw * cl)) {
-            return false;
-          }
-        }
         const layer = [...footprints, { x: cx, y: cy, width: cw, length: cl }];
-        return layer.every((box) => isBoxOutwardFacing(box, layer));
+        if (!layer.every((box) => isBoxOutwardFacing(box, layer))) return false;
+        const candidate: StackInputBox = {
+          x: cx, y: cy, width: cw, length: cl, height: bm.height,
+          layerIndex: layerIdx, boxStackable: bm.boxStackable,
+        };
+        if (!hasUpperBoxes) {
+          // Nothing above this layer: only the new box's own resting height and support can change.
+          const placed = resolveBoxStack([...lowerInputs, candidate]).at(-1)!;
+          return placed.supported && placed.z + bm.height <= netH + 1e-4;
+        }
+        const next = resolveBoxStack([...inputs, candidate]);
+        const placed = next[inputs.length];
+        if (!placed.supported || placed.z + bm.height > netH + 1e-4) return false;
+        return next.slice(0, inputs.length).every((box, index) =>
+          !wasValid[index] || (box.supported && box.z + inputs[index].height <= netH + 1e-4));
       };
 
       const w0 = preferRot ? bm.length : bm.width;
@@ -517,12 +505,33 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             }
           }
         }
+        // Also try spots flush with the pallet edges and the boxes beneath: the 2 cm grid can
+        // miss them (odd-cm edges), and a flush spot avoids an overhang that blocks the next stack.
+        const lowerBoxes = inputs.filter((box) => box.layerIndex < layerIdx);
+        const xs = new Set([0, pw - cand.cw, ...lowerBoxes.flatMap((box) => [box.x, box.x + box.width - cand.cw])]);
+        const ys = new Set([0, pl - cand.cl, ...lowerBoxes.flatMap((box) => [box.y, box.y + box.length - cand.cl])]);
+        let alignedDist = Infinity;
+        let alignedSpot: { x: number; y: number; rotated: boolean } | null = null;
+        for (const ax of xs) {
+          for (const ay of ys) {
+            const rx = round3(ax);
+            const ry = round3(ay);
+            const dx = rx + cand.cw * 0.5 - targetCx;
+            const dy = ry + cand.cl * 0.5 - targetCy;
+            const distanceSquared = dx * dx + dy * dy;
+            if (distanceSquared < alignedDist && isPlacementValid(rx, ry, cand.cw, cand.cl)) {
+              alignedDist = distanceSquared;
+              alignedSpot = { x: rx, y: ry, rotated: cand.rot };
+            }
+          }
+        }
+        if (alignedSpot && (!bestSpot || Math.sqrt(alignedDist) <= Math.sqrt(bestDist) + 0.1)) return alignedSpot;
         if (bestSpot) return bestSpot;
       }
 
       return null;
     },
-    [boxMap, footprintsForLayer, settings]
+    [boxMap, footprintsForLayer, toStackInput, settings]
   );
 
   const handleDropNewBox = useCallback(

@@ -1,4 +1,4 @@
-import { findPalletStackBlock, STACK_PLANE_TOLERANCE } from './palletStacking';
+import { findPalletStackBlock, resolveBoxStack } from './palletStacking';
 import type { BoxMasterRecord } from '../types/boxMaster';
 import {
   DEFAULT_TRUCK_SETTINGS,
@@ -21,7 +21,6 @@ import {
   EPS,
   getEffectivePackingSettings,
   isBoxWithinPalletBounds,
-  isLayerSupportedBy,
   round1,
   round3,
   type BuiltLayer,
@@ -320,6 +319,7 @@ export function applySavedPatternsToOrders(
       // Consume orders and build PalletDraft matching saved pattern layout
       const layerGroups = new Map<number, LayerBoxPlacement[]>();
       const consumed: ResolvedOrderItem[] = [];
+      const flat: Array<{ layerIndex: number; box: LayerBoxPlacement }> = [];
       let hasMovedItems = false;
 
       for (const pb of pat.boxes) {
@@ -361,17 +361,29 @@ export function applySavedPatternsToOrders(
           labelEdge: pb.labelEdge,
         };
 
+        flat.push({ layerIndex: pb.layerIndex, box: placement });
         const list = layerGroups.get(pb.layerIndex);
         if (list) list.push(placement);
         else layerGroups.set(pb.layerIndex, [placement]);
       }
 
+      // Box-on-box: every box rests on the box tops beneath it rather than on a layer plane.
+      const stack = resolveBoxStack(flat.map(({ layerIndex, box }) => ({
+        x: box.x, y: box.y, width: box.width, length: box.length, height: box.height,
+        layerIndex, boxStackable: box.order.boxStackable,
+      })));
+      flat.forEach(({ box }, index) => { box.z = stack[index].z; });
+
       const sortedLayerIndices = Array.from(layerGroups.keys()).sort(
         (a, b) => a - b
       );
+      let topSoFar = 0;
       const layers: BuiltLayer[] = sortedLayerIndices.map((li) => {
         const boxes = layerGroups.get(li) ?? [];
-        const layerH = boxes.reduce((m, b) => Math.max(m, b.height), 0);
+        // Layer heights add up to the running top so layer starts stay monotonic.
+        const layerTop = boxes.reduce((m, b) => Math.max(m, (b.z ?? 0) + b.height), topSoFar);
+        const layerH = layerTop - topSoFar;
+        topSoFar = layerTop;
         const areaUsed = boxes.reduce((s, b) => s + b.width * b.length, 0);
         const boxStackable = boxes.every((b) => b.order.boxStackable);
         const noPalletStack = boxes.some((b) => b.order.noPalletStack);
@@ -394,21 +406,13 @@ export function applySavedPatternsToOrders(
           return false;
         })
       );
-      const usedHeight = round3(layers.reduce((s, l) => s + l.height, 0));
+      const usedHeight = round3(topSoFar);
       const invalid = hasBlockedTag || consumed.length !== pat.boxes.length ||
         usedHeight > getNetStackableHeight(packingSettings) + EPS ||
-        layers.some((layer, index) => {
-          const overlaps = layer.boxes.some((box, boxIndex) => layer.boxes.slice(boxIndex + 1).some(
-            (other) => boxesOverlap2D(box.x, box.y, box.width, box.length, other.x, other.y, other.width, other.length)
-          ));
-          if (overlaps || index === 0) return overlaps;
-          const lower = layers[index - 1];
-          const uneven = lower.boxes.some((box) => lower.height - box.height > STACK_PLANE_TOLERANCE);
-          if (uneven && index !== layers.length - 1) return true;
-          if (!lower.boxStackable || !isLayerSupportedBy(layer, lower, true)) return true;
-          if (uneven) layer.unevenSupport = true;
-          return false;
-        });
+        stack.some((box) => !box.supported) ||
+        layers.some((layer) => layer.boxes.some((box, boxIndex) => layer.boxes.slice(boxIndex + 1).some(
+          (other) => boxesOverlap2D(box.x, box.y, box.width, box.length, other.x, other.y, other.width, other.length)
+        )));
       if (invalid) {
         consumed.forEach((order) => order.qtyBox++);
         break;

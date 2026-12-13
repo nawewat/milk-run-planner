@@ -1,4 +1,4 @@
-import { findPalletStackBlock } from '../palletStacking';
+import { findPalletStackBlock, resolveBoxStack } from '../palletStacking';
 import { planningSettingsForVehicle, vehiclesForSettings } from '../../types/vehicleMaster';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOX_MASTERS, type BoxMasterRecord } from '../../types/boxMaster';
@@ -140,13 +140,16 @@ function assertAllPlanInvariants(
             eff.palletWidth + BOUND_EPS
           );
 
-          // Physical support invariant on 6W pallets: upper boxes must rest >= 85% on flush boxes below
+          // Physical support invariant on 6W pallets: upper boxes must rest >= 85% on flush boxes below.
+          // Saved patterns stack box-on-box, so a box may rest on boxes from any lower layer.
+          const boxOnBox = pallet.primaryBoxType === 'Pattern';
           if (!pallet.isFloorZone && lIdx > 0) {
-            const belowLayer = pallet.layers[lIdx - 1];
+            const belowBoxes = boxOnBox
+              ? pallet.layers.slice(0, lIdx).flatMap((lower) => lower.boxes)
+              : pallet.layers[lIdx - 1].boxes;
             const boxArea = box.width * box.length;
             let supportedArea = 0;
-            for (const lb of belowLayer.boxes) {
-              if (Math.abs(lb.z + lb.height - box.z) > 0.025) continue;
+            for (const lb of belowBoxes) {
               const ix = Math.max(
                 0,
                 Math.min(box.x + box.width, lb.x + lb.width) -
@@ -157,6 +160,9 @@ function assertAllPlanInvariants(
                 Math.min(box.y + box.length, lb.y + lb.length) -
                   Math.max(box.y, lb.y)
               );
+              // No box may pass through a lower box it covers.
+              if (ix * iy > 1e-9) expect(lb.z + lb.height).toBeLessThanOrEqual(box.z + 1e-3);
+              if (Math.abs(lb.z + lb.height - box.z) > 0.025) continue;
               supportedArea += ix * iy;
             }
             expect(supportedArea).toBeGreaterThanOrEqual(boxArea * 0.85 - 1e-3);
@@ -165,7 +171,11 @@ function assertAllPlanInvariants(
             eff.palletLength + BOUND_EPS
           );
           expect(box.z).toBeGreaterThanOrEqual(-BOUND_EPS);
-          expect(Math.abs(box.z - layer.zStart)).toBeLessThanOrEqual(1e-3);
+          if (pallet.primaryBoxType === 'Pattern') {
+            expect(box.z + box.height).toBeLessThanOrEqual(layer.zStart + layer.height + 1e-3);
+          } else {
+            expect(Math.abs(box.z - layer.zStart)).toBeLessThanOrEqual(1e-3);
+          }
           expect(box.z + box.height).toBeLessThanOrEqual(netH + BOUND_EPS);
 
           // On 6W pallets, every box MUST have an unobstructed outward-facing label edge
@@ -198,7 +208,9 @@ function assertAllPlanInvariants(
           expect(lIdx).toBe(pallet.layers.length - 1);
         }
 
-        expect(Math.abs(layer.height - maxBoxH)).toBeLessThanOrEqual(1e-3);
+        if (pallet.primaryBoxType !== 'Pattern') {
+          expect(Math.abs(layer.height - maxBoxH)).toBeLessThanOrEqual(1e-3);
+        }
         expectedZ = Math.round((expectedZ + layer.height) * 1000) / 1000;
       }
 
@@ -915,5 +927,72 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
     );
     expect(supBPallets.length).toBe(1);
     expect(supBPallets[0].layers.reduce((s, l) => s + l.boxes.length, 0)).toBe(2);
+  });
+
+  it('stacks box-on-box: each box rests on the box beneath it instead of one plane per layer', () => {
+    const box = (x: number, height: number, layerIndex: number, extra: Partial<{ width: number; boxStackable: boolean }> = {}) =>
+      ({ x, y: 0, width: 0.3, length: 0.3, height, layerIndex, boxStackable: true, ...extra });
+    const [low, high, onLow, onHigh, straddle] = resolveBoxStack([
+      box(0, 0.25, 0), box(0.3, 0.30, 0),
+      box(0, 0.30, 1), box(0.3, 0.25, 1),
+      box(0.15, 0.2, 1),
+    ]);
+    expect(low).toMatchObject({ z: 0, supported: true });
+    expect(high).toMatchObject({ z: 0, supported: true });
+    expect(onLow).toMatchObject({ z: 0.25, supported: true });
+    expect(onHigh).toMatchObject({ z: 0.30, supported: true });
+    // Half on the tall box only: 50% contact is below the 85% support rule.
+    expect(straddle).toMatchObject({ z: 0.30, supported: false });
+
+    // A layer with no boxes between does not leave the upper box floating.
+    expect(resolveBoxStack([box(0, 0.25, 0), box(0, 0.2, 2)])[1]).toMatchObject({ z: 0.25, supported: true });
+    // A box above the first layer needs a box beneath it; it does not drop to the deck.
+    expect(resolveBoxStack([box(0, 0.25, 0), box(0.6, 0.2, 1)])[1]).toMatchObject({ z: 0, supported: false });
+    // Nothing may rest on a box that is not stackable.
+    expect(resolveBoxStack([box(0, 0.25, 0, { boxStackable: false }), box(0, 0.2, 1)])[1].supported).toBe(false);
+    // Uneven boxes that reach the same top again support a wide box across both.
+    const wide = resolveBoxStack([
+      box(0, 0.25, 0), box(0.3, 0.30, 0), box(0, 0.30, 1), box(0.3, 0.25, 1), box(0, 0.2, 2, { width: 0.6 }),
+    ])[4];
+    expect(wide).toMatchObject({ z: 0.55, supported: true });
+  });
+
+  it('applies a saved box-on-box pattern with per-box heights through truck planning', () => {
+    const masters: BoxMasterRecord[] = [
+      { ...DEFAULT_BOX_MASTERS[0], id: 'low', boxNo: 'LOW', width: 0.30, length: 0.30, height: 0.25, boxStackable: true, noPalletStack: false },
+      { ...DEFAULT_BOX_MASTERS[0], id: 'high', boxNo: 'HIGH', width: 0.30, length: 0.30, height: 0.30, boxStackable: true, noPalletStack: false },
+      { ...DEFAULT_BOX_MASTERS[0], id: 'wide', boxNo: 'WIDE', width: 0.60, length: 0.30, height: 0.20, boxStackable: true, noPalletStack: false },
+    ];
+    const byNo = new Map(masters.map((master) => [master.boxNo, master]));
+    const at = (boxNo: string, x: number, layerIndex: number) => {
+      const master = byNo.get(boxNo)!;
+      return { ...master, x, y: 0, z: 0, layerIndex, labelEdge: 'front' as const, rotated: false };
+    };
+    const pattern: PalletPatternTemplate = {
+      id: 'box-on-box', supplier: 'SUP-B', deliveryPoint: '7D', items: [], usedHeight: 0.75,
+      noPalletStack: false, updatedAt: '2026-12-13T00:00:00Z',
+      boxes: [at('LOW', 0, 0), at('HIGH', 0.3, 0), at('HIGH', 0, 1), at('LOW', 0.3, 1), at('WIDE', 0, 2)],
+    };
+    const fg: FgMasterRecord[] = masters.map((master) => ({
+      id: master.id, fgCode: master.boxNo, partName: master.boxNo, boxNo: master.boxNo, supplier: 'SUP-B',
+    }));
+    const orders: OrderRow[] = [
+      { id: 'o-low', fgCode: 'LOW', partName: 'LOW', qtyBox: 2, binTime: '08:00', deliveryPoint: '7D' },
+      { id: 'o-high', fgCode: 'HIGH', partName: 'HIGH', qtyBox: 2, binTime: '08:00', deliveryPoint: '7D' },
+      { id: 'o-wide', fgCode: 'WIDE', partName: 'WIDE', qtyBox: 1, binTime: '08:00', deliveryPoint: '7D' },
+    ];
+    const plan = calculateMilkRunPlan(orders, fg, masters, DEFAULT_TRUCK_SETTINGS, [pattern]);
+    assertAllPlanInvariants(plan, orders);
+    const pallets = plan.rounds.flatMap((round) => round.pallets);
+    expect(pallets).toHaveLength(1);
+    const [applied] = pallets;
+    expect(applied.primaryBoxType).toBe('Pattern');
+    const placed = applied.layers.flatMap((layer) => layer.boxes);
+    const zOf = (boxNo: string, x: number) =>
+      placed.filter((box) => box.boxNo === boxNo && Math.abs(box.x - x) < 1e-6).map((box) => box.z);
+    expect(zOf('HIGH', 0)).toEqual([0.25]);
+    expect(zOf('LOW', 0.3)).toEqual([0.30]);
+    expect(zOf('WIDE', 0)).toEqual([0.55]);
+    expect(applied.usedHeight).toBeCloseTo(0.75, 3);
   });
 });

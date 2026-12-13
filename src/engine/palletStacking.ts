@@ -56,3 +56,55 @@ export function findPalletStackBlock(layers: readonly SurfaceLayer[]): PalletSta
     return 'limited-surface';
   }
 }
+
+export interface StackInputBox {
+  x: number;
+  y: number;
+  width: number;
+  length: number;
+  height: number;
+  /** Placement order: a box rests on boxes from lower layer indexes only. */
+  layerIndex: number;
+  boxStackable: boolean;
+}
+
+export interface ResolvedStackBox {
+  /** Height of the box bottom above the pallet deck. */
+  z: number;
+  /** True when the box rests on the deck or on enough stackable box tops. */
+  supported: boolean;
+  /** Index of every box whose top touches this box's bottom. */
+  restsOn: number[];
+}
+
+/**
+ * Box-on-box stacking: each box drops onto the highest box top under its footprint
+ * (from lower layer indexes), instead of onto one shared plane per layer. Layer 0 stands
+ * on the pallet deck; a higher-layer box with nothing beneath it is unsupported. Boxes of different heights can share
+ * a layer, and each box above them sits directly on the box it covers.
+ */
+export function resolveBoxStack(boxes: readonly StackInputBox[]): ResolvedStackBox[] {
+  const result: ResolvedStackBox[] = boxes.map(() => ({ z: 0, supported: true, restsOn: [] }));
+  const order = boxes.map((_, index) => index).sort((a, b) => boxes[a].layerIndex - boxes[b].layerIndex || a - b);
+  for (const index of order) {
+    const box = boxes[index];
+    const beneath = order.filter((other) =>
+      boxes[other].layerIndex < box.layerIndex && overlapArea(box, boxes[other]) > AREA_TOLERANCE);
+    // Only the first layer stands on the deck; a box in a higher layer needs boxes beneath it.
+    if (!beneath.length) {
+      result[index].supported = box.layerIndex === 0;
+      continue;
+    }
+    const z = Math.max(...beneath.map((other) => result[other].z + boxes[other].height));
+    const restsOn = beneath.filter((other) =>
+      Math.abs(result[other].z + boxes[other].height - z) <= STACK_PLANE_TOLERANCE);
+    const supportedArea = restsOn.reduce((area, other) => area + overlapArea(box, boxes[other]), 0);
+    result[index] = {
+      z: Math.round(z * 1000) / 1000,
+      restsOn,
+      supported: restsOn.every((other) => boxes[other].boxStackable) &&
+        hasEnoughBoxSupport(supportedArea, box.width * box.length),
+    };
+  }
+  return result;
+}

@@ -30,6 +30,8 @@ export interface LayerBoxPlacement {
   height: number;
   rotated: boolean;
   labelEdge: LabelEdge;
+  /** Absolute bottom height above the deck for box-on-box patterns; defaults to the layer start. */
+  z?: number;
 }
 
 export interface BuiltLayer {
@@ -2233,7 +2235,7 @@ export function materializeLayerBoxes(
   layerIndex: number,
   zStart: number
 ): PlacedBox[] {
-  const z = round3(zStart);
+  const layerZ = round3(zStart);
   const safeBin = binTime.replace(/[^a-zA-Z0-9]/g, '');
   return layer.boxes.map((b, boxIdx) => ({
     id: `bt${safeBin}-p${palletNumber}-l${layerIndex}-b${boxIdx}-${b.order.id}`,
@@ -2250,7 +2252,7 @@ export function materializeLayerBoxes(
     noPalletStack: b.order.noPalletStack,
     x: roundCoord(b.x),
     y: roundCoord(b.y),
-    z,
+    z: b.z === undefined ? layerZ : round3(b.z),
     width: roundCoord(b.width),
     length: roundCoord(b.length),
     height: roundCoord(b.height),
