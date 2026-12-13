@@ -201,17 +201,28 @@ export function drawIsometricBoxOnCanvas(
       ctx.lineTo(...b);
       ctx.stroke();
     };
-    const { base, deckHeight, hookRail, tube } = rackFrame(bw, bl, bh);
-    const railHeights = [deckHeight + tube / 2, deckHeight + (bh - deckHeight) * 0.36, bh / 2 + hookRail, bh - tube / 2];
-    for (const part of base) {
+    const { base, core, wheels, casterForks, deckHeight, hookRail, tube } = rackFrame(bw, bl, bh);
+    const railHeights = [deckHeight + tube / 2, bh / 2 + hookRail, bh - tube / 2];
+    const drawPart = (part: { width: number; height: number; length: number; x: number; y: number; z: number }, color: string) => {
       const x0 = bw / 2 + part.x - part.width / 2;
       const x1 = x0 + part.width;
+      const y0 = bl / 2 + part.z - part.length / 2;
+      const y1 = y0 + part.length;
       const bottom = bh / 2 + part.y - part.height / 2;
       const top = bottom + part.height;
-      drawPoly([p(x0, 0, top), p(x1, 0, top), p(x1, bl, top), p(x0, bl, top)], footColor, rimStroke);
-      drawPoly([p(x0, bl, top), p(x1, bl, top), p(x1, bl, bottom), p(x0, bl, bottom)], footColor, rimStroke);
-      drawPoly([p(x1, 0, top), p(x1, bl, top), p(x1, bl, bottom), p(x1, 0, bottom)], shade(footColor, 0.75), rimStroke);
-    }
+      drawPoly([p(x0, y0, top), p(x1, y0, top), p(x1, y1, top), p(x0, y1, top)], color, rimStroke);
+      drawPoly([p(x0, y1, top), p(x1, y1, top), p(x1, y1, bottom), p(x0, y1, bottom)], color, rimStroke);
+      drawPoly([p(x1, y0, top), p(x1, y1, top), p(x1, y1, bottom), p(x1, y0, bottom)], shade(color, 0.75), rimStroke);
+    };
+    // Back casters first, then the skid and pocket linings, then the front casters.
+    const wheelParts = wheels.map((wheel) => ({ width: wheel.width, height: wheel.radius * 2, length: wheel.radius * 2, x: wheel.x, y: wheel.y, z: wheel.z }));
+    const behind = (part: { x: number; z: number }) => part.z < 0 || part.x < 0;
+    for (const part of casterForks.filter(behind)) drawPart(part, frame);
+    for (const part of wheelParts.filter(behind)) drawPart(part, '#16181b');
+    for (const part of core) drawPart(part, '#1d1f22');
+    for (const part of base) drawPart(part, footColor);
+    for (const part of casterForks.filter((part) => !behind(part))) drawPart(part, frame);
+    for (const part of wheelParts.filter((part) => !behind(part))) drawPart(part, '#16181b');
     const filmTop = bh / 2 + hookRail;
     drawPoly([p(0, bl, filmTop), p(bw, bl, filmTop), p(bw, bl, deckHeight), p(0, bl, deckHeight)], '#5f6a73', '#3f4a52');
     drawPoly([p(bw, 0, filmTop), p(bw, bl, filmTop), p(bw, bl, deckHeight), p(bw, 0, deckHeight)], '#4b565f', '#3f4a52');

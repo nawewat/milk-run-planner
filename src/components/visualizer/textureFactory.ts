@@ -816,7 +816,7 @@ export class BoxTextureFactory {
     addParts(hooks, frameMat);
     addParts(base, steel(baseTone));
 
-    // Dark wheel wells behind the skirt slots, and the caster wheels inside.
+    // Dark fork pocket linings, and the caster wheels at the corners.
     const shadowMat = new THREE.MeshStandardMaterial({
       color: '#1d1f22', roughness: 0.9, metalness: 0,
       transparent: dimmed, opacity: dimmed ? 0.15 : 1, depthWrite: !dimmed,
@@ -826,7 +826,7 @@ export class BoxTextureFactory {
       transparent: dimmed, opacity: dimmed ? 0.15 : 1, depthWrite: !dimmed,
     });
     this.materialPool.push(shadowMat, rubber);
-    addParts([core], shadowMat);
+    addParts(core, shadowMat);
     addParts(casterForks, frameMat);
     const wheelGeos = wheels.map((wheel) => new THREE.CylinderGeometry(wheel.radius, wheel.radius, wheel.width, 16)
       .rotateZ(Math.PI / 2).translate(wheel.x, wheel.y, wheel.z));

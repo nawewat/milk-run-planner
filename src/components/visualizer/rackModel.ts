@@ -24,8 +24,8 @@ export function rackColors(rimColor?: string, baseColor?: string) {
 /**
  * Steel transport rack as used on site (centered at the origin, y up): forklift base,
  * four corner posts, a double top rail on the long sides with a row of hanging hooks,
- * a middle post on each long side, side rails, and a base skirt with hidden caster wheels
- * (racks roll and stand straight on the truck floor, not on a pallet).
+ * a middle post on each long side, and a skid with two fork pockets on four
+ * corner caster wheels (racks roll and stand straight on the truck floor, not on a pallet).
  */
 export function rackFrame(width: number, length: number, height: number) {
   const tube = Math.min(0.045, Math.min(width, length, height) * 0.09);
@@ -37,10 +37,12 @@ export function rackFrame(width: number, length: number, height: number) {
   const rails: RackPart[] = [];
   const hooks: RackPart[] = [];
 
-  // Wheeled base: casters hidden inside a steel channel skirt with dark slots.
-  const deckHeight = Math.min(0.17, height * 0.1);
+  // Base: four caster wheels at the corners carry a steel skid with two fork pockets.
+  const wheelRadius = Math.min(0.055, height * 0.035);
+  const casterHeight = wheelRadius * 2 + Math.min(0.035, wheelRadius * 0.7);
+  const skidHeight = Math.min(0.13, height * 0.08);
+  const deckHeight = casterHeight + skidHeight;
   const plate = Math.min(tube * 0.45, 0.02);
-  const wheelRadius = Math.min(0.05, deckHeight * 0.3);
 
   // Horizontal ring of rails around all four sides at height y.
   const ring = (y: number, size = tube) => {
@@ -59,7 +61,6 @@ export function rackFrame(width: number, length: number, height: number) {
   }
   ring(floor + deckHeight + tube / 2);
   ring(top);
-  ring(floor + deckHeight + (height - deckHeight) * 0.4, tube * 0.8);
 
   // Long sides: a lower top rail with a comb of hooks hanging between the two top rails,
   // and middle posts that split the side into panels.
@@ -96,37 +97,49 @@ export function rackFrame(width: number, length: number, height: number) {
   }
 
   const base: RackPart[] = [];
-  const skirtBottom = floor + wheelRadius * 0.7;
-  const barH = Math.max(0.02, tube * 0.6);
-  // Bottom bar of the skirt, and the deck plate on top.
-  for (const side of [-1, 1]) {
-    base.push({ width, height: barH, length: tube, x: 0, y: skirtBottom + barH / 2, z: side * z });
-    base.push({ width: tube, height: barH, length, x: side * x, y: skirtBottom + barH / 2, z: 0 });
-  }
+  const skidBottom = floor + casterHeight;
+  const skidCenter = skidBottom + skidHeight / 2;
+  // Two fork pockets run across the short side, so they open on both long faces.
+  const pocketW = Math.min(0.24, longSpan * 0.17);
+  const pocketH = skidHeight * 0.6;
+  const band = (skidHeight - pocketH) / 2;
+  const pocketCenter = longSpan * 0.26;
+  const shortSpan = longOnX ? length : width;
+  const alongLong = (from: number, to: number, y: number, h: number): RackPart => longOnX
+    ? { width: to - from, height: h, length: shortSpan, x: (from + to) / 2, y, z: 0 }
+    : { width: shortSpan, height: h, length: to - from, x: 0, y, z: (from + to) / 2 };
+  const half = longSpan / 2;
+  // Bands above and below the pockets, and solid blocks between them.
+  base.push(alongLong(-half, half, skidBottom + band / 2, band));
+  base.push(alongLong(-half, half, skidBottom + skidHeight - band / 2, band));
+  for (const [from, to] of [
+    [-half, -pocketCenter - pocketW / 2],
+    [-pocketCenter + pocketW / 2, pocketCenter - pocketW / 2],
+    [pocketCenter + pocketW / 2, half],
+  ]) base.push(alongLong(from, to, skidCenter, pocketH));
   base.push({ width, length, height: plate, x: 0, y: floor + deckHeight - plate / 2, z: 0 });
-  // Vertical webs between the bars leave a row of dark slots along every side.
-  const skirtH = floor + deckHeight - skirtBottom;
-  const webs = (span: number) => Math.max(2, Math.round(span / 0.3));
-  for (const side of [-1, 1]) {
-    const nx = webs(width);
-    for (let i = 0; i <= nx; i++) {
-      base.push({ width: tube, height: skirtH, length: tube, x: -x + (i / nx) * 2 * x, y: skirtBottom + skirtH / 2, z: side * z });
-    }
-    const nz = webs(length);
-    for (let i = 1; i < nz; i++) {
-      base.push({ width: tube, height: skirtH, length: tube, x: side * x, y: skirtBottom + skirtH / 2, z: -z + (i / nz) * 2 * z });
-    }
-  }
-  // Dark core behind the slots (wheel wells), and four casters inside the corners.
-  const core = { width: width - tube * 1.6, length: length - tube * 1.6, height: skirtH, x: 0, y: skirtBottom + skirtH / 2, z: 0 };
-  const inset = Math.min(0.14, width * 0.12, length * 0.12);
+  // Dark lining inside each pocket so it reads as an opening.
+  const core: RackPart[] = [-1, 1].map((side) => alongLong(
+    side * pocketCenter - pocketW / 2 + 0.004, side * pocketCenter + pocketW / 2 - 0.004, skidCenter, pocketH - 0.008));
+
+  // Four swivel casters at the corners, under the skid.
+  const inset = Math.min(0.1, width * 0.1, length * 0.1);
   const wheels = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => ({
     x: sx * (width / 2 - inset), z: sz * (length / 2 - inset), y: floor + wheelRadius, radius: wheelRadius, width: wheelRadius * 0.8,
   })));
-  const casterForks = wheels.map((wheel) => ({
-    width: wheel.width * 1.6, length: wheel.radius * 1.4, height: floor + deckHeight - (wheel.y + wheel.radius * 0.2),
-    x: wheel.x, y: (floor + deckHeight + wheel.y + wheel.radius * 0.2) / 2, z: wheel.z,
-  }));
+  const casterForks = wheels.flatMap((wheel) => {
+    const forkTop = skidBottom;
+    const plateH = Math.min(0.012, (casterHeight - wheel.radius * 2) * 0.5);
+    return [
+      // Mounting plate and swivel under the skid
+      { width: wheel.radius * 2.2, length: wheel.radius * 2.2, height: plateH, x: wheel.x, y: forkTop - plateH / 2, z: wheel.z },
+      // Fork legs either side of the wheel, down to the axle
+      ...[-1, 1].map((side) => ({
+        width: 0.008, length: wheel.radius * 1.1, height: forkTop - plateH - wheel.y,
+        x: wheel.x + side * (wheel.width / 2 + 0.006), y: (forkTop - plateH + wheel.y) / 2, z: wheel.z,
+      })),
+    ];
+  });
 
   return { tube, rails, hooks, base, core, wheels, casterForks, deckHeight, hookRail };
 }
