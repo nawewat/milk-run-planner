@@ -26,6 +26,11 @@ export interface PalletPreset {
   screen: PalletScreenSides;
 }
 
+/** Matte black of the plastic grid pallets used on site. */
+export const PLASTIC_PALLET_COLOR = '#222326';
+/** Navy default of earlier versions; saved settings still holding it move to the matte black. */
+export const LEGACY_PLASTIC_PALLET_COLOR = '#1e293b';
+
 export const DEFAULT_PALLET_PRESETS: PalletPreset[] = [
   {
     id: 'preset-wood-std',
@@ -48,7 +53,7 @@ export const DEFAULT_PALLET_PRESETS: PalletPreset[] = [
     length: 1.20,
     baseHeight: 0.13,
     maxTotalHeight: 1.23,
-    bgColor: '#1e293b',
+    bgColor: PLASTIC_PALLET_COLOR,
     textColor: '#ffffff',
     screenBgColor: 'transparent',
     screen: { front: 'TGT1-G', back: 'TGT1-G', left: 'TGT1-G', right: 'TGT1-G' },
@@ -130,7 +135,7 @@ export const DEFAULT_TRUCK_SETTINGS: PalletSettings = {
   usePalletBase: true,
   palletBaseHeight: 0.13,
   palletStyle: 'plastic',
-  palletColor: '#1e293b',
+  palletColor: PLASTIC_PALLET_COLOR,
   palletScreenTextColor: '#ffffff',
   palletScreenBgColor: 'transparent',
   palletScreen: { front: 'TGT1-G', back: 'TGT1-G', left: 'TGT1-G', right: 'TGT1-G' },

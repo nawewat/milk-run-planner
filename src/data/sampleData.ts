@@ -8,6 +8,8 @@ import {
   type Truck4WSettings,
   type Truck6WSettings,
   type VehicleType,
+  LEGACY_PLASTIC_PALLET_COLOR,
+  PLASTIC_PALLET_COLOR,
 } from '../types/milkrun';
 
 export const ORDER_STORAGE_KEY = 'milkrun-orders-v2';
@@ -186,7 +188,8 @@ export function loadSettings(): PalletSettings {
           ? s.palletStyle
           : DEFAULT_TRUCK_SETTINGS.palletStyle,
       palletColor:
-        typeof s.palletColor === 'string' && s.palletColor.trim()
+        typeof s.palletColor === 'string' && s.palletColor.trim() &&
+        s.palletColor.toLowerCase() !== LEGACY_PLASTIC_PALLET_COLOR
           ? s.palletColor
           : DEFAULT_TRUCK_SETTINGS.palletColor,
       palletScreenTextColor:
@@ -203,7 +206,8 @@ export function loadSettings(): PalletSettings {
           : DEFAULT_TRUCK_SETTINGS.palletScreen,
       palletPresets:
         Array.isArray(s.palletPresets) && s.palletPresets.length > 0
-          ? s.palletPresets
+          ? s.palletPresets.map((preset) => preset.bgColor?.toLowerCase() === LEGACY_PLASTIC_PALLET_COLOR
+            ? { ...preset, bgColor: PLASTIC_PALLET_COLOR } : preset)
           : DEFAULT_TRUCK_SETTINGS.palletPresets,
       selectedPalletPresetId:
         typeof s.selectedPalletPresetId === 'string' && s.selectedPalletPresetId.trim()
