@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rackFrame } from './rackModel';
+import { RACK_BASE_COLOR, RACK_FRAME_COLOR, rackFrame } from './rackModel';
 import { isRackType } from '../../types/rack';
 import { getVehicleFloorSettings, PLASTIC_PALLET_COLOR } from '../../types/milkrun';
 import type {
@@ -612,6 +612,9 @@ export interface BoxMaterialOptions {
   highlighted?: boolean;
 }
 
+/** Rim/base colours a new Box Master row starts with; on a rack they mean "not set". */
+const DEFAULT_BOX_TRIM_COLORS = new Set(['#2b2e33', '#1a1b1f']);
+
 /** Width of the middle leg on each side of a plastic pallet, which carries the side label. */
 const PLASTIC_CENTER_LEG_WIDTH = 0.26;
 
@@ -793,45 +796,71 @@ export class BoxTextureFactory {
     }
 
     const rack = new THREE.Group();
-    const { tube, rails, base, deckHeight } = rackFrame(width, length, height);
-    const addFrame = (parts: typeof rails, color: string) => {
+    const { tube, rails, hooks, cargo, base, deckHeight, hookRail } = rackFrame(width, length, height);
+    const addParts = (parts: typeof rails, material: THREE.Material) => {
       const geometries = parts.map(part =>
         new THREE.BoxGeometry(part.width, part.height, part.length).translate(part.x, part.y, part.z),
       );
       const geometry = mergeGeometries(geometries);
       geometries.forEach(part => part.dispose());
+      rack.add(new THREE.Mesh(geometry, material));
+    };
+    const steel = (color: string) => {
       const material = new THREE.MeshStandardMaterial({
-        color, roughness: 0.64, metalness: 0.24,
+        color, roughness: 0.6, metalness: 0.2,
         transparent: dimmed, opacity: dimmed ? 0.22 : 1, depthWrite: !dimmed,
       });
       this.materialPool.push(material);
-      rack.add(new THREE.Mesh(geometry, material));
+      return material;
     };
-    const frameColor = rimColor || '#ad9462';
-    addFrame(rails, frameColor);
-    addFrame(base, baseColor || frameColor);
+    // A rim/base colour left at the box defaults means "not set": use the site rack cream.
+    const frameColor = rimColor && !DEFAULT_BOX_TRIM_COLORS.has(rimColor.toLowerCase()) ? rimColor : RACK_FRAME_COLOR;
+    const baseTone = baseColor && !DEFAULT_BOX_TRIM_COLORS.has(baseColor.toLowerCase()) ? baseColor : RACK_BASE_COLOR;
+    const frameMat = steel(frameColor);
+    addParts(rails, frameMat);
+    addParts(hooks, frameMat);
+    addParts(base, steel(baseTone));
 
-    const loadSize = { width: width - 2.4 * tube, length: length - 2.4 * tube, height: height * 0.88 - deckHeight };
-    const wrap = this.getProceduralTexture('rack-wrap', 192, 192, (ctx, w, h) => {
-      const gradient = ctx.createLinearGradient(0, 0, w, 0);
-      gradient.addColorStop(0, '#49545c');
-      gradient.addColorStop(0.35, '#77838a');
-      gradient.addColorStop(0.7, '#465159');
-      gradient.addColorStop(1, '#637076');
-      ctx.fillStyle = gradient;
+    const cargoMat = new THREE.MeshStandardMaterial({
+      color: '#2a3035', roughness: 0.4, metalness: 0.1,
+      transparent: true, opacity: dimmed ? 0.12 : 0.9, depthWrite: !dimmed,
+    });
+    this.materialPool.push(cargoMat);
+    addParts(cargo, cargoMat);
+
+    // Clear stretch film: mostly see-through with bright wrinkles and dark creases.
+    const loadSize = {
+      width: width - 1.2 * tube, length: length - 1.2 * tube,
+      height: hookRail - (-height / 2 + deckHeight),
+    };
+    const wrap = this.getProceduralTexture('rack-film-v3', 256, 256, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = 'rgba(200, 212, 222, 0.3)';
       ctx.fillRect(0, 0, w, h);
-      for (let x = 3; x < w; x += 9) {
-        ctx.fillStyle = x % 2 ? '#dbe9ef29' : '#151b1e35';
-        ctx.fillRect(x, 0, 2, h);
+      let seed = 7;
+      const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      for (let i = 0; i < 60; i++) {
+        const x0 = rand() * w;
+        const bright = rand() > 0.35;
+        ctx.strokeStyle = bright
+          ? `rgba(255, 255, 255, ${0.25 + rand() * 0.45})`
+          : `rgba(18, 24, 30, ${0.2 + rand() * 0.25})`;
+        ctx.lineWidth = 1 + rand() * (bright ? 4 : 3);
+        ctx.beginPath();
+        ctx.moveTo(x0, 0);
+        ctx.bezierCurveTo(x0 + (rand() - 0.5) * 30, h * 0.33, x0 + (rand() - 0.5) * 30, h * 0.66, x0 + (rand() - 0.5) * 18, h);
+        ctx.stroke();
       }
     });
+    wrap.wrapS = THREE.RepeatWrapping;
     const film = new THREE.MeshStandardMaterial({
-      map: wrap, color: '#bac3cb', roughness: 0.35,
-      transparent: true, opacity: dimmed ? 0.13 : 0.87, depthWrite: false,
+      map: wrap, color: '#ffffff', roughness: 0.12, metalness: 0,
+      transparent: true, opacity: dimmed ? 0.25 : 1, depthWrite: false, side: THREE.DoubleSide,
     });
     this.materialPool.push(film);
     const load = new THREE.Mesh(new THREE.BoxGeometry(loadSize.width, loadSize.height, loadSize.length), film);
     load.position.y = -height / 2 + deckHeight + loadSize.height / 2;
+    load.renderOrder = 2;
     rack.add(load);
 
     const side = options.labelEdge;
