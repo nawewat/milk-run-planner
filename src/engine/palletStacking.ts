@@ -16,7 +16,9 @@ interface SurfaceBox {
   height: number;
   z?: number;
   noPalletStack?: boolean;
-  order?: { noPalletStack: boolean };
+  /** false: nothing may rest on this box, a pallet included. */
+  boxStackable?: boolean;
+  order?: { noPalletStack: boolean; boxStackable?: boolean };
 }
 
 interface SurfaceLayer {
@@ -49,7 +51,8 @@ export function findPalletStackBlock(layers: readonly SurfaceLayer[]): PalletSta
     if (covered + AREA_TOLERANCE < below.width * below.length) return 'uneven-top';
   }
   if (loaded.some((layer) => layer.unevenSupport)) return 'uneven-support';
-  if (boxes.some((box) => box.noPalletStack || box.order?.noPalletStack)) return 'box-rule';
+  if (boxes.some((box) => box.noPalletStack || box.order?.noPalletStack ||
+    box.boxStackable === false || box.order?.boxStackable === false)) return 'box-rule';
   const last = loaded[loaded.length - 1];
   const previous = loaded.at(-2);
   if (last.areaUtilizationPct < (previous ? previous.areaUtilizationPct * 0.72 : 55) - AREA_TOLERANCE) {

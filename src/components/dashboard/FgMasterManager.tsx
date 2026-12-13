@@ -329,28 +329,19 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                   const box = boxByCode.get(rec.boxNo.trim().toUpperCase());
                   return (
                     <tr key={rec.id}>
-                      <td data-label={t('colFgCode')} className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                      <td data-label={t('colFgCode')} className="whitespace-nowrap font-mono font-bold text-slate-900 dark:text-slate-100">
                         {rec.fgCode}
                       </td>
                       <td data-label={t('colPartName')} className="text-slate-800 dark:text-slate-200">
                         {rec.partName}
                       </td>
-                      <td data-label={t('supplier')}>
-                        <input
-                          type="text"
-                          value={rec.supplier}
-                          onChange={(e) =>
-                            onUpdateFg({ ...rec, supplier: e.target.value })
-                          }
-                          aria-label={t('supplier')} placeholder="Supplier..."
-                          className="input-compact w-40 font-mono text-[11px]"
-                        />
-                        {rec.supplier.length > 12 && <div className="col-start-2 mt-1 max-w-48 wrap-anywhere">{rec.supplier}</div>}
+                      <td data-label={t('supplier')} className="whitespace-nowrap text-slate-700 dark:text-slate-300">
+                        {rec.supplier || '—'}
                       </td>
-                      <td data-label={t('colBoxNo')} className="font-mono font-semibold text-teal-600 dark:text-teal-400">
+                      <td data-label={t('colBoxNo')} className="whitespace-nowrap font-mono font-semibold text-teal-600 dark:text-teal-400">
                         {rec.boxNo}
                       </td>
-                      <td data-label={t('colBoxType')}>
+                      <td data-label={t('colBoxType')} className="whitespace-nowrap">
                         {box ? (
                           <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                             {box.boxType}
@@ -361,7 +352,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                           </span>
                         )}
                       </td>
-                      <td data-label={t('colSize')} className="font-mono text-slate-700 dark:text-slate-300">
+                      <td data-label={t('colSize')} className="whitespace-nowrap font-mono text-slate-700 dark:text-slate-300">
                         {box
                           ? `${box.width.toFixed(2)}×${box.length.toFixed(2)}×${box.height.toFixed(2)}`
                           : '—'}

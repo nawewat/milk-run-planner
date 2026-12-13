@@ -597,7 +597,6 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
               plan={plan}
               lang={lang}
               onSelectVehicle={handleSelectVehicle}
-              onOpenSettings={() => setActivePage('settings')}
               onAddOrder={handleAddOrder}
               onUpdateOrder={handleUpdateOrder}
               onDeleteOrder={handleDeleteOrder}

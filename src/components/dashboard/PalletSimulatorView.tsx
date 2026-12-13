@@ -3,7 +3,7 @@ import { ChoiceField } from '../shared/ChoiceField';
 import { FixedBoxThumbnail } from '../visualizer/Box3DPreview';
 import { findPalletStackBlock, resolveBoxStack, type StackInputBox } from '../../engine/palletStacking';
 import { getSupplierBoxCodes, palletPatternKey } from '../../types/palletPattern';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ChevronLeft,
@@ -55,6 +55,22 @@ interface SimPlacedBox {
   x: number;
   y: number;
   rotated: boolean;
+}
+
+const SNAP_DISTANCE_M = 0.03;
+
+/** The closest target within the snap distance, or the value itself. */
+function snapToNearest(value: number, targets: number[]): number {
+  let best = value;
+  let distance = SNAP_DISTANCE_M;
+  for (const target of targets) {
+    const gap = Math.abs(target - value);
+    if (gap <= distance) {
+      distance = gap;
+      best = Math.round(target * 1000) / 1000;
+    }
+  }
+  return best;
 }
 
 function round1(v: number): number {
@@ -416,6 +432,17 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     setUndoStack(undoStack.slice(0, -1));
   }, [undoStack]);
 
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const typing = event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]');
+      if (typing || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
+      event.preventDefault();
+      handleUndo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handleUndo]);
+
   const findBestValidSpot = useCallback(
     (
       boxNo: string,
@@ -505,11 +532,16 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             }
           }
         }
-        // Also try spots flush with the pallet edges and the boxes beneath: the 2 cm grid can
-        // miss them (odd-cm edges), and a flush spot avoids an overhang that blocks the next stack.
+        // Also try spots flush with the pallet edges, the boxes beneath and the boxes beside it:
+        // the 2 cm grid can miss them (odd-cm edges), and flush spots keep rows tidy and avoid
+        // an overhang that blocks the next stack.
         const lowerBoxes = inputs.filter((box) => box.layerIndex < layerIdx);
-        const xs = new Set([0, pw - cand.cw, ...lowerBoxes.flatMap((box) => [box.x, box.x + box.width - cand.cw])]);
-        const ys = new Set([0, pl - cand.cl, ...lowerBoxes.flatMap((box) => [box.y, box.y + box.length - cand.cl])]);
+        const xs = new Set([0, pw - cand.cw,
+          ...lowerBoxes.flatMap((box) => [box.x, box.x + box.width - cand.cw]),
+          ...footprints.flatMap((box) => [box.x, box.x + box.width, box.x - cand.cw, box.x + box.width - cand.cw])]);
+        const ys = new Set([0, pl - cand.cl,
+          ...lowerBoxes.flatMap((box) => [box.y, box.y + box.length - cand.cl]),
+          ...footprints.flatMap((box) => [box.y, box.y + box.length, box.y - cand.cl, box.y + box.length - cand.cl])]);
         let alignedDist = Infinity;
         let alignedSpot: { x: number; y: number; rotated: boolean } | null = null;
         for (const ax of xs) {
@@ -589,21 +621,21 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     [boxMap, findBestValidSpot]
   );
 
-  const handleMoveBox = useCallback((boxId: string, x: number, y: number) => {
+  const handleMoveBox = useCallback((boxId: string, x: number, y: number, exact = false) => {
     setSimBoxes((prev) => {
       const target = prev.find((b) => b.id === boxId);
       if (!target) return prev;
-      let nx = x;
-      let ny = y;
-      if (target.layerIndex > 0) {
-        const belowBoxes = prev.filter(
-          (b) => b.layerIndex === target.layerIndex - 1
-        );
-        for (const below of belowBoxes) {
-          if (Math.abs(nx - below.x) <= 0.03) nx = below.x;
-          if (Math.abs(ny - below.y) <= 0.03) ny = below.y;
-        }
-      }
+      const self = footprintsForLayer([target], target.layerIndex)[0];
+      if (!self) return prev;
+      // Pull the box onto nearby pallet edges and the edges of boxes beside and below it.
+      const near = [
+        ...footprintsForLayer(prev, target.layerIndex).filter((box) => box.id !== boxId),
+        ...(target.layerIndex > 0 ? footprintsForLayer(prev, target.layerIndex - 1) : []),
+      ];
+      const nx = exact ? x : snapToNearest(x, [0, settings.palletWidth - self.width, ...near.flatMap((box) =>
+        [box.x, box.x + box.width, box.x - self.width, box.x + box.width - self.width])]);
+      const ny = exact ? y : snapToNearest(y, [0, settings.palletLength - self.length, ...near.flatMap((box) =>
+        [box.y, box.y + box.length, box.y - self.length, box.y + box.length - self.length])]);
       const next = prev.map((b) => b.id === boxId ? { ...b, x: nx, y: ny } : b);
       const footprints = footprintsForLayer(next, target.layerIndex);
       if (footprints.some((box) => !isBoxOutwardFacing(box, footprints))) {
@@ -613,7 +645,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
       setPlacementNotice(false);
       return next;
     });
-  }, [footprintsForLayer]);
+  }, [footprintsForLayer, settings.palletWidth, settings.palletLength]);
 
   const handleRotateBox = (boxId: string) => {
     const target = simBoxes.find((box) => box.id === boxId);
@@ -745,6 +777,8 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
     : '';
   const activeLayerPlacedBoxes =
     pallet.layers.find((l) => l.layerIndex === activeLayerIndex)?.boxes ?? [];
+  const belowLayerPlacedBoxes =
+    pallet.layers.find((l) => l.layerIndex === activeLayerIndex - 1)?.boxes ?? [];
 
   return (
     <div className="flex min-h-0 flex-col gap-2 lg:h-full">
@@ -893,7 +927,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
                     >{isRot ? '90°' : '0°'}</button>
                     <button
                       type="button"
-                      onClick={() => handleDropNewBox(bm.boxNo, settings.palletWidth / 2, settings.palletLength / 2, isRot)}
+                      onClick={() => handleDropNewBox(bm.boxNo, 0, 0, isRot)}
                       className="grid min-h-9 min-w-8 place-items-center rounded bg-teal-700 text-white"
                       aria-label={`${t('addToPallet')} ${bm.boxNo}`}
                     ><Plus className="h-3.5 w-3.5" /></button>
@@ -1014,6 +1048,7 @@ export const PalletSimulatorView: React.FC<PalletSimulatorViewProps> = ({
             <div className={`min-h-0 min-w-0 ${mobileView === '2d' ? '' : 'hidden lg:block'}`}>
             <InteractivePalletDeck
               boxes={activeLayerPlacedBoxes}
+              belowBoxes={belowLayerPlacedBoxes}
               layerIndex={activeLayerIndex}
               settings={settings}
               selectedBoxId={selectedBoxId}

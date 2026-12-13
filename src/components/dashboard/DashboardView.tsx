@@ -9,7 +9,6 @@ import {
   ArrowUpRight,
   Box,
   CheckCircle2,
-  ClipboardList,
   Gauge,
   LayoutGrid,
   Truck,
@@ -128,11 +127,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onOpenOrders} className="btn-flat">
-            <ClipboardList className="h-3.5 w-3.5 text-slate-500" />
-            <span>{t('manageOrders')}</span>
-            <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
-          </button>
           <button
             type="button"
             disabled={!activeRound}

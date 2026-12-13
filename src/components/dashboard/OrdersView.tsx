@@ -26,7 +26,6 @@ import {
 } from '../../types/milkrun';
 import {
   downloadOrderExcelTemplate,
-  downloadOrderCsvTemplate,
   type TemplateDock,
   parseOrderExcelOrCsv,
 } from '../../utils/excelIO';
@@ -40,7 +39,6 @@ export interface OrdersViewProps {
   plan: MilkRunPlanResult;
   lang: Lang;
   onSelectVehicle: (id: string) => void;
-  onOpenSettings: () => void;
   onAddOrder: (order: Omit<OrderRow, 'id'>) => Promise<boolean>;
   onUpdateOrder: (order: OrderRow) => Promise<boolean>;
   onDeleteOrder: (id: string) => void;
@@ -91,7 +89,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   plan,
   lang,
   onSelectVehicle,
-  onOpenSettings,
   onAddOrder,
   onUpdateOrder,
   onDeleteOrder,
@@ -378,9 +375,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             </div>
 
             <VehicleSelect settings={settings} lang={lang} onChange={onSelectVehicle} />
-            <button type="button" className="btn-flat" onClick={onOpenSettings}>
-              {t('navSettings')}
-            </button>
           </div>
 
           {dateFilter === '' && filteredOrders.length > 0 && (
@@ -427,9 +421,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             </button>
 
 
-            <button type="button" onClick={() => downloadOrderCsvTemplate(fgMasters, boxMasters, templateDock)} className="btn-flat">
-              {lang === 'th' ? 'เทมเพลต CSV' : 'CSV template'}
-            </button>
             <button type="button" onClick={() => onExport('csv')} className="btn-flat">
               {lang === 'th' ? 'ส่งออก CSV' : 'Export CSV'}
             </button>
@@ -487,21 +478,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
         {/* Order Table */}
         <div className="overflow-x-auto" ref={paged.tableRef}>
-          <table className="data-table record-table tight-table min-w-[960px]">
+          <table className="data-table record-table tight-table min-w-[980px]">
             <thead>
               <tr>
                 <th className="whitespace-nowrap">{t('colFgCode')}</th>
-                <th className="min-w-[200px] w-full">{t('colPartName')}</th>
+                <th className="w-full min-w-[150px] whitespace-nowrap">{t('colPartName')}</th>
                 <th className="whitespace-nowrap">{t('supplier')}</th>
                 <th className="w-[118px] whitespace-nowrap text-center">{t('colQtyBox')}</th>
                 <th className="whitespace-nowrap">{dateLabel}</th>
                 <th className="whitespace-nowrap text-center">{t('colBinTime')}</th>
                 <th className="whitespace-nowrap text-center">{t('colDeliveryPoint')}</th>
                 <th className="col-override whitespace-nowrap">{t('colBoxNo')}</th>
-                <th className="col-override whitespace-nowrap">{t('colBoxType')}</th>
                 <th className="col-override whitespace-nowrap text-right">{t('colSize')}</th>
-                <th className="whitespace-nowrap text-center">{t('colStatus')}</th>
-                <th className="no-print w-[80px] text-right">
+                <th className="no-print w-[72px] text-right">
                   {t('colAction')}
                 </th>
               </tr>
@@ -510,7 +499,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               {filteredOrders.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={12}
+                    colSpan={10}
                     className="py-10 text-center text-xs text-slate-400"
                   >
                     —
@@ -525,13 +514,22 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     <tr>
                       <td data-label={t('colFgCode')} className="whitespace-nowrap font-mono font-bold text-slate-900 dark:text-slate-100">
                         {o.fgCode}
+                        {!isOk && (
+                          <span title={res?.lookupError}
+                            className="ml-1.5 rounded-md bg-rose-50 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800">
+                            {res?.lookupStatus === 'missing_fg' ? t('statusMissingFg') : t('statusMissingBox')}
+                          </span>
+                        )}
                       </td>
-                      <td data-label={t('colPartName')} className="font-medium text-slate-800 dark:text-slate-200">
+                      <td data-label={t('colPartName')} title={res?.partName ?? o.partName}
+                        className="font-medium text-slate-800 md:max-w-0 md:truncate dark:text-slate-200">
                         {res?.partName ?? o.partName}
                       </td>
-                      <td data-label={t('supplier')} className="whitespace-nowrap">
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                          {res?.supplier ?? '—'}
+                      <td data-label={t('supplier')} className="whitespace-nowrap" title={res?.supplier}>
+                        <span>
+                          <span className="inline-block max-w-32 truncate rounded bg-slate-100 px-1.5 py-0.5 align-middle text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            {res?.supplier ?? '—'}
+                          </span>
                         </span>
                       </td>
                       <td data-label={t('colQtyBox')} className="text-center">
@@ -575,7 +573,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       </td>
                       <td data-label={dateLabel} className="whitespace-nowrap">
                         {o.date
-                          ? <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-[12px] font-bold text-sky-900 ring-1 ring-sky-200 dark:bg-sky-950/50 dark:text-sky-100 dark:ring-sky-800">{o.date}</span>
+                          ? <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[12px] font-bold tabular-nums text-sky-900 ring-1 ring-sky-200 dark:bg-sky-950/50 dark:text-sky-100 dark:ring-sky-800">{o.date}</span>
                           : <span className="text-slate-400">—</span>}
                       </td>
                       <td data-label={t('colBinTime')} className="text-center font-mono font-bold text-slate-900 dark:text-slate-100">
@@ -586,29 +584,18 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           {o.deliveryPoint || '7D'}
                         </span>
                       </td>
-                      <td data-label={t('colBoxNo')}
-                        className={`col-override whitespace-nowrap font-mono ${
-                          o.boxNoOverride ? 'font-bold' : ''
-                        }`}
-                      >
-                        {res?.boxNo ?? '—'}
-                      </td>
-                      <td data-label={t('colBoxType')}
-                        className={`col-override whitespace-nowrap font-mono ${
-                          o.boxTypeOverride ? 'font-bold' : ''
-                        }`}
-                      >
+                      <td data-label={t('colBoxNo')} title={res ? `${t('colBoxType')}: ${res.boxType}` : undefined}
+                        className={`col-override whitespace-nowrap ${o.boxNoOverride ? 'font-bold' : ''}`}>
                         <span className="inline-flex items-center gap-1.5">
                           {res && isOk && (
-                            <span
-                              className="inline-block h-2.5 w-2.5 rounded-xs border border-black/20"
-                              style={{ backgroundColor: res.color }}
-                            />
+                            <span className="inline-block h-2.5 w-2.5 rounded-xs border border-black/20"
+                              style={{ backgroundColor: res.color }} />
                           )}
-                          <span>{res?.boxType ?? '—'}</span>
+                          <span>{res?.boxNo ?? '—'}</span>
+                          <span className={`text-slate-500 md:hidden ${o.boxTypeOverride ? 'font-bold' : ''}`}>{res?.boxType}</span>
                         </span>
                       </td>
-                      <td data-label={t('colSize')} className="col-override whitespace-nowrap text-right font-mono">
+                      <td data-label={t('colSize')} className="col-override whitespace-nowrap text-right tabular-nums">
                         {res && res.width > 0 && res.length > 0 && res.height > 0 ? (
                           <>
                             <span className={o.widthOverride !== undefined ? 'font-bold' : ''}>{res.width.toFixed(2)}</span>×
@@ -617,28 +604,12 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           </>
                         ) : '—'}
                       </td>
-                      <td data-label={t('colStatus')} className="whitespace-nowrap text-center">
-                        {isOk ? (
-                          <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800">
-                            {t('statusOk')}
-                          </span>
-                        ) : (
-                          <span
-                            title={res?.lookupError}
-                            className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:ring-rose-800"
-                          >
-                            {res?.lookupStatus === 'missing_fg'
-                              ? t('statusMissingFg')
-                              : t('statusMissingBox')}
-                          </span>
-                        )}
-                      </td>
                       <td data-label={t('colAction')} className="no-print text-right">
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
                             onClick={() => openEditModal(o)}
-                            className="btn-flat px-2 py-1"
+                            className="btn-flat px-1.5 py-1"
                             title={t('edit')}
                           >
                             <Pencil className="h-3 w-3 text-teal-600 dark:text-teal-400" />
@@ -653,7 +624,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                                 window.scrollTo(0, sy)
                               );
                             }}
-                            className="btn-flat px-2 py-1 text-rose-600 dark:text-rose-400"
+                            className="btn-flat px-1.5 py-1 text-rose-600 dark:text-rose-400"
                             title={t('delete')}
                           >
                             <Trash2 className="h-3 w-3" />

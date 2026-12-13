@@ -369,8 +369,8 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
       </div>
 
       {/* 2-Column Layout: Table Left + Live 3D Box Preview Right */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <div className="panel-card overflow-hidden xl:col-span-8">
+      <div className="grid grid-cols-1 gap-4 2xl:grid-cols-12">
+        <div className="panel-card overflow-hidden 2xl:col-span-8">
           <div className="overflow-x-auto" ref={paged.tableRef}>
             <table className="data-table record-table min-w-[700px]">
               <thead>
@@ -408,18 +408,18 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                             : ''
                         }`}
                       >
-                        <td data-label={t('colBoxNo')} className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                        <td data-label={t('colBoxNo')} className="whitespace-nowrap font-mono font-bold text-slate-900 dark:text-slate-100">
                           {b.boxNo}
                         </td>
-                        <td data-label={lang === 'th' ? 'ชื่อกล่อง' : 'Box name'} className="font-mono text-xs text-slate-700 dark:text-slate-300">
+                        <td data-label={lang === 'th' ? 'ชื่อกล่อง' : 'Box name'} className="whitespace-nowrap text-xs text-slate-700 dark:text-slate-300">
                           {b.boxName ? b.boxName : <span className="text-slate-400">—</span>}
                         </td>
-                        <td data-label={t('colBoxType')}>
+                        <td data-label={t('colBoxType')} className="whitespace-nowrap">
                           <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                             {b.boxType}
                           </span>
                         </td>
-                        <td data-label={t('colSize')} className="font-mono text-slate-800 dark:text-slate-300">
+                        <td data-label={t('colSize')} className="whitespace-nowrap font-mono text-slate-800 dark:text-slate-300">
                           {b.width.toFixed(2)}×{b.length.toFixed(2)}×
                           {b.height.toFixed(2)}
                         </td>
@@ -499,7 +499,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
         </div>
 
         {/* Live 3D Box Preview */}
-        <div className="panel-card overflow-hidden xl:col-span-4">
+        <div className="panel-card overflow-hidden 2xl:col-span-4">
           <div className="panel-header">
             <span>3D Preview</span>
             {selectedBox && (

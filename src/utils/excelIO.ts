@@ -454,14 +454,6 @@ function downloadOrderRowsCsv(rows: Array<Record<string, string | number>>, file
   triggerCsvDownload([headers.join(','), ...body].join('\r\n'), filename);
 }
 
-export function downloadOrderCsvTemplate(
-  fgMasters: FgMasterRecord[],
-  boxMasters: BoxMasterRecord[],
-  dock: TemplateDock,
-): void {
-  downloadOrderRowsCsv(masterOrderRows(fgMasters, boxMasters, dock), `MilkRun_Order_Template_${dock}.csv`);
-}
-
 export function exportOrdersToCsv(orders: OrderRow[], suppliers: Map<string, string>): void {
   downloadOrderRowsCsv(orders.map((order) => orderFileRow(order, suppliers.get(order.id))), 'MilkRun_Orders.csv');
 }

@@ -15,6 +15,7 @@ import {
 import type { PalletPatternTemplate } from '../types/palletPattern';
 import { applySavedPatternsToOrders } from './patternSimulator';
 import {
+  blocksPalletOnTop,
   buildPalletDraftsForRound,
   getEffectivePackingSettings,
   materializeLayerBoxes,
@@ -91,7 +92,7 @@ export function allocatePalletsToTrucks(
     }
   } else {
     const checkedDrafts = drafts.filter(draft => !draft.isFloorZone).map((draft) => ({
-      ...draft, noPalletStack: draft.noPalletStack || Boolean(findPalletStackBlock(draft.layers)),
+      ...draft, noPalletStack: blocksPalletOnTop(draft.layers),
     }));
     const stackables = sortDrafts(checkedDrafts.filter((d) => !d.noPalletStack));
     const topOnlys = sortDrafts(checkedDrafts.filter((d) => d.noPalletStack));
@@ -227,7 +228,8 @@ export function allocatePalletsToTrucks(
     let totalBoxVolume = 0;
     let boxCount = 0;
     let hasMovedItems = false;
-    let noPalletStack = draft.noPalletStack;
+    // 6W pallets are re-checked from their final layers; floor loads keep their draft flag.
+    let noPalletStack = is4W || draft.isFloorZone ? draft.noPalletStack : false;
     const supplierSet = new Set<string>();
 
     for (let li = 0; li < draft.layers.length; li++) {

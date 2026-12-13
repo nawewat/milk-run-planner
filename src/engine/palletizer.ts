@@ -723,7 +723,9 @@ function findBestTightPlacement(
   order: ResolvedOrderItem,
   settings: PalletSettings,
   requireOutward: boolean,
-  blockedZones?: readonly Rect2DZone[]
+  blockedZones?: readonly Rect2DZone[],
+  /** Extra rule a spot must pass, e.g. resting on the layer below. */
+  accepts?: (spot: Rect2D) => boolean
 ): {
   x: number;
   y: number;
@@ -789,6 +791,7 @@ function findBestTightPlacement(
         if (hasOverlap(placed, x, y, w, l, blockedZones)) continue;
 
         const candRect: Rect2D = { x, y, width: w, length: l };
+        if (accepts && !accepts(candRect)) continue;
         let chosenEdge: LabelEdge =
           x <= EDGE_EPS
             ? 'left'
@@ -1161,29 +1164,28 @@ function buildLayersForBucketUncached(
 
   const layers: BuiltLayer[] = [];
 
-  // Phase 1: Full homogeneous layers (>= 65% deck area utilization)
+  // Phase 1: full layers of one box size share one layout, even across orders, so they stack
+  // on each other. A sparse layout (< 65% deck) is used only when no other box size could mix in.
+  const sizeKey = (order: ResolvedOrderItem) => `${order.width}|${order.length}|${order.height}`;
+  const sizeGroups = new Map<string, OrderPool[]>();
   for (const pool of pools) {
-    if (pool.layerCapacity <= 0 || pool.homogeneousAreaPct < 65) continue;
-    if (pool.remaining < pool.layerCapacity) continue;
-
-    const template = computeBestHomogeneousLayer(
-      pool.order,
-      settings,
-      pool.layerCapacity
-    );
+    if (pool.layerCapacity <= 0) continue;
+    const group = sizeGroups.get(sizeKey(pool.order));
+    if (group) group.push(pool);
+    else sizeGroups.set(sizeKey(pool.order), [pool]);
+  }
+  for (const group of sizeGroups.values()) {
+    if (group[0].homogeneousAreaPct < 65 && sizeGroups.size > 1) continue;
+    const template = computeBestHomogeneousLayer(group[0].order, settings, group[0].layerCapacity);
     if (template.length === 0) continue;
-
-    while (pool.remaining >= template.length) {
-      layers.push(
-        finalizeLayer(
-          boxType,
-          boxStackable,
-          template.map((b) => ({ ...b })),
-          deckArea,
-          false
-        )
-      );
-      pool.remaining -= template.length;
+    while (group.reduce((sum, pool) => sum + pool.remaining, 0) >= template.length) {
+      let next = 0;
+      const boxes = template.map((box) => {
+        while (group[next].remaining === 0) next++;
+        group[next].remaining--;
+        return { ...box, order: group[next].order };
+      });
+      layers.push(finalizeLayer(boxType, boxStackable, boxes, deckArea, false));
     }
   }
 
@@ -1450,7 +1452,7 @@ function makeDraftFromLayers(
   fallbackBoxType?: string,
   isFloorZone?: boolean
 ): PalletDraft {
-  const ordered = [...layers].sort((a, b) => {
+  const sorted = [...layers].sort((a, b) => {
     const aTier = !a.boxStackable ? 2 : a.noPalletStack ? 1 : 0;
     const bTier = !b.boxStackable ? 2 : b.noPalletStack ? 1 : 0;
     if (aTier !== bTier) return aTier - bTier;
@@ -1463,10 +1465,18 @@ function makeDraftFromLayers(
     return b.height - a.height;
   });
 
-  // Align upper boxes flush with matching lower slots so edges always line up
-  for (let i = 1; i < ordered.length; i++) {
-    ordered[i] = alignUpperLayerToLower(ordered[i], ordered[i - 1]);
-  }
+  // Align upper boxes flush with matching lower slots so edges always line up. Neither the
+  // sort nor the alignment may take a layer off the boxes the caller checked it rests on, so
+  // use the first arrangement that keeps every layer supported (sorted first, as before).
+  const align = (stack: BuiltLayer[]) =>
+    stack.reduce<BuiltLayer[]>((done, layer, i) =>
+      [...done, i === 0 ? layer : alignUpperLayerToLower(layer, done[i - 1])], []);
+  const supported = (stack: BuiltLayer[]) =>
+    stack.every((layer, i) => i === 0 || isLayerSupportedBy(layer, stack[i - 1], true));
+  const arrangements = [align(sorted), sorted, align(layers), layers];
+  const ordered = isFloorZone
+    ? arrangements[0]
+    : arrangements.find(supported) ?? arrangements[0];
 
   const distinctTypes = new Set<string>();
   const countByType = new Map<string, number>();
@@ -1518,6 +1528,16 @@ function makeDraftFromLayers(
   };
 }
 
+/**
+ * `upper` as it can rest on `lower`: as built, or with its boxes moved onto the matching slots below.
+ * Undefined when neither is supported. Keep the returned layer so later support checks see its real place.
+ */
+function stackOn(upper: BuiltLayer, lower: BuiltLayer, isFloorZone?: boolean): BuiltLayer | undefined {
+  if (isFloorZone || isLayerSupportedBy(upper, lower)) return upper;
+  const aligned = alignUpperLayerToLower(upper, lower);
+  return isLayerSupportedBy(aligned, lower) ? aligned : undefined;
+}
+
 function packLayersIntoDrafts(
   stackableLayers: BuiltLayer[],
   capLayers: BuiltLayer[],
@@ -1533,6 +1553,7 @@ function packLayersIntoDrafts(
   for (const cap of sortedCaps) {
     const headroom = round3(netH - cap.height);
     const base: BuiltLayer[] = [];
+    let topCap = cap;
     if (headroom > EPS && fullStackable.length > 0) {
       const { chosen, remaining } = selectBestLayerSubset(
         fullStackable,
@@ -1549,20 +1570,23 @@ function packLayersIntoDrafts(
         const rejected: BuiltLayer[] = [];
         for (let i = 1; i < sortedCand.length; i++) {
           const prevL = validBase[validBase.length - 1];
-          if (isFloorZone || isLayerSupportedBy(sortedCand[i], prevL)) {
-            validBase.push(sortedCand[i]);
+          const placed = stackOn(sortedCand[i], prevL, isFloorZone);
+          if (placed) {
+            validBase.push(placed);
           } else {
             rejected.push(sortedCand[i]);
           }
         }
-        if (isFloorZone || isLayerSupportedBy(cap, validBase[validBase.length - 1])) {
+        const placedCap = stackOn(cap, validBase[validBase.length - 1], isFloorZone);
+        if (placedCap) {
+          topCap = placedCap;
           base.push(...validBase);
           fullStackable = [...rejected, ...remaining];
         }
       }
     }
     drafts.push(
-      makeDraftFromLayers([...base, cap], fallbackBoxType, isFloorZone)
+      makeDraftFromLayers([...base, topCap], fallbackBoxType, isFloorZone)
     );
   }
 
@@ -1588,8 +1612,9 @@ function packLayersIntoDrafts(
       for (let i = 1; i < sortedCand.length; i++) {
         const nextL = sortedCand[i];
         const prevL = validStack[validStack.length - 1];
-        if (isFloorZone || isLayerSupportedBy(nextL, prevL)) {
-          validStack.push(nextL);
+        const placed = stackOn(nextL, prevL, isFloorZone);
+        if (placed) {
+          validStack.push(placed);
         } else {
           rejected.push(nextL);
         }
@@ -1610,9 +1635,10 @@ function packLayersIntoDrafts(
       if (!topL || topL.isPartial || !topL.boxStackable || topL.noPalletStack) {
         continue;
       }
-      if (isFloorZone || isLayerSupportedBy(part, topL)) {
+      const placed = stackOn(part, topL, isFloorZone);
+      if (placed) {
         drafts[i] = makeDraftFromLayers(
-          [...d.layers, part],
+          [...d.layers, placed],
           fallbackBoxType,
           isFloorZone
         );
@@ -1761,9 +1787,19 @@ function fillPartialLayersWithSmallRemainders(
     for (let li = 0; li < draft.layers.length; li++) {
       const layer = draft.layers[li];
       if (layer.areaUtilizationPct >= 82) continue;
+      const hasLayerAbove = li < draft.layers.length - 1;
+      const below = li > 0 ? draft.layers[li - 1] : undefined;
+      // A box added above the first layer must rest on the layer below (not over a gap).
+      const restsOnBelow = below
+        ? (spot: Rect2D) => isLayerSupportedBy(
+          { ...layer, boxes: [{ ...layer.boxes[0], ...spot }] }, below, true)
+        : undefined;
+      const sizeBefore = layer.boxes.length;
 
       for (const rb of remBoxes) {
         if (rb.qty <= 0) continue;
+        // Boxes that take nothing on top cannot go under another layer.
+        if (hasLayerAbove && !rb.order.boxStackable) continue;
         // Must fit within this layer's height; if there is an upper layer above this one,
         // require exact matching height so the supporting surface stays 100% flat.
         if (rb.order.height > layer.height + 0.015) continue;
@@ -1781,7 +1817,9 @@ function fillPartialLayersWithSmallRemainders(
             layer.boxes,
             rb.order,
             settings,
-            true
+            true,
+            undefined,
+            restsOnBelow
           );
           if (!cand) break;
           layer.boxes.push({
@@ -1797,11 +1835,13 @@ function fillPartialLayersWithSmallRemainders(
           rb.qty--;
         }
       }
-      // Re-center partial layers on 6W pallets so partial layers sit centered, not flush to one edge
-      const centeredBoxes = centerLayerOnDeck(
-        layer.boxes,
-        settings.palletWidth,
-        settings.palletLength
+      if (layer.boxes.length === sizeBefore) continue;
+      // Re-center a single-layer pallet so it does not sit flush to one edge. Layers with
+      // others above or below keep their place, or they would slide off their support.
+      const shouldCenter = draft.layers.length === 1;
+      const centeredBoxes = (shouldCenter
+        ? centerLayerOnDeck(layer.boxes, settings.palletWidth, settings.palletLength)
+        : layer.boxes
       ).map((b) => ({
         ...b,
         labelEdge:
@@ -1851,6 +1891,12 @@ function fillPartialLayersWithSmallRemainders(
   return { drafts: finalDrafts, remainingLayers: rebuiltLayers };
 }
 
+/** A pallet takes no pallet on top when a box forbids it or its top surface is not safe. */
+export function blocksPalletOnTop(layers: BuiltLayer[]): boolean {
+  return layers.some((layer) => layer.noPalletStack || layer.boxes.some((box) => box.order.noPalletStack)) ||
+    Boolean(findPalletStackBlock(layers));
+}
+
 /**
  * Check pairs that were separated by SKU or the height-based remainder threshold.
  * Work within one delivery point and only replace the originals if both fit on one deck.
@@ -1882,12 +1928,13 @@ function mergeCompatibleDrafts(
     }));
     if (rest.some((layer) => layer.boxes.some((box) =>
       !isBoxWithinPalletBounds(box.x, box.y, box.width, box.length, settings)))) return;
+    const layers = [...lower.layers, { ...bottom, unevenSupport: uneven || bottom.unevenSupport }, ...rest];
     return {
       ...lower,
-      layers: [...lower.layers, { ...bottom, unevenSupport: uneven || bottom.unevenSupport }, ...rest],
+      layers,
+      noPalletStack: blocksPalletOnTop(layers),
       usedHeight: round3(lower.usedHeight + upper.usedHeight),
       isMixedRemainder: lower.isMixedRemainder || upper.isMixedRemainder || lower.primaryBoxType !== upper.primaryBoxType,
-      noPalletStack: lower.noPalletStack || upper.noPalletStack || uneven,
       hasMovedItems: lower.hasMovedItems || upper.hasMovedItems,
     };
   };
@@ -1922,18 +1969,18 @@ function mergeCompatibleDrafts(
       const usedHeight = round3(base.usedHeight - top.height + layer.height);
       if (usedHeight > netHeight + EPS) continue;
       if (!support) {
-        const draft = makeDraftFromLayers([layer]);
-        return { ...draft, noPalletStack: draft.noPalletStack || uneven };
+        return makeDraftFromLayers([layer]);
       }
       if (!support.boxStackable || !isLayerSupportedBy(layer, support, true)) continue;
       const usesUnevenSupport = support.boxes.some((box) => support.height - box.height > EPS);
       if (usesUnevenSupport && !uneven) continue;
+      const layers = [...base.layers.slice(0, -1), { ...layer, unevenSupport: usesUnevenSupport }];
       return {
         ...base,
-        layers: [...base.layers.slice(0, -1), { ...layer, unevenSupport: usesUnevenSupport }],
+        layers,
         usedHeight,
         isMixedRemainder: base.isMixedRemainder || extra.isMixedRemainder || base.primaryBoxType !== extra.primaryBoxType,
-        noPalletStack: base.noPalletStack || extra.noPalletStack || uneven,
+        noPalletStack: blocksPalletOnTop(layers),
         hasMovedItems: base.hasMovedItems || extra.hasMovedItems,
       };
     }
@@ -2346,6 +2393,7 @@ export function materializeLayerBoxes(
     ...(b.order.rimColor ? { rimColor: b.order.rimColor } : {}),
     ...(b.order.baseColor ? { baseColor: b.order.baseColor } : {}),
     noPalletStack: b.order.noPalletStack,
+    boxStackable: b.order.boxStackable,
     x: roundCoord(b.x),
     y: roundCoord(b.y),
     z: b.z === undefined ? layerZ : round3(b.z),

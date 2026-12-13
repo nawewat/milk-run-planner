@@ -277,6 +277,8 @@ export interface PlacedBox {
   rimColor?: string;
   baseColor?: string;
   noPalletStack: boolean;
+  /** false: nothing may rest on this box (another layer or a pallet). */
+  boxStackable?: boolean;
   x: number;
   y: number;
   z: number;

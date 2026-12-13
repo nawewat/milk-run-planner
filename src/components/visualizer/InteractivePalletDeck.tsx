@@ -25,6 +25,8 @@ export function computeOutwardLabelEdge(
 
 export interface InteractivePalletDeckProps {
   boxes: PlacedBox[];
+  /** Boxes of the layer below, drawn as outlines so upper boxes can be lined up on them. */
+  belowBoxes?: PlacedBox[];
   layerIndex: number;
   settings: PalletSettings;
   selectedBoxId: string | null;
@@ -32,7 +34,8 @@ export interface InteractivePalletDeckProps {
   darkMode?: boolean;
   onSelectBox: (boxId: string | null) => void;
   onDropNewBox: (boxNo: string, x: number, y: number, rotated: boolean) => void;
-  onMoveBox: (boxId: string, x: number, y: number) => void;
+  /** `exact` skips snapping to nearby edges (keyboard nudges). */
+  onMoveBox: (boxId: string, x: number, y: number, exact?: boolean) => void;
   onRotateBox: (boxId: string) => void;
   onDeleteBox: (boxId: string) => void;
   onBeginBoxDrag?: () => void;
@@ -56,6 +59,7 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
   onSelectBox,
   onDropNewBox,
   onMoveBox,
+  belowBoxes = [],
   onRotateBox,
   onDeleteBox,
   onBeginBoxDrag,
@@ -310,8 +314,16 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
               {edgeName('right', lang)}
             </text>
 
+            {/* Layer below: outlines only, so boxes on this layer can be lined up on them */}
+            {belowBoxes.map((box) => (
+              <rect key={`below-${box.id}`} x={toSvgX(box.x)} y={toSvgY(box.y, box.length)}
+                width={box.width * SCALE} height={box.length * SCALE} rx={4}
+                fill={box.color} fillOpacity={0.12} stroke={darkMode ? '#94a3b8' : '#64748b'}
+                strokeWidth={1.2} strokeDasharray="5 4" pointerEvents="none" />
+            ))}
+
             {/* Empty drop hint */}
-            {boxes.length === 0 && (
+            {boxes.length === 0 && belowBoxes.length === 0 && (
               <text
                 x={toSvgX(pw / 2)}
                 y={toSvgY(pl / 2)}
@@ -351,13 +363,22 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
                   className="cursor-grab outline-none focus-visible:opacity-75 active:cursor-grabbing"
                   role="button" tabIndex={0} aria-label={boxName}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault();
+                    const step = event.shiftKey ? 0.1 : 0.01;
+                    const nudge = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[event.key];
+                    if (event.key === 'Enter' || event.key === ' ') onSelectBox(box.id);
+                    else if (nudge) {
                       onSelectBox(box.id);
-                    }
+                      onBeginBoxDrag?.();
+                      onMoveBox(box.id, snapCm(box.x + nudge[0]), snapCm(box.y + nudge[1]), true);
+                      onEndBoxDrag?.(box.id);
+                    } else if (event.key === 'r' || event.key === 'R') onRotateBox(box.id);
+                    else if (event.key === 'Delete' || event.key === 'Backspace') onDeleteBox(box.id);
+                    else return;
+                    event.preventDefault();
                   }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
+                    e.currentTarget.focus();
                     onSelectBox(box.id);
                     onBeginBoxDrag?.();
                     const { mx, my } = clientToPalletMeters(e.clientX, e.clientY);
@@ -417,6 +438,11 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
 
 
       </div>
+      {!selectedBox && boxes.length > 0 && <p className="shrink-0 border-t border-slate-200 px-2 py-1.5 text-[11px] text-slate-500 dark:border-slate-700">
+        {lang === 'th'
+          ? 'ลากเพื่อย้าย (ดูดติดขอบกล่องข้างเคียง) · ดับเบิลคลิกหรือกด R หมุน · ลูกศรขยับ 1 ซม. (Shift = 10 ซม.) · Delete ลบ · Ctrl+Z ย้อนกลับ'
+          : 'Drag to move (snaps to nearby edges) · Double-click or R to rotate · Arrows move 1 cm (Shift = 10 cm) · Delete removes · Ctrl+Z undoes'}
+      </p>}
       {selectedBox && <output aria-label={lang === 'th' ? 'รายละเอียดกล่องที่เลือก' : 'Selected box details'}
         className="shrink-0 break-words border-t border-slate-200 px-2 py-1.5 text-xs dark:border-slate-700">
         <strong className="font-mono">{selectedBox.boxNo}</strong>
