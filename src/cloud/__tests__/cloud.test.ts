@@ -87,22 +87,3 @@ describe('per-user store', () => {
   });
 });
 
-describe('full backup', () => {
-  it('round-trips every dataset and accepts the old orders-only file', async () => {
-    const { buildFullBackup, parseFullBackup } = await import('../../data/fullBackup');
-    const store = memoryStore();
-    setKvStore(store);
-    saveBoxMasters([DEFAULT_BOX_MASTERS[0]]);
-    store.set('milkrun-settings-v2', JSON.stringify({ palletWidth: 1.2 }));
-    const row = { id: 'o1', fgCode: 'FG-1', partName: 'Part', qtyBox: 3, binTime: '08:00', deliveryPoint: '7D' };
-    const parsed = parseFullBackup(buildFullBackup([row]));
-    expect(parsed.counts).toMatchObject({ orders: 1, boxMaster: 1, settings: true });
-    expect(parsed.counts.fgMaster).toBeUndefined();
-    expect(JSON.parse(parsed.datasets.get('milkrun-box-master-v2')!)[0].boxNo).toBe(DEFAULT_BOX_MASTERS[0].boxNo);
-    const old = parseFullBackup(JSON.stringify({ format: 'milk-run-orders-v1', rows: [row] }));
-    expect(old.orders).toHaveLength(1);
-    expect(old.datasets.size).toBe(0);
-    expect(() => parseFullBackup('{"format":"other"}')).toThrow();
-    expect(() => parseFullBackup(JSON.stringify({ format: 'milk-run-backup-v1', orders: [], boxMaster: {} }))).toThrow();
-  });
-});

@@ -2,6 +2,8 @@ import React from 'react';
 import { ChevronRight, FileSpreadsheet, Menu, Moon, Sun } from 'lucide-react';
 import { createT, type Lang } from '../../i18n/translations';
 import { PAGE_LABEL_KEY, type AppPageId } from './Sidebar';
+import type { AppAccount } from '../../types/account';
+import { AccountMenu } from './AccountMenu';
 
 export interface HeaderProps {
   activePage: AppPageId;
@@ -11,6 +13,7 @@ export interface HeaderProps {
   onToggleDarkMode: () => void;
   onToggleMobileMenu: () => void;
   onExportExcel: () => void;
+  account?: AppAccount;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -21,6 +24,7 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleDarkMode,
   onToggleMobileMenu,
   onExportExcel,
+  account,
 }) => {
   const t = createT(lang);
   const pageTitle = t(PAGE_LABEL_KEY[activePage]);
@@ -104,6 +108,8 @@ export const Header: React.FC<HeaderProps> = ({
             EN
           </button>
         </div>
+
+        {account && <AccountMenu account={account} lang={lang} />}
       </div>
     </header>
   );

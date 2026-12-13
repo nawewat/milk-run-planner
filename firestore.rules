@@ -4,6 +4,8 @@ rules_version = '2';
 //   users/{uid}            a person's profile: status pending | approved | rejected, role user | admin
 //   users/{uid}/data/{id}  that person's own data (orders, FG master, box master, settings, pallet patterns)
 //   usernames/{username}   { uid, email }: lets people sign in with a username; one per account, never reused
+//   shares/{staffUid}      { fromUid, fromUsername, datasets: { <dataset key>: true } }: an administrator's
+//                          data that this staff member may read (read-only)
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -21,6 +23,16 @@ service cloud.firestore {
 
     function isAdmin() {
       return isApproved() && get(myProfilePath()).data.role == 'admin';
+    }
+
+    // Is dataset `key` of `owner` shared with me by that owner, who is still an administrator?
+    function sharedWithMe(owner, key) {
+      let sharePath = /databases/$(database)/documents/shares/$(request.auth.uid);
+      return isApproved()
+        && exists(sharePath)
+        && get(sharePath).data.fromUid == owner
+        && get(sharePath).data.datasets.get(key, false) == true
+        && get(/databases/$(database)/documents/users/$(owner)).data.role == 'admin';
     }
 
     match /users/{uid} {
@@ -57,7 +69,23 @@ service cloud.firestore {
       // A person's data: only that person, and only while approved.
       match /data/{docId} {
         allow read, write: if request.auth != null && request.auth.uid == uid && isApproved();
+        // A large dataset is stored in parts named "<key>~<n>": a share of <key> covers its parts.
+        allow get: if signedIn() && sharedWithMe(uid, docId.split('~')[0]);
       }
+    }
+
+    match /shares/{target} {
+      allow read: if signedIn() && (request.auth.uid == target || isAdmin());
+      allow create, update: if isAdmin() && request.auth.uid != target
+        && request.resource.data.keys().hasOnly(['fromUid', 'fromUsername', 'datasets', 'updatedAt'])
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.fromUsername is string
+        && request.resource.data.datasets is map
+        && request.resource.data.datasets.keys().hasOnly([
+          'milkrun-box-master-v2', 'milkrun-fg-master-v2', 'milkrun-orders-current',
+          'milkrun-pallet-patterns-v1', 'milkrun-settings-v2'])
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin();
     }
 
     match /usernames/{name} {

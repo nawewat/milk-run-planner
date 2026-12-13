@@ -21,9 +21,10 @@ import { openOrders } from '../data/orderDatabase';
 import type { Lang } from '../i18n/translations';
 import type { OrderRow } from '../types/milkrun';
 import { AdminUsersPage } from './AdminUsersPage';
+import { layerShared, readShare, readSharedDataset, watchShare, watchSharedDatasets, type Share } from './shares';
 import { squareImageDataUrl } from '../utils/imageResize';
 import { cloudText, describeError } from './cloudText';
-import { createCloudKvStore, type CloudKvStore, type SyncState } from './cloudStore';
+import { createCloudKvStore, type CloudKvStore } from './cloudStore';
 import {
   createProfile,
   emailForUsername,
@@ -45,7 +46,7 @@ function readLang(): Lang {
 /** Sign-up writes the profile with the person's name; the auth listener waits for it instead of racing it. */
 let signUpTask: Promise<unknown> | null = null;
 
-type Ready = { store: CloudKvStore; initial: { revision: number; rows: OrderRow[] } };
+type Ready = { store: CloudKvStore; initial: { revision: number; rows: OrderRow[] }; share: Share | null };
 /**
  * Cloud mode keeps everything in Firebase. Data an older version saved in this browser is removed,
  * so nothing stale or belonging to someone else stays on a shared computer. Language and dark mode stay.
@@ -113,12 +114,32 @@ export function CloudRoot({ config }: { config: FirebaseOptions }) {
     let cancelled = false;
     (async () => {
       const store = await createCloudKvStore(db, user.uid);
+      // Data an administrator shares with this person is read from the administrator, read-only.
+      const share = profile?.role === 'admin' ? null : await readShare(db, user.uid).catch(() => null);
+      const shared = new Map<string, string | null>();
+      for (const key of share?.keys ?? []) {
+        try { shared.set(key, await readSharedDataset(db, share!.fromUid, key)); } catch { /* not readable: use own data */ }
+      }
       if (cancelled) return;
-      setKvStore(store);
-      setReady({ store, initial: await openOrders() });
+      setKvStore(shared.size ? layerShared(store, shared) : store);
+      setReady({ store, initial: await openOrders(), share: share && shared.size ? { ...share, keys: [...shared.keys()] } : null });
     })().catch((e) => !cancelled && setError(describeError(e, readLang())));
     return () => { cancelled = true; };
   }, [db, user, approved, ready, attempt]);
+
+  // When the administrator changes what is shared, or the shared data itself, offer to load it.
+  const [sharedChanged, setSharedChanged] = useState(false);
+  useEffect(() => {
+    if (!ready || !user || profile?.role === 'admin') return;
+    const stopShare = watchShare(db, user.uid, () => setSharedChanged(true));
+    const stopData = ready.share ? watchSharedDatasets(db, ready.share.fromUid, ready.share.keys, () => setSharedChanged(true)) : () => {};
+    return () => { stopShare(); stopData(); };
+  }, [db, ready, user, profile?.role]);
+
+  const reloadWithLatest = useCallback(async () => {
+    try { await Promise.race([ready?.store.flush(), new Promise((r) => setTimeout(r, 8000))]); } catch { /* ignore */ }
+    window.location.reload();
+  }, [ready]);
 
   // Warn before closing the tab while changes are still on their way to the cloud.
   useEffect(() => {
@@ -182,6 +203,13 @@ export function CloudRoot({ config }: { config: FirebaseOptions }) {
   }
 
   return (
+    <>
+    {sharedChanged && (
+      <div role="status" className="fixed inset-x-0 bottom-4 z-[60] mx-auto flex w-fit max-w-[calc(100vw-1rem)] flex-wrap items-center gap-3 rounded-xl bg-slate-900 px-4 py-2.5 text-sm text-white shadow-xl">
+        {t('sharedUpdated')}
+        <button type="button" className="rounded-lg bg-teal-500 px-3 py-1 text-xs font-semibold text-slate-950" onClick={() => void reloadWithLatest()}>{t('reloadNow')}</button>
+      </div>
+    )}
     <App
       key={user.uid}
       initial={ready.initial}
@@ -191,30 +219,15 @@ export function CloudRoot({ config }: { config: FirebaseOptions }) {
         photo: profile.photo,
         onChangePhoto: async (file) => setProfilePhoto(db, user.uid, await squareImageDataUrl(file)),
         onRemovePhoto: () => setProfilePhoto(db, user.uid, null),
+        shared: ready.share ? { from: ready.share.fromUsername, keys: ready.share.keys } : undefined,
         isAdmin: profile.role === 'admin',
         onSignOut: () => void handleSignOut(),
-        statusSlot: <SyncBadge store={ready.store} />,
         renderUsersPage: profile.role === 'admin'
-          ? (pageLang) => <AdminUsersPage db={db} myUid={user.uid} lang={pageLang} />
+          ? (pageLang) => <AdminUsersPage db={db} myUid={user.uid} myUsername={profile.username} lang={pageLang} />
           : undefined,
       }}
     />
-  );
-}
-
-function SyncBadge({ store }: { store: CloudKvStore }) {
-  const [state, setState] = useState<SyncState>(() => store.getState());
-  useEffect(() => {
-    setState(store.getState());
-    return store.subscribe(setState);
-  }, [store]);
-  const t = cloudText(readLang());
-  const style = state === 'error' ? 'bg-rose-500' : state === 'saving' ? 'bg-amber-400' : 'bg-emerald-500';
-  return (
-    <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400" role="status">
-      <span className={`h-2 w-2 rounded-full ${style}`} />
-      {state === 'error' ? t('saveError') : state === 'saving' ? t('saving') : t('saved')}
-    </span>
+    </>
   );
 }
 

@@ -10,8 +10,6 @@ import {
   X,
 } from 'lucide-react';
 import { createT, type Lang, type TranslationKey } from '../../i18n/translations';
-import type { AppAccount } from '../../types/account';
-import { AccountCard } from './AccountCard';
 
 export type AppPageId =
   | 'dashboard'
@@ -55,7 +53,6 @@ export interface SidebarProps {
   mobileOpen: boolean;
   onSelectPage: (page: AppPageId) => void;
   onCloseMobile: () => void;
-  account?: AppAccount;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -64,7 +61,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen,
   onSelectPage,
   onCloseMobile,
-  account,
 }) => {
   const t = createT(lang);
 
@@ -162,7 +158,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span>{t('navManual')}</span>
         </button>
 
-        {account && <AccountCard account={account} lang={lang} />}
       </div>
     </div>
   );

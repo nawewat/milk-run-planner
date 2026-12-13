@@ -10,8 +10,8 @@ export interface AppAccount {
   onChangePhoto: (file: File) => Promise<void>;
   onRemovePhoto: () => Promise<void>;
   onSignOut: () => void;
-  /** Small "saved / saving" indicator. */
-  statusSlot?: ReactNode;
+  /** Datasets an administrator shares with this person (read-only), by dataset key. */
+  shared?: { from: string; keys: string[] };
   /** The user approval page, for administrators. */
   renderUsersPage?: (lang: 'th' | 'en') => ReactNode;
 }

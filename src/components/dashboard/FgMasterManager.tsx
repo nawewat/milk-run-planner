@@ -1,5 +1,5 @@
 import { ChoiceField } from '../shared/ChoiceField';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Download,
@@ -80,6 +80,11 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
     }
     return Array.from(set).sort();
   }, [fgMasters]);
+
+  // Long lists (thousands of rows) are shown a page at a time so the screen stays quick.
+  const PAGE_ROWS = 200;
+  const [rowLimit, setRowLimit] = useState(PAGE_ROWS);
+  useEffect(() => setRowLimit(PAGE_ROWS), [search]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -322,7 +327,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                   </td>
                 </tr>
               ) : (
-                filtered.map((rec) => {
+                filtered.slice(0, rowLimit).map((rec) => {
                   const box = boxByCode.get(rec.boxNo.trim().toUpperCase());
                   return (
                     <tr key={rec.id}>
@@ -400,6 +405,13 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
               )}
             </tbody>
           </table>
+          {filtered.length > rowLimit && (
+            <div className="flex flex-wrap items-center justify-center gap-3 border-t border-slate-100 p-3 text-xs text-slate-500 dark:border-slate-800">
+              <span>{lang === 'th' ? `แสดง ${rowLimit.toLocaleString()} จาก ${filtered.length.toLocaleString()} รายการ` : `Showing ${rowLimit.toLocaleString()} of ${filtered.length.toLocaleString()}`}</span>
+              <button type="button" className="btn-flat" onClick={() => setRowLimit((n) => n + PAGE_ROWS * 5)}>{lang === 'th' ? 'แสดงเพิ่ม' : 'Show more'}</button>
+              <button type="button" className="btn-flat" onClick={() => setRowLimit(filtered.length)}>{lang === 'th' ? 'แสดงทั้งหมด' : 'Show all'}</button>
+            </div>
+          )}
         </div>
       </div>
 
