@@ -995,4 +995,19 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
     expect(zOf('WIDE', 0)).toEqual([0.55]);
     expect(applied.usedHeight).toBeCloseTo(0.75, 3);
   });
+
+  it('loads 10 wheeled 1.80 m racks straight on the floor of one 6W truck', () => {
+    const rack = DEFAULT_BOX_MASTERS.find((box) => box.boxNo === 'RACK-1')!;
+    expect(rack).toMatchObject({ boxType: 'Rack', height: 1.8, noPalletStack: true });
+    const fg: FgMasterRecord[] = [{ id: 'fg-rack', fgCode: 'FG-RACK', partName: 'Door Panel', supplier: 'SUP-R', boxNo: 'RACK-1' }];
+    for (const [qty, trucks] of [[10, 1], [11, 2]]) {
+      const orders: OrderRow[] = [{ id: `r${qty}`, fgCode: 'FG-RACK', partName: 'Door Panel', qtyBox: qty, binTime: '08:00', deliveryPoint: '7D' }];
+      const plan = calculateMilkRunPlan(orders, fg, DEFAULT_BOX_MASTERS, DEFAULT_TRUCK_SETTINGS);
+      assertAllPlanInvariants(plan, orders);
+      expect(plan.totalTrucks).toBe(trucks);
+      const loads = plan.rounds.flatMap((round) => round.pallets);
+      expect(loads.every((load) => load.isFloorZone)).toBe(true);
+      expect(Math.max(...loads.map((load) => load.boxCount))).toBe(10);
+    }
+  });
 });

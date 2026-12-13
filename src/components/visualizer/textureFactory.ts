@@ -793,7 +793,7 @@ export class BoxTextureFactory {
     }
 
     const rack = new THREE.Group();
-    const { tube, rails, hooks, cargo, base, deckHeight, hookRail } = rackFrame(width, length, height);
+    const { tube, rails, hooks, base, core, wheels, casterForks, deckHeight, hookRail } = rackFrame(width, length, height);
     const addParts = (parts: typeof rails, material: THREE.Material) => {
       const geometries = parts.map(part =>
         new THREE.BoxGeometry(part.width, part.height, part.length).translate(part.x, part.y, part.z),
@@ -804,7 +804,7 @@ export class BoxTextureFactory {
     };
     const steel = (color: string) => {
       const material = new THREE.MeshStandardMaterial({
-        color, roughness: 0.6, metalness: 0.2,
+        color, roughness: 0.55, metalness: 0.05,
         transparent: dimmed, opacity: dimmed ? 0.22 : 1, depthWrite: !dimmed,
       });
       this.materialPool.push(material);
@@ -816,36 +816,70 @@ export class BoxTextureFactory {
     addParts(hooks, frameMat);
     addParts(base, steel(baseTone));
 
-    const cargoMat = new THREE.MeshStandardMaterial({
-      color: '#2a3035', roughness: 0.4, metalness: 0.1,
-      transparent: true, opacity: dimmed ? 0.12 : 0.9, depthWrite: !dimmed,
+    // Dark wheel wells behind the skirt slots, and the caster wheels inside.
+    const shadowMat = new THREE.MeshStandardMaterial({
+      color: '#1d1f22', roughness: 0.9, metalness: 0,
+      transparent: dimmed, opacity: dimmed ? 0.15 : 1, depthWrite: !dimmed,
     });
-    this.materialPool.push(cargoMat);
-    addParts(cargo, cargoMat);
+    const rubber = new THREE.MeshStandardMaterial({
+      color: '#141517', roughness: 0.85, metalness: 0,
+      transparent: dimmed, opacity: dimmed ? 0.15 : 1, depthWrite: !dimmed,
+    });
+    this.materialPool.push(shadowMat, rubber);
+    addParts([core], shadowMat);
+    addParts(casterForks, frameMat);
+    const wheelGeos = wheels.map((wheel) => new THREE.CylinderGeometry(wheel.radius, wheel.radius, wheel.width, 16)
+      .rotateZ(Math.PI / 2).translate(wheel.x, wheel.y, wheel.z));
+    rack.add(new THREE.Mesh(mergeGeometries(wheelGeos), rubber));
+    wheelGeos.forEach((geo) => geo.dispose());
 
     // Clear stretch film: mostly see-through with bright wrinkles and dark creases.
     const loadSize = {
       width: width - 1.2 * tube, length: length - 1.2 * tube,
       height: hookRail - (-height / 2 + deckHeight),
     };
-    const wrap = this.getProceduralTexture('rack-film-v3', 256, 256, (ctx, w, h) => {
+    const wrap = this.getProceduralTexture('rack-film-v5', 256, 256, (ctx, w, h) => {
       ctx.clearRect(0, 0, w, h);
-      ctx.fillStyle = 'rgba(200, 212, 222, 0.3)';
+      ctx.fillStyle = 'rgba(58, 66, 74, 0.5)';
       ctx.fillRect(0, 0, w, h);
-      let seed = 7;
+      let seed = 11;
       const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-      for (let i = 0; i < 60; i++) {
-        const x0 = rand() * w;
-        const bright = rand() > 0.35;
-        ctx.strokeStyle = bright
-          ? `rgba(255, 255, 255, ${0.25 + rand() * 0.45})`
-          : `rgba(18, 24, 30, ${0.2 + rand() * 0.25})`;
-        ctx.lineWidth = 1 + rand() * (bright ? 4 : 3);
+      // Crinkled film: tall soft glare patches and darker folds.
+      const patch = (cx: number, cy: number, rx: number, ry: number, rgb: string, alpha: number) => {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(rx / ry, 1);
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, ry);
+        g.addColorStop(0, `rgba(${rgb}, ${alpha})`);
+        g.addColorStop(1, `rgba(${rgb}, 0)`);
+        ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.moveTo(x0, 0);
-        ctx.bezierCurveTo(x0 + (rand() - 0.5) * 30, h * 0.33, x0 + (rand() - 0.5) * 30, h * 0.66, x0 + (rand() - 0.5) * 18, h);
+        ctx.arc(0, 0, ry, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      };
+      for (let i = 0; i < 26; i++) {
+        patch(rand() * w, rand() * h, 6 + rand() * 18, 30 + rand() * 70, '18, 22, 26', 0.35 + rand() * 0.3);
+      }
+      for (let i = 0; i < 30; i++) {
+        patch(rand() * w, rand() * h, 3 + rand() * 10, 20 + rand() * 60, '235, 242, 246', 0.3 + rand() * 0.45);
+      }
+      // Sharp crease highlights.
+      for (let i = 0; i < 14; i++) {
+        const x0 = rand() * w;
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.35 + rand() * 0.4})`;
+        ctx.lineWidth = 1 + rand() * 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x0, rand() * h * 0.5);
+        ctx.quadraticCurveTo(x0 + (rand() - 0.5) * 24, h * 0.6, x0 + (rand() - 0.5) * 30, h * (0.6 + rand() * 0.4));
         ctx.stroke();
       }
+      // Film bunched up at the bottom.
+      const bunch = ctx.createLinearGradient(0, h * 0.86, 0, h);
+      bunch.addColorStop(0, 'rgba(220, 228, 232, 0)');
+      bunch.addColorStop(1, 'rgba(220, 228, 232, 0.45)');
+      ctx.fillStyle = bunch;
+      ctx.fillRect(0, h * 0.86, w, h * 0.14);
     });
     wrap.wrapS = THREE.RepeatWrapping;
     const film = new THREE.MeshStandardMaterial({

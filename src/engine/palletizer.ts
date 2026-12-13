@@ -2200,20 +2200,32 @@ function buildRackFloorDrafts(orders: ResolvedOrderItem[], settings: PalletSetti
     order: { ...order, boxStackable: false, noPalletStack: true }, quantity: order.qtyBox,
   }));
   const drafts: PalletDraft[] = [];
-  while (remaining.some(entry => entry.quantity > 0)) {
-    const boxes: LayerBoxPlacement[] = [];
-    for (const entry of remaining) {
-      const { order } = entry;
-      while (entry.quantity > 0) {
-        const spot = findBestTightPlacement(boxes, order, deck, true, obstacles);
+  // Fill one truck floor greedily, optionally after a seed layout; quantities are not consumed.
+  const fill = (seed: LayerBoxPlacement[]) => {
+    const boxes = [...seed];
+    const left = remaining.map((entry) => entry.quantity - seed.filter((box) => box.order === entry.order).length);
+    remaining.forEach((entry, index) => {
+      while (left[index] > 0) {
+        const spot = findBestTightPlacement(boxes, entry.order, deck, true, obstacles);
         if (!spot) break;
         boxes.push({
-          order, x: spot.x, y: spot.y, width: spot.w, length: spot.l,
-          height: order.height, rotated: spot.rotated, labelEdge: spot.edge,
+          order: entry.order, x: spot.x, y: spot.y, width: spot.w, length: spot.l,
+          height: entry.order.height, rotated: spot.rotated, labelEdge: spot.edge,
         });
-        entry.quantity--;
+        left[index]--;
       }
-    }
+    });
+    return boxes;
+  };
+  while (remaining.some(entry => entry.quantity > 0)) {
+    // Same-size racks fill a truck best as a plain grid (2 × 5 in a 6W); try it beside the greedy fill.
+    const first = remaining.find((entry) => entry.quantity > 0)!;
+    const grids = obstacles.length ? [] : getValidOrientations(first.order, deck.palletWidth, deck.palletLength)
+      .map((orient) => buildDenseFloorGrid(first.order, first.quantity, orient, deck))
+      .filter((grid) => grid.length && grid.every((box) => chooseOutwardLabelEdge(box, grid, box.order.tagSide)));
+    const boxes = [fill([]), ...grids.map((grid) => fill(grid))]
+      .reduce((best, layout) => layout.length > best.length ? layout : best);
+    for (const entry of remaining) entry.quantity -= boxes.filter((box) => box.order === entry.order).length;
     if (!boxes.length) break;
     for (const box of boxes) {
       box.labelEdge = chooseOutwardLabelEdge(box, boxes, box.order.tagSide) ?? box.labelEdge;

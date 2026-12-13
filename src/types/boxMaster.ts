@@ -141,6 +141,20 @@ export const DEFAULT_BOX_MASTERS: BoxMasterRecord[] = [
     boxStackable: true,
   },
   {
+    // Wheeled steel rack, loaded straight on the truck floor: 2 rows × 5 fill a 6W truck (2.30 × 7.50 m).
+    id: 'bm-rack-1',
+    boxNo: 'RACK-1',
+    boxType: 'Rack',
+    width: 1.10,
+    length: 1.45,
+    height: 1.80,
+    color: '#e8dcae',
+    rimColor: '#e8dcae',
+    baseColor: '#d6c896',
+    noPalletStack: true,
+    boxStackable: false,
+  },
+  {
     id: 'bm-sn1',
     boxNo: 'SN1',
     boxType: 'Color Box',

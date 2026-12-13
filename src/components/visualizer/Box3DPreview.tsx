@@ -213,8 +213,8 @@ export function drawIsometricBoxOnCanvas(
       drawPoly([p(x1, 0, top), p(x1, bl, top), p(x1, bl, bottom), p(x1, 0, bottom)], shade(footColor, 0.75), rimStroke);
     }
     const filmTop = bh / 2 + hookRail;
-    drawPoly([p(0, bl, filmTop), p(bw, bl, filmTop), p(bw, bl, deckHeight), p(0, bl, deckHeight)], '#8d9aa3', '#5d6a72');
-    drawPoly([p(bw, 0, filmTop), p(bw, bl, filmTop), p(bw, bl, deckHeight), p(bw, 0, deckHeight)], '#6f7c85', '#5d6a72');
+    drawPoly([p(0, bl, filmTop), p(bw, bl, filmTop), p(bw, bl, deckHeight), p(0, bl, deckHeight)], '#5f6a73', '#3f4a52');
+    drawPoly([p(bw, 0, filmTop), p(bw, bl, filmTop), p(bw, bl, deckHeight), p(bw, 0, deckHeight)], '#4b565f', '#3f4a52');
     for (const z of railHeights) {
       rail(p(0, bl, z), p(bw, bl, z), frame);
       rail(p(bw, bl, z), p(bw, 0, z), frame);
