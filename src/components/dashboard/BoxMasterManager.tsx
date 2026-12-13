@@ -369,19 +369,18 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
       </div>
 
       {/* 2-Column Layout: Table Left + Live 3D Box Preview Right */}
-      <div className="grid grid-cols-1 gap-4 2xl:grid-cols-12">
-        <div className="panel-card overflow-hidden 2xl:col-span-8">
+      <div className="grid grid-cols-1 gap-4 min-[1340px]:grid-cols-12">
+        <div className="panel-card overflow-hidden min-[1340px]:col-span-8">
           <div className="overflow-x-auto" ref={paged.tableRef}>
-            <table className="data-table record-table min-w-[700px]">
+            <table className="data-table record-table min-w-[640px]">
               <thead>
                 <tr>
                   <th>{t('colBoxNo')}</th>
                   <th>{t('colBoxName')}</th>
                   <th>{t('colBoxType')}</th>
                   <th>{t('colSize')}</th>
-                  <th className="text-center">{t('colColor')}</th>
-                  <th className="text-center">{t('colNoPalletStack')}</th>
-                  <th className="text-center">{t('colBoxStackable')}</th>
+                  <th className="text-center leading-tight">{lang === 'th' ? <>ห้ามวาง<br />พาเลตทับ</> : <>No pallet<br />on top</>}</th>
+                  <th className="text-center leading-tight">{lang === 'th' ? <>กล่องซ้อน<br />ชั้นได้</> : <>Box<br />stackable</>}</th>
                   <th className="no-print text-right">{t('colAction')}</th>
                 </tr>
               </thead>
@@ -389,7 +388,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                 {filtered.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={7}
                       className="py-10 text-center text-xs text-slate-400"
                     >
                       —
@@ -409,10 +408,33 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                         }`}
                       >
                         <td data-label={t('colBoxNo')} className="whitespace-nowrap font-mono font-bold text-slate-900 dark:text-slate-100">
-                          {b.boxNo}
+                          <span className="inline-flex items-center gap-2">
+                            <div className="inline-flex items-center gap-1">
+                                  <span
+                                    className="inline-block h-4 w-4 rounded-xs border border-black/20"
+                                    style={{ backgroundColor: b.color }}
+                                    title={`${t('bodyColor')}: ${b.color}`}
+                                  />
+                                  {b.rimColor && (
+                                    <span
+                                      className="inline-block h-4 w-2.5 rounded-xs border border-black/20"
+                                      style={{ backgroundColor: b.rimColor }}
+                                      title={`${t('rimColor')}: ${b.rimColor}`}
+                                    />
+                                  )}
+                                  {b.baseColor && (
+                                    <span
+                                      className="inline-block h-4 w-2.5 rounded-xs border border-black/20"
+                                      style={{ backgroundColor: b.baseColor }}
+                                      title={`${t('baseColor')}: ${b.baseColor}`}
+                                    />
+                                  )}
+                                </div>
+                            {b.boxNo}
+                          </span>
                         </td>
-                        <td data-label={lang === 'th' ? 'ชื่อกล่อง' : 'Box name'} className="whitespace-nowrap text-xs text-slate-700 dark:text-slate-300">
-                          {b.boxName ? b.boxName : <span className="text-slate-400">—</span>}
+                        <td data-label={lang === 'th' ? 'ชื่อกล่อง' : 'Box name'} className="text-xs text-slate-700 dark:text-slate-300">
+                          {b.boxName ? <span className="block max-w-[120px] truncate" title={b.boxName}>{b.boxName}</span> : <span className="text-slate-400">—</span>}
                         </td>
                         <td data-label={t('colBoxType')} className="whitespace-nowrap">
                           <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
@@ -422,29 +444,6 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                         <td data-label={t('colSize')} className="whitespace-nowrap font-mono text-slate-800 dark:text-slate-300">
                           {b.width.toFixed(2)}×{b.length.toFixed(2)}×
                           {b.height.toFixed(2)}
-                        </td>
-                        <td data-label={t('colColor')} className="text-center">
-                          <div className="inline-flex items-center gap-1">
-                            <span
-                              className="inline-block h-4 w-4 rounded-xs border border-black/20"
-                              style={{ backgroundColor: b.color }}
-                              title={`${t('bodyColor')}: ${b.color}`}
-                            />
-                            {b.rimColor && (
-                              <span
-                                className="inline-block h-4 w-2.5 rounded-xs border border-black/20"
-                                style={{ backgroundColor: b.rimColor }}
-                                title={`${t('rimColor')}: ${b.rimColor}`}
-                              />
-                            )}
-                            {b.baseColor && (
-                              <span
-                                className="inline-block h-4 w-2.5 rounded-xs border border-black/20"
-                                style={{ backgroundColor: b.baseColor }}
-                                title={`${t('baseColor')}: ${b.baseColor}`}
-                              />
-                            )}
-                          </div>
                         </td>
                         <td data-label={t('colNoPalletStack')} className="text-center">
                           {b.noPalletStack ? (
@@ -499,7 +498,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
         </div>
 
         {/* Live 3D Box Preview */}
-        <div className="panel-card overflow-hidden 2xl:col-span-4">
+        <div className="panel-card overflow-hidden min-[1340px]:col-span-4">
           <div className="panel-header">
             <span>3D Preview</span>
             {selectedBox && (
