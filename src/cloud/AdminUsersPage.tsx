@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Firestore } from 'firebase/firestore';
 import type { Lang } from '../i18n/translations';
 import { cloudText, describeError } from './cloudText';
+import { Avatar } from '../components/dashboard/AccountCard';
 import { setProfileRole, setProfileStatus, watchAllProfiles, type UserProfile, type UserStatus } from './profiles';
 
 const STATUS_ORDER: Record<UserStatus, number> = { pending: 0, approved: 1, rejected: 2 };
@@ -59,6 +60,8 @@ export function AdminUsersPage({ db, myUid, lang }: { db: Firestore; myUid: stri
             const me = u.uid === myUid;
             return (
               <li key={u.uid} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="flex min-w-0 items-center gap-3">
+                <Avatar name={u.username || u.email} photo={u.photo} size={36} />
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                     <span className="break-all">{u.username || u.email}</span>
@@ -68,6 +71,7 @@ export function AdminUsersPage({ db, myUid, lang }: { db: Firestore; myUid: stri
                   </div>
                   {u.username && <div className="break-all text-xs text-slate-500">{u.email}</div>}
                   <div className="text-[11px] text-slate-400">{t('signedUp')} {dateText(u.createdAt)}</div>
+                </div>
                 </div>
                 {!me && (
                   <div className="flex flex-wrap gap-1.5">

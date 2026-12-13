@@ -21,6 +21,7 @@ import { openOrders } from '../data/orderDatabase';
 import type { Lang } from '../i18n/translations';
 import type { OrderRow } from '../types/milkrun';
 import { AdminUsersPage } from './AdminUsersPage';
+import { squareImageDataUrl } from '../utils/imageResize';
 import { cloudText, describeError } from './cloudText';
 import { createCloudKvStore, type CloudKvStore, type SyncState } from './cloudStore';
 import {
@@ -28,6 +29,7 @@ import {
   emailForUsername,
   isUsernameTaken,
   normalizeUsername,
+  setProfilePhoto,
   USERNAME_PATTERN,
   watchProfile,
   type UserProfile,
@@ -185,7 +187,10 @@ export function CloudRoot({ config }: { config: FirebaseOptions }) {
       initial={ready.initial}
       account={{
         email: user.email ?? '',
-        displayName: profile.username,
+        username: profile.username,
+        photo: profile.photo,
+        onChangePhoto: async (file) => setProfilePhoto(db, user.uid, await squareImageDataUrl(file)),
+        onRemovePhoto: () => setProfilePhoto(db, user.uid, null),
         isAdmin: profile.role === 'admin',
         onSignOut: () => void handleSignOut(),
         statusSlot: <SyncBadge store={ready.store} />,

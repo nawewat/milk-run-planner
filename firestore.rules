@@ -40,10 +40,17 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
 
       // Only an administrator approves, rejects or changes roles, and never their own profile.
-      allow update: if isAdmin() && request.auth.uid != uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'role', 'approvedAt', 'approvedBy'])
-        && request.resource.data.status in ['pending', 'approved', 'rejected']
-        && request.resource.data.role in ['user', 'admin'];
+      // Everyone may change their own profile picture (a small JPEG), and nothing else.
+      allow update: if (isAdmin() && request.auth.uid != uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'role', 'approvedAt', 'approvedBy'])
+          && request.resource.data.status in ['pending', 'approved', 'rejected']
+          && request.resource.data.role in ['user', 'admin'])
+        || (signedIn() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photo'])
+          && (!('photo' in request.resource.data)
+            || (request.resource.data.photo is string
+              && request.resource.data.photo.size() < 150000
+              && request.resource.data.photo.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'))));
 
       allow delete: if false;
 

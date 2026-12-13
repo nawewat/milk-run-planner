@@ -510,11 +510,8 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
       <Sidebar
         activePage={activePage}
         lang={lang}
-        darkMode={darkMode}
         mobileOpen={mobileMenuOpen}
         onSelectPage={setActivePage}
-        onChangeLang={handleChangeLang}
-        onToggleDarkMode={handleToggleDarkMode}
         onCloseMobile={() => setMobileMenuOpen(false)}
         account={account}
       />
@@ -653,11 +650,11 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
               settings={configuration}
               lang={lang}
               onUpdateSettings={handleUpdateSettings}
+              usersPage={account?.isAdmin ? account.renderUsersPage?.(lang) : undefined}
             />
           )}
 
           {activePage === 'manual' && <UserManualPage lang={lang} />}
-          {activePage === 'users' && account?.renderUsersPage?.(lang)}
         </main>
       </div>
     </div>

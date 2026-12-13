@@ -88,17 +88,20 @@ export interface SettingsViewProps {
   settings: PalletSettings;
   lang: Lang;
   onUpdateSettings: (patch: Partial<PalletSettings>) => void;
+  /** The user approval page; given only to administrators. */
+  usersPage?: React.ReactNode;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
   lang,
   onUpdateSettings,
+  usersPage,
 }) => {
   const t = createT(lang);
   const [dimensionPreview, setDimensionPreview] = useState<Partial<PalletSettings>>();
   const displaySettings = { ...settings, ...dimensionPreview };
-  const [section, setSection] = useState<'vehicles' | 'pallets'>('vehicles');
+  const [section, setSection] = useState<'vehicles' | 'pallets' | 'users'>('vehicles');
   const netHeight = getNetStackableHeight(displaySettings);
 
   const presets =
@@ -224,9 +227,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           onClick={() => setSection('vehicles')}>{lang === 'th' ? 'รถ Master' : 'Vehicle master'}</button>
         <button type="button" aria-pressed={section === 'pallets'} className={section === 'pallets' ? 'btn-primary' : 'btn-flat'}
           onClick={() => setSection('pallets')}>{lang === 'th' ? 'พาเลท' : 'Pallets'}</button>
+        {usersPage && (
+          <button type="button" aria-pressed={section === 'users'} className={section === 'users' ? 'btn-primary' : 'btn-flat'}
+            onClick={() => setSection('users')}>{lang === 'th' ? 'ผู้ใช้งาน' : 'Users'}</button>
+        )}
       </div>
 
-      {section === 'vehicles' ? <VehicleMasterSettings settings={settings} lang={lang} onUpdateSettings={onUpdateSettings} /> :
+      {section === 'users' && usersPage ? usersPage : section === 'vehicles' ? <VehicleMasterSettings settings={settings} lang={lang} onUpdateSettings={onUpdateSettings} /> :
       <section className="panel-card overflow-hidden">
         <div className="panel-header">
           <span>{lang === 'th' ? 'ตั้งค่าพาเลท' : 'Pallet settings'}</span>

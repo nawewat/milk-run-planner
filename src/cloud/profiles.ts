@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   onSnapshot,
@@ -17,6 +18,7 @@ export interface UserProfile {
   uid: string;
   email: string;
   username: string;
+  photo?: string;
   status: UserStatus;
   role: UserRole;
   createdAt?: Date;
@@ -32,6 +34,7 @@ function toProfile(uid: string, data: Record<string, unknown>): UserProfile {
     uid,
     email: typeof data.email === 'string' ? data.email : '',
     username: typeof data.username === 'string' ? data.username : '',
+    photo: typeof data.photo === 'string' && data.photo.startsWith('data:image/') ? data.photo : undefined,
     status: data.status === 'approved' || data.status === 'rejected' ? data.status : 'pending',
     role: data.role === 'admin' ? 'admin' : 'user',
     createdAt: toDate(data.createdAt),
@@ -110,4 +113,9 @@ export function setProfileStatus(db: Firestore, uid: string, status: UserStatus,
 
 export function setProfileRole(db: Firestore, uid: string, role: UserRole) {
   return updateDoc(doc(db, 'users', uid), { role });
+}
+
+/** A person's own profile picture (a small JPEG data URL), or null to remove it. */
+export function setProfilePhoto(db: Firestore, uid: string, photo: string | null) {
+  return updateDoc(doc(db, 'users', uid), { photo: photo ?? deleteField() });
 }
