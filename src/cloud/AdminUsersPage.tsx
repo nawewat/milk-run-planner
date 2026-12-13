@@ -58,7 +58,6 @@ export function AdminUsersPage({ db, myUid, myUsername, lang }: { db: Firestore;
         </div>
       </div>
       <div className="flex flex-col gap-3 p-4">
-        <p className="text-xs text-slate-500 dark:text-slate-400">{t('usersHint')}</p>
         {error && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{error}</p>}
         {users === null && !error && <p className="text-sm text-slate-500">{t('loading')}</p>}
         {users !== null && shown.length === 0 && <p className="text-sm text-slate-500">{t('noUsers')}</p>}
@@ -157,7 +156,6 @@ function ShareDialog({ lang, user, current, onClose, onSave }: {
             <div className="break-all text-sm font-semibold">{user.username || user.email} <span className="font-normal text-slate-500">· Staff</span></div>
           </div>
         </div>
-        <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{t('shareHint')}</p>
         <div className="mt-3 flex flex-col gap-1.5">
           {SHAREABLE.map((d) => (
             <label key={d.key} className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">

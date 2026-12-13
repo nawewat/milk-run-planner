@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronRight, FileSpreadsheet, Menu, Moon, Sun } from 'lucide-react';
+import { ChevronRight, FileSpreadsheet, Menu, Moon, Sun } from '../icons';
 import { createT, type Lang } from '../../i18n/translations';
 import { PAGE_LABEL_KEY, type AppPageId } from './Sidebar';
 import type { AppAccount } from '../../types/account';

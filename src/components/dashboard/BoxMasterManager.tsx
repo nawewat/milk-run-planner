@@ -11,7 +11,7 @@ import {
   Trash2,
   Upload,
   X,
-} from 'lucide-react';
+} from '../icons';
 import { TablePager, usePagedRows } from './TablePager';
 import { createT, type Lang } from '../../i18n/translations';
 import type { BoxMasterRecord } from '../../types/boxMaster';

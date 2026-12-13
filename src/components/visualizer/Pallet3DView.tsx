@@ -13,7 +13,7 @@ import {
   RotateCw,
   Tag,
   Trash2,
-} from 'lucide-react';
+} from '../icons';
 import type { Lang } from '../../i18n/translations';
 import { createT, edgeName, edgeWithAxis } from '../../i18n/translations';
 import type {
@@ -1091,7 +1091,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
       </div>
 
       {/* Non-overlapping Interactive Controls Bar below 3D Canvas */}
-      {interactiveMode && (
+      {interactiveMode && activeBox && (
         <div className="flex min-h-[40px] flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-white px-3 py-1.5 text-[11px] dark:border-slate-800 dark:bg-slate-900">
           {activeBox ? (
             <>
@@ -1151,13 +1151,7 @@ export const Pallet3DView: React.FC<Pallet3DViewProps> = React.memo(({
                 )}
               </div>
             </>
-          ) : (
-            <span className="text-slate-400 dark:text-slate-500">
-              {lang === 'th'
-                ? 'คลิกหรือลากกล่องใน 3D เพื่อปรับตำแหน่ง / ย้ายชั้น / หมุน 90°'
-                : 'Click or drag any box in 3D to move / lift layer / rotate 90°'}
-            </span>
-          )}
+          ) : null}
         </div>
       )}
 

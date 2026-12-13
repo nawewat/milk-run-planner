@@ -15,7 +15,7 @@ import {
   Trash2,
   Undo2,
   X,
-} from 'lucide-react';
+} from '../icons';
 import { createT, type Lang } from '../../i18n/translations';
 import { boxesOverlap2D, chooseOutwardLabelEdge, isBoxOutwardFacing } from '../../engine';
 import type { BoxMasterRecord } from '../../types/boxMaster';

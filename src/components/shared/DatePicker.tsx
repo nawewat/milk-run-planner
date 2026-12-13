@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, X } from '../icons';
 import type { Lang } from '../../i18n/translations';
 
 const dateKey = (date: Date) => date.toISOString().slice(0, 10);
@@ -45,9 +45,7 @@ export function DatePicker({ value, onChange, label, lang, filter, dates }: Date
   }).format(monthStart);
   const availableDates = dates ? new Set(dates) : null;
   const hasOrdersThisMonth = dates?.some(date => date.startsWith(shownMonth + '-'));
-  const availabilityHint = hasOrdersThisMonth
-    ? (th ? 'วันที่มีกรอบทึบคือวันที่มีออเดอร์' : 'Solid-bordered dates have orders.')
-    : (th ? 'เดือนนี้ไม่มีออเดอร์' : 'No orders this month.');
+  const noOrdersNote = th ? 'เดือนนี้ไม่มีออเดอร์' : 'No orders this month.';
   const displayValue = value === 'ALL' ? allLabel : value || filter ? formatOrderDate(value, lang) : label;
 
   useEffect(() => {
@@ -156,8 +154,8 @@ export function DatePicker({ value, onChange, label, lang, filter, dates }: Date
             </button>;
           })}
         </div>
-        {availableDates && <p className="calendar-weekday mt-2 text-xs">
-          {availabilityHint}
+        {availableDates && !hasOrdersThisMonth && <p className="calendar-weekday mt-2 text-xs">
+          {noOrdersNote}
         </p>}
         <div className="mt-2 flex flex-wrap gap-1 border-t border-slate-100 pt-2 dark:border-slate-800">
           {filter ? <>

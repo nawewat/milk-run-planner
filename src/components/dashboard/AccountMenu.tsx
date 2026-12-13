@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, LogOut, Trash2 } from 'lucide-react';
+import { Camera, LogOut, Trash2 } from '../icons';
 import type { Lang } from '../../i18n/translations';
 import type { AppAccount } from '../../types/account';
 

@@ -4,7 +4,7 @@ import {
   Layers,
   LayoutGrid,
   Lock,
-} from 'lucide-react';
+} from '../icons';
 import type { Lang } from '../../i18n/translations';
 import { createT, edgeName, tagSideLabel } from '../../i18n/translations';
 import type {

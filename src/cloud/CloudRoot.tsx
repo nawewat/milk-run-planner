@@ -272,8 +272,8 @@ function UsernameField({ value, onChange, t, isNew }: {
   return (
     <label className="flex flex-col gap-1 text-xs font-medium">{t('username')}
       <input className={FIELD} required value={value} onChange={(e) => onChange(e.target.value)}
-        autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={30} />
-      {isNew && <span className="font-normal text-slate-500 dark:text-slate-400">{t('usernameHint')}</span>}
+        autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={30}
+        placeholder={isNew ? 'somchai.w' : undefined} />
     </label>
   );
 }
@@ -331,10 +331,6 @@ function VerifyEmail({ lang, onLang, user, onVerified, onSignOut }: {
       <p className="text-sm text-slate-600 dark:text-slate-300">
         {t('verifyBody1')} <strong className="break-all">{user.email}</strong> {t('verifyBody2')}
       </p>
-      <ol className="list-decimal space-y-1 pl-5 text-xs text-slate-500 dark:text-slate-400">
-        <li>{t('verifyStep1')}</li>
-        <li>{t('verifyStep2')}</li>
-      </ol>
       {message && (
         <p role={message.ok ? 'status' : 'alert'} className={`text-xs ${message.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
           {message.text}
@@ -375,7 +371,6 @@ function ChooseUsername({ lang, onLang, db, user, onSignOut }: {
   return (
     <Shell lang={lang} onLang={onLang}>
       <h1 className="text-lg font-bold">{t('chooseUsernameTitle')}</h1>
-      <p className="text-xs text-slate-500">{t('chooseUsernameBody')} {user.email}</p>
       <form className="flex flex-col gap-3" onSubmit={submit}>
         <UsernameField value={username} onChange={(v) => { setUsername(v); setMessage(''); }} t={t} isNew />
         {message && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{message}</p>}
@@ -444,13 +439,11 @@ function AuthScreen({ lang, onLang, auth, db }: {
           <label className="flex flex-col gap-1 text-xs font-medium">{t('username')}
             <input className={FIELD} required value={username} onChange={(e) => setUsername(e.target.value)}
               autoComplete="username" autoCapitalize="none" spellCheck={false} />
-            <span className="font-normal text-slate-500 dark:text-slate-400">{t('signInHint')}</span>
           </label>
         )}
         {mode !== 'signIn' && (
           <label className="flex flex-col gap-1 text-xs font-medium">{t('email')}
             <input className={FIELD} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
-            {mode === 'signUp' && <span className="font-normal text-slate-500 dark:text-slate-400">{t('emailHint')}</span>}
           </label>
         )}
         {mode !== 'forgot' && (
@@ -464,8 +457,6 @@ function AuthScreen({ lang, onLang, auth, db }: {
             <input className={FIELD} type="password" required value={password2} onChange={(e) => setPassword2(e.target.value)} autoComplete="new-password" />
           </label>
         )}
-        {mode === 'signUp' && <p className="text-xs text-slate-500 dark:text-slate-400">{t('signUpNote')}</p>}
-        {mode === 'forgot' && <p className="text-xs text-slate-500 dark:text-slate-400">{t('forgotHint')}</p>}
         {message && (
           <p role={message.ok ? 'status' : 'alert'} className={`text-xs ${message.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
             {message.text}

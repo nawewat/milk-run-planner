@@ -1,7 +1,7 @@
 import { VehicleSelect } from '../shared/VehicleSelect';
 import { roundKey } from '../../types/milkrun';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, LayoutGrid } from 'lucide-react';
+import { Box, LayoutGrid } from '../icons';
 import { createT, type Lang } from '../../i18n/translations';
 import type { MilkRunPlanResult, PalletSettings } from '../../types/milkrun';
 import {

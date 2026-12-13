@@ -6,7 +6,7 @@ export const TRANSLATIONS = {
   th: {
     // App & Navigation
     appTitle: 'Milk Run',
-    appSubtitle: '3D Load Planner',
+    appSubtitle: 'Planner',
     navGeneral: 'เมนูหลัก',
     navSupport: 'ช่วยเหลือ',
     navDashboard: 'ภาพรวม',
@@ -212,7 +212,7 @@ export const TRANSLATIONS = {
   en: {
     // App & Navigation
     appTitle: 'Milk Run',
-    appSubtitle: '3D Load Planner',
+    appSubtitle: 'Planner',
     navGeneral: 'Main',
     navSupport: 'Support',
     navDashboard: 'Dashboard',

@@ -12,7 +12,7 @@ import {
   Trash2,
   Upload,
   X,
-} from 'lucide-react';
+} from '../icons';
 import { TablePager, usePagedRows } from './TablePager';
 import { RoundAdvicePanel } from './RoundAdvicePanel';
 import { buildRoundAdvice, hasAdvice, type RoundMove } from '../../utils/roundAdvice';

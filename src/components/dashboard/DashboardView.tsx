@@ -13,7 +13,7 @@ import {
   LayoutGrid,
   Truck,
   X,
-} from 'lucide-react';
+} from '../icons';
 import { createT, type Lang } from '../../i18n/translations';
 import type {
   MilkRunPlanResult,
@@ -256,16 +256,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <section className="panel-card overflow-hidden">
         <div className="panel-header">
           <span>{t('roundBinTime')}</span>
-          <span className="text-[11px] font-medium text-slate-400">
-            {t('clickPalletHint')}
-          </span>
         </div>
         {visibleRounds.some((r) => r.spilledToNext.length > 0 || r.pulledFromNext.length > 0 || r.trucksUsed > 1) && (
           <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
             <span>
               {lang === 'th'
-                ? 'บางรอบรถเต็มหรือยังว่าง ระบบแนะนำให้ย้ายกล่องระหว่างรอบ ปรับออเดอร์ตามคำแนะนำได้ที่หน้าออเดอร์'
-                : 'Some rounds are full or have room. Apply the suggested moves on the orders page.'}
+                ? 'มีรอบที่แนะนำให้ย้ายกล่อง'
+                : 'Some rounds have suggested moves'}
             </span>
             <button type="button" className="btn-flat" onClick={onOpenOrders}>
               {lang === 'th' ? 'ไปปรับที่หน้าออเดอร์' : 'Adjust on orders page'}
@@ -569,7 +566,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {/* Modal Body */}
             <div className="flex-1 space-y-4 overflow-y-auto bg-slate-50 p-4 dark:bg-slate-950">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <span>{t('clickPalletHint')}</span>
+                <span />
                 <span className="font-mono">
                   {modalRound.trucksUsed} {t('trucksUnit')} •{' '}
                   {modalRound.pallets.filter(load => !load.isFloorZone).length} {t('palletsUnit')} •{' '}

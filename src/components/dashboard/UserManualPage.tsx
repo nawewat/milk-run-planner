@@ -6,7 +6,7 @@ import {
   FileSpreadsheet,
   ShieldCheck,
   Truck,
-} from 'lucide-react';
+} from '../icons';
 import { createT, type Lang } from '../../i18n/translations';
 
 export interface UserManualPageProps {

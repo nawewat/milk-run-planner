@@ -8,7 +8,7 @@ import {
   LayoutDashboard,
   Settings,
   X,
-} from 'lucide-react';
+} from '../icons';
 import { createT, type Lang, type TranslationKey } from '../../i18n/translations';
 
 export type AppPageId =

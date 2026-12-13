@@ -1,5 +1,5 @@
 import { ChoiceField } from './ChoiceField';
-import { Truck } from 'lucide-react';
+import { Truck } from '../icons';
 import type { Lang } from '../../i18n/translations';
 import type { PalletSettings } from '../../types/milkrun';
 import { selectedVehicleForSettings, vehicleCategoryLabel, vehiclesForSettings } from '../../types/vehicleMaster';

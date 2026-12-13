@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Lightbulb, Truck } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Lightbulb, Truck } from '../icons';
 import type { Lang } from '../../i18n/translations';
 import type { RoundAdvice, RoundMove } from '../../utils/roundAdvice';
 

@@ -203,3 +203,9 @@ IndexedDB เก็บออเดอร์ current/previous ใน transaction 
   - คีย์บอร์ด: ลูกศรขยับ 1 ซม. (Shift 10 ซม.), R หมุน, Delete ลบ, Ctrl+Z ย้อนกลับ
   - ผัง 2D แสดงเส้นประของกล่องชั้นล่าง
   - ตรวจซ้ำ: ลากกล่องชั้น 2 ไปเหนือช่องว่างถูกปฏิเสธและกลับที่เดิม พร้อมข้อความ "วางไม่ได้ ต้องเห็น Tag และมีพื้นที่รองรับ"
+
+## Look and text update
+- New logo `public/milk-run-mark.svg` (6-wheel truck in a loop arrow). Title "Milk Run Planner", subtitle "Planner".
+- Icons: Tabler (`@tabler/icons-react`) via `src/components/icons.ts`; screens import icons only from there.
+- Helper/description texts removed (login hints, sign-up steps, click hints, simulator and 3D hints, calendar legend, admin hints). Error, warning and status messages stay. The user manual page is unchanged.
+- Login link renamed to "สร้างบัญชี" / "Create account".

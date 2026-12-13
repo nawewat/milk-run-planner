@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Move, RotateCw, Trash2 } from 'lucide-react';
+import { AlertTriangle, Move, RotateCw, Trash2 } from '../icons';
 import { edgeName, tagSideLabel, type Lang } from '../../i18n/translations';
 import type { LabelEdge, PalletSettings, PlacedBox } from '../../types/milkrun';
 
@@ -438,11 +438,6 @@ export const InteractivePalletDeck: React.FC<InteractivePalletDeckProps> = React
 
 
       </div>
-      {!selectedBox && boxes.length > 0 && <p className="shrink-0 border-t border-slate-200 px-2 py-1.5 text-[11px] text-slate-500 dark:border-slate-700">
-        {lang === 'th'
-          ? 'ลากเพื่อย้าย (ดูดติดขอบกล่องข้างเคียง) · ดับเบิลคลิกหรือกด R หมุน · ลูกศรขยับ 1 ซม. (Shift = 10 ซม.) · Delete ลบ · Ctrl+Z ย้อนกลับ'
-          : 'Drag to move (snaps to nearby edges) · Double-click or R to rotate · Arrows move 1 cm (Shift = 10 cm) · Delete removes · Ctrl+Z undoes'}
-      </p>}
       {selectedBox && <output aria-label={lang === 'th' ? 'รายละเอียดกล่องที่เลือก' : 'Selected box details'}
         className="shrink-0 break-words border-t border-slate-200 px-2 py-1.5 text-xs dark:border-slate-700">
         <strong className="font-mono">{selectedBox.boxNo}</strong>

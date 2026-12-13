@@ -10,7 +10,7 @@ import {
   PanelRightOpen,
   RotateCcw,
   Truck,
-} from 'lucide-react';
+} from '../icons';
 import type { Lang } from '../../i18n/translations';
 import { createT } from '../../i18n/translations';
 import type {

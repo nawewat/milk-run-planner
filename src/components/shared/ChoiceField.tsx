@@ -1,7 +1,7 @@
 import { Children, isValidElement, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode, OptionHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown } from '../icons';
 
 interface ChoiceFieldProps {
   children: ReactNode;

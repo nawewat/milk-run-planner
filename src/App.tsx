@@ -47,7 +47,7 @@ import {
 import { exportOrdersToCsv, exportPlanToExcel } from './utils/excelIO';
 import type { AppAccount } from './types/account';
 import { DATASET_KEYS } from '../shared/datasetFormat';
-import { Share2 } from 'lucide-react';
+import { Share2 } from './components/icons';
 
 /** Which dataset each page shows, for the "shared by Admin" note. */
 const PAGE_DATASET: Partial<Record<AppPageId, string>> = {

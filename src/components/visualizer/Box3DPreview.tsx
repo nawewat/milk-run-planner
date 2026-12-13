@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { Box, Lock, Pause, Play, RotateCcw } from 'lucide-react';
+import { Box, Lock, Pause, Play, RotateCcw } from '../icons';
 import { isRackType } from '../../types/rack';
 import { rackColors, rackFrame } from './rackModel';
 import type { LabelEdge } from '../../types/milkrun';

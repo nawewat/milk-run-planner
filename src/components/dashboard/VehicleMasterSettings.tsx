@@ -1,6 +1,6 @@
 import { ChoiceField } from '../shared/ChoiceField';
 import { useState, type FormEvent } from 'react';
-import { Pencil, Plus, Search, Trash2, Truck, X } from 'lucide-react';
+import { Pencil, Plus, Search, Trash2, Truck, X } from '../icons';
 import { createT, type Lang } from '../../i18n/translations';
 import {
   compute6WDeckGrid,

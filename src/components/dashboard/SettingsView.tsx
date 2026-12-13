@@ -1,7 +1,7 @@
 import { ChoiceField } from '../shared/ChoiceField';
 import { VehicleMasterSettings } from './VehicleMasterSettings';
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, Check, Palette, Plus, RotateCcw, Save, Trash2, X } from 'lucide-react';
+import { Box, Check, Palette, Plus, RotateCcw, Save, Trash2, X } from '../icons';
 import { createT, type Lang } from '../../i18n/translations';
 import {
   applyPalletPreset,
@@ -325,8 +325,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </span>
                 <span>
                   {lang === 'th'
-                    ? 'ประเภทพาเลท, สี และ Screen ด้านข้าง'
-                    : 'Pallet Type, Colors & Side Screen'}
+                    ? 'ประเภทพาเลท'
+                    : 'Pallet types'}
                 </span>
               </div>
 
@@ -364,8 +364,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               >
                 <div className="text-xs font-bold text-teal-700 dark:text-teal-300">
                   {lang === 'th'
-                    ? '+ เพิ่มประเภทพาเลทใหม่ (กำหนดขนาด, สี และ Screen แยกต่างหาก)'
-                    : '+ Add New Pallet Type (Custom Dimensions, Colors & Screen)'}
+                    ? '+ เพิ่มประเภทพาเลทใหม่'
+                    : '+ Add pallet type'}
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -745,8 +745,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   {lang === 'th'
-                    ? 'ข้อความ Screen ตรงกลางแต่ละด้าน (เช่น TGT1-G)'
-                    : 'Centered Side Screen Text (e.g. TGT1-G)'}
+                    ? 'ข้อความ Screen'
+                    : 'Screen text'}
                 </span>
                 <button
                   type="button"
