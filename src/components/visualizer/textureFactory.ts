@@ -612,6 +612,9 @@ export interface BoxMaterialOptions {
   highlighted?: boolean;
 }
 
+/** Width of the middle leg on each side of a plastic pallet, which carries the side label. */
+const PLASTIC_CENTER_LEG_WIDTH = 0.26;
+
 export class BoxTextureFactory {
   private readonly textureCache = new Map<string, THREE.CanvasTexture>();
   private readonly materialPool: THREE.Material[] = [];
@@ -870,7 +873,7 @@ export class BoxTextureFactory {
   ): THREE.MeshBasicMaterial {
     const isTransparent = !screenBgColor || screenBgColor === 'transparent';
     const tex = this.getProceduralTexture(
-      `pallet-screen-v2-${text}-${screenBgColor}-${textColor}-${keySuffix}`,
+      `pallet-screen-v3-${text}-${screenBgColor}-${textColor}-${keySuffix}`,
       512,
       96,
       (ctx, w, h) => {
@@ -885,7 +888,7 @@ export class BoxTextureFactory {
         const trimmed = text.trim();
         if (trimmed) {
           ctx.fillStyle = textColor;
-          let fontSize = 54;
+          let fontSize = 82;
           ctx.font = `bold ${fontSize}px "JetBrains Mono", Arial, sans-serif`;
           while (fontSize > 22 && ctx.measureText(trimmed).width > w - 28) {
             fontSize -= 4;
@@ -1000,10 +1003,13 @@ export class BoxTextureFactory {
       addPart(new THREE.BoxGeometry(beamW, deckH * 0.9, innerL), innerMat, 0, deckY - deckH * 0.05, 0);
       addPart(new THREE.BoxGeometry(innerW, deckH * 0.9, beamW), innerMat, 0, deckY - deckH * 0.05, 0);
 
-      // 9 legs
-      const legGeo = new THREE.BoxGeometry(runnerW, legH, legD);
+      // 9 legs; the middle leg of each side is wider and carries the side label.
+      const centerLeg = PLASTIC_CENTER_LEG_WIDTH;
       for (const bx of xPos) {
-        for (const bz of zPos) addPart(legGeo, mainMat, bx, runnerH + legH * 0.5, bz);
+        for (const bz of zPos) {
+          const legGeo = new THREE.BoxGeometry(bx === 0 ? centerLeg : runnerW, legH, bz === 0 ? centerLeg : legD);
+          addPart(legGeo, mainMat, bx, runnerH + legH * 0.5, bz);
+        }
       }
 
       // Bottom runners: 3 along the length + front/back cross runners
@@ -1079,12 +1085,19 @@ export class BoxTextureFactory {
     }
 
     // Centered side Screen plates (dynamically sized to text length, Front = +Z, Back = -Z, Left = -X, Right = +X)
+    // Plastic pallets carry the label halfway up the side on the middle leg, as on site;
+    // wooden pallets keep it on the top deck board.
     const deckH = isPlastic ? Math.min(0.036, baseH * 0.30) : Math.min(0.024, baseH * 0.25);
-    const plateH = Math.max(0.028, Math.min(deckH * 1.15, 0.048));
-    const plateY = baseH - deckH * 0.5;
+    const plasticRunnerH = Math.min(0.022, baseH * 0.18);
+    const plasticLegH = Math.max(0.01, baseH - deckH - plasticRunnerH);
+    const plateH = isPlastic
+      ? Math.max(0.02, Math.min(plasticLegH * 0.75, 0.052))
+      : Math.max(0.028, Math.min(deckH * 1.15, 0.048));
+    const plateY = isPlastic ? plasticRunnerH + plasticLegH * 0.5 : baseH - deckH * 0.5;
     const plateThickness = 0.005;
-    const calcPlateSpan = (txt: string, maxSpan: number) =>
-      Math.min(maxSpan * 0.82, Math.max(0.28, txt.trim().length * 0.052 + 0.10));
+    const calcPlateSpan = (txt: string, maxSpan: number) => isPlastic
+      ? PLASTIC_CENTER_LEG_WIDTH * 0.92
+      : Math.min(maxSpan * 0.82, Math.max(0.28, txt.trim().length * 0.052 + 0.10));
 
     if (screen.front?.trim() || screenBgColor !== 'transparent') {
       const mat = this.createPalletSideScreenMaterial(screen.front ?? '', screenBgColor, textColor, 'front');
