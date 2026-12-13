@@ -3,6 +3,7 @@ rules_version = '2';
 // Who can read and write what in Milk Run Planner.
 //   users/{uid}            a person's profile: status pending | approved | rejected, role user | admin
 //   users/{uid}/data/{id}  that person's own data (orders, FG master, box master, settings, pallet patterns)
+//   usernames/{username}   { uid, email }: lets people sign in with a username; one per account, never reused
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -26,14 +27,16 @@ service cloud.firestore {
       // Everyone sees their own profile; administrators see every profile.
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
 
-      // A new account may only create its own profile, waiting for approval, as a normal user.
+      // A new account, once its email is verified, may only create its own profile, waiting for approval, as a normal user,
+      // together with (in the same batch) the username it points to.
       allow create: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['email', 'displayName', 'status', 'role', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['email', 'username', 'status', 'role', 'createdAt'])
         && request.resource.data.status == 'pending'
         && request.resource.data.role == 'user'
         && request.resource.data.email == request.auth.token.email
-        && request.resource.data.displayName is string
-        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.username is string
+        && request.auth.token.email_verified == true
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid
         && request.resource.data.createdAt == request.time;
 
       // Only an administrator approves, rejects or changes roles, and never their own profile.
@@ -48,6 +51,22 @@ service cloud.firestore {
       match /data/{docId} {
         allow read, write: if request.auth != null && request.auth.uid == uid && isApproved();
       }
+    }
+
+    match /usernames/{name} {
+      // Looking up one username is open (needed before signing in); listing them all is not.
+      allow get: if true;
+      allow list: if false;
+      // Created once, with the account's own profile, and never changed or reused.
+      allow create: if signedIn()
+        && name.matches('^[a-z0-9._-]{3,30}$')
+        && request.auth.token.email_verified == true
+        && request.resource.data.keys().hasOnly(['uid', 'email'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email == request.auth.token.email
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.username == name;
+      allow update, delete: if false;
     }
   }
 }

@@ -1,5 +1,7 @@
 # Milk Run Planner API (Backend)
 
+> **สถานะ: พักไว้** ตอนนี้เว็บใช้ Firebase แพ็กเกจฟรีโดยไม่ต้องมี backend โค้ดนี้เก็บไว้ใช้เมื่อพร้อมเชื่อม ERP
+
 ช่องทางให้ระบบอื่น เช่น ERP ส่งหรือดึงข้อมูล รันบน Firebase Cloud Functions และใช้ข้อมูลชุดเดียวกับหน้าเว็บ
 (รูปแบบข้อมูลอยู่ที่ `../shared/datasetFormat.ts`)
 

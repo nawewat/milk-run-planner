@@ -1,4 +1,4 @@
-import { writeOrders, previousOrders, downloadOrders, parseOrderRows } from './data/orderDatabase';
+import { writeOrders, previousOrders, downloadOrders } from './data/orderDatabase';
 import { getSupplierBoxCodes, palletPatternKey } from './types/palletPattern';
 import { findPalletStackBlock } from './engine/palletStacking';
 import { planningSettingsForVehicle, selectedVehicleForSettings, vehiclesForSettings } from './types/vehicleMaster';
@@ -45,6 +45,8 @@ import {
 } from './types/palletPattern';
 import { exportOrdersToCsv, exportPlanToExcel } from './utils/excelIO';
 import type { AppAccount } from './types/account';
+import { buildFullBackup, parseFullBackup } from './data/fullBackup';
+import { kv } from './data/kvStore';
 
 const LANG_STORAGE_KEY = 'milkrun-lang-v1';
 const DARK_MODE_STORAGE_KEY = 'milkrun-darkmode-v1';
@@ -68,6 +70,11 @@ function loadInitialDarkMode(): boolean {
   }
 }
 
+function readConfiguration(): PalletSettings {
+  const existing = loadSettings();
+  return { ...existing, vehicleProfiles: vehiclesForSettings(existing), selectedVehicleId: selectedVehicleForSettings(existing).id };
+}
+
 export function App({ initial, account }: { initial: { revision: number; rows: OrderRow[] }; account?: AppAccount }) {
   const [activePage, setActivePage] = useState<AppPageId>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
@@ -81,10 +88,7 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
   );
   const [snapshot, setSnapshot] = useState(initial);
   const orders = snapshot.rows;
-  const [configuration, setSettings] = useState<PalletSettings>(() => {
-    const existing = loadSettings();
-    return { ...existing, vehicleProfiles: vehiclesForSettings(existing), selectedVehicleId: selectedVehicleForSettings(existing).id };
-  });
+  const [configuration, setSettings] = useState<PalletSettings>(readConfiguration);
   const settings = useMemo(() => planningSettingsForVehicle(configuration), [configuration]);
   const [savedPatterns, setSavedPatterns] = useState<PalletPatternTemplate[]>(() =>
     loadPalletPatterns()
@@ -304,6 +308,30 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
     setSavedPatterns(next);
     return true;
   }, [fgMasters, savedPatterns]);
+
+  const handleRestoreBackup = useCallback(async (file: File) => {
+    const th = lang === 'th';
+    try {
+      const backup = parseFullBackup(await file.text());
+      const c = backup.counts;
+      const summary = [
+        `${th ? 'ออเดอร์' : 'Orders'}: ${c.orders}`,
+        c.fgMaster !== undefined && `FG: ${c.fgMaster}`,
+        c.boxMaster !== undefined && `${th ? 'กล่อง' : 'Boxes'}: ${c.boxMaster}`,
+        c.palletPatterns !== undefined && `${th ? 'แพทเทิร์น' : 'Patterns'}: ${c.palletPatterns}`,
+        c.settings && (th ? 'การตั้งค่า' : 'Settings'),
+      ].filter(Boolean).join('\n');
+      if (!window.confirm((th ? 'แทนที่ข้อมูลปัจจุบันด้วยไฟล์สำรองนี้?\n\n' : 'Replace your current data with this backup?\n\n') + summary)) return;
+      backup.datasets.forEach((value, key) => kv().set(key, value));
+      setFgMasters(loadFgMasters());
+      setBoxMasters(loadBoxMasters());
+      setSettings(readConfiguration());
+      setSavedPatterns(loadPalletPatterns());
+      if (await updateOrders(() => backup.orders)) window.alert(th ? 'กู้คืนข้อมูลเรียบร้อย' : 'Backup restored');
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : String(error));
+    }
+  }, [lang, updateOrders]);
 
   const handleDeletePattern = useCallback((id: string): boolean => {
     const next = savedPatterns.filter((pattern) => pattern.id !== id);
@@ -590,30 +618,35 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
             />
           )}
 
-          {activePage === 'settings' && <section className="panel-card mb-4 flex flex-wrap items-center gap-3 p-4">
-            <h2 className="font-semibold">{lang === 'th' ? 'สำรองและกู้คืนออเดอร์' : 'Order backups'}</h2>
-            <button className="btn-flat" onClick={() => downloadOrders(JSON.stringify({format:'milk-run-orders-v1', rows:orders}), 'milk-run-orders.json')}>
-              {lang === 'th' ? 'ดาวน์โหลดสำเนา' : 'Download backup'}
-            </button>
-            <button className="btn-flat" onClick={async () => {
-              try {
-                const rows = await previousOrders();
-                if (window.confirm(lang === 'th' ? 'กู้คืนออเดอร์ก่อนบันทึกล่าสุด?' : 'Restore the previous orders?')) await updateOrders(() => rows);
-              } catch (error) { window.alert(String(error)); }
-            }}>{lang === 'th' ? 'ย้อนการบันทึกล่าสุด' : 'Restore previous save'}</button>
-            <label>{lang === 'th' ? 'กู้คืนจากไฟล์' : 'Restore from file'}
-              <input type="file" accept=".json" className="block max-w-full" onChange={async event => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
-                if (!file) return;
+          {activePage === 'settings' && <section className="panel-card mb-4 flex flex-col gap-3 p-4">
+            <div>
+              <h2 className="font-semibold">{lang === 'th' ? 'สำรองและกู้คืนข้อมูล' : 'Backup and restore'}</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {lang === 'th'
+                  ? 'ไฟล์เดียวรวมออเดอร์ ข้อมูล FG ข้อมูลกล่อง การตั้งค่า และแพทเทิร์นพาเลท ควรดาวน์โหลดเก็บไว้เป็นระยะ เช่น สัปดาห์ละครั้ง'
+                  : 'One file with your orders, FG master, box master, settings and pallet patterns. Download one regularly, e.g. weekly.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button className="btn-primary" onClick={() => downloadOrders(buildFullBackup(orders),
+                `milk-run-backup-${new Date().toISOString().slice(0, 10)}.json`)}>
+                {lang === 'th' ? 'ดาวน์โหลดสำรองข้อมูลทั้งหมด' : 'Download full backup'}
+              </button>
+              <label className="btn-flat cursor-pointer">
+                {lang === 'th' ? 'กู้คืนจากไฟล์สำรอง…' : 'Restore from backup…'}
+                <input type="file" accept=".json,application/json" className="sr-only" onChange={event => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void handleRestoreBackup(file);
+                }}/>
+              </label>
+              <button className="btn-flat" onClick={async () => {
                 try {
-                  const data = JSON.parse(await file.text());
-                  if (data.format !== 'milk-run-orders-v1') throw Error('รูปแบบไฟล์สำรองไม่ถูกต้อง');
-                  const rows = parseOrderRows(data.rows);
-                  if (window.confirm((lang === 'th' ? 'แทนที่ออเดอร์ด้วยสำเนานี้ ' : 'Replace orders with backup: ') + rows.length + '?')) await updateOrders(() => rows);
+                  const rows = await previousOrders();
+                  if (window.confirm(lang === 'th' ? 'กู้คืนออเดอร์ก่อนบันทึกล่าสุด?' : 'Restore the previous orders?')) await updateOrders(() => rows);
                 } catch (error) { window.alert(String(error)); }
-              }}/>
-            </label>
+              }}>{lang === 'th' ? 'ย้อนออเดอร์ที่บันทึกล่าสุด' : 'Undo last order save'}</button>
+            </div>
           </section>}
           {activePage === 'settings' && (
             <SettingsView

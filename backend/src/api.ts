@@ -13,7 +13,7 @@ import { parseOrderRows } from '../../src/utils/orderValidation';
  * Every /v1 call needs "Authorization: Bearer <Firebase ID token>" of an approved account.
  */
 
-export interface Profile { status: string; role: string; email?: string; displayName?: string }
+export interface Profile { status: string; role: string; email?: string; username?: string }
 
 export interface ApiDeps {
   verifyToken(token: string): Promise<{ uid: string } | null>;
@@ -50,7 +50,7 @@ export async function handleApi(req: ApiRequest, deps: ApiDeps): Promise<ApiResp
   if (!profile || profile.status !== 'approved') return fail(403, 'not_approved', 'This account is not approved yet');
 
   if (req.method === 'GET' && path === '/v1/me') {
-    return json(200, { uid: who.uid, email: profile.email ?? '', displayName: profile.displayName ?? '', role: profile.role, status: profile.status });
+    return json(200, { uid: who.uid, email: profile.email ?? '', username: profile.username ?? '', role: profile.role, status: profile.status });
   }
 
   const datasetMatch = /^\/v1\/datasets\/([A-Za-z]+)$/.exec(path);

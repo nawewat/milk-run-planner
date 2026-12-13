@@ -3,25 +3,35 @@ import { initializeApp, type FirebaseOptions } from 'firebase/app';
 import {
   connectAuthEmulator,
   createUserWithEmailAndPassword,
+  sendEmailVerification,
   getAuth,
   onAuthStateChanged,
+  reload,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
-  updateProfile,
   type User,
 } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
 import App from '../App';
 import { DATASET_KEYS } from '../../shared/datasetFormat';
-import { localKvStore, setKvStore } from '../data/kvStore';
+import { setKvStore } from '../data/kvStore';
+import { ORDER_STORAGE_KEY } from '../data/sampleData';
 import { openOrders } from '../data/orderDatabase';
 import type { Lang } from '../i18n/translations';
 import type { OrderRow } from '../types/milkrun';
 import { AdminUsersPage } from './AdminUsersPage';
 import { cloudText, describeError } from './cloudText';
 import { createCloudKvStore, type CloudKvStore, type SyncState } from './cloudStore';
-import { ensureProfile, watchProfile, type UserProfile } from './profiles';
+import {
+  createProfile,
+  emailForUsername,
+  isUsernameTaken,
+  normalizeUsername,
+  USERNAME_PATTERN,
+  watchProfile,
+  type UserProfile,
+} from './profiles';
 
 const LANG_KEY = 'milkrun-lang-v1';
 const LOCAL_KEYS = [DATASET_KEYS.fgMaster, DATASET_KEYS.boxMaster, DATASET_KEYS.settings, DATASET_KEYS.palletPatterns];
@@ -34,20 +44,15 @@ function readLang(): Lang {
 let signUpTask: Promise<unknown> | null = null;
 
 type Ready = { store: CloudKvStore; initial: { revision: number; rows: OrderRow[] } };
-type LocalData = { values: Map<string, string>; orders: OrderRow[] };
-
-/** Data this browser saved before cloud accounts existed. */
-async function readLocalData(): Promise<LocalData | null> {
-  const values = new Map<string, string>();
-  for (const key of LOCAL_KEYS) {
-    try {
-      const raw = localKvStore.get(key);
-      if (raw && raw !== '[]') values.set(key, raw);
-    } catch { /* ignore */ }
+/**
+ * Cloud mode keeps everything in Firebase. Data an older version saved in this browser is removed,
+ * so nothing stale or belonging to someone else stays on a shared computer. Language and dark mode stay.
+ */
+function clearBrowserData() {
+  for (const key of [...LOCAL_KEYS, ORDER_STORAGE_KEY]) {
+    try { localStorage.removeItem(key); } catch { /* ignore */ }
   }
-  let orders: OrderRow[] = [];
-  try { orders = (await openOrders()).rows; } catch { /* no local orders */ }
-  return values.size || orders.length ? { values, orders } : null;
+  try { indexedDB.deleteDatabase('milk-run-planner'); } catch { /* ignore */ }
 }
 
 export function CloudRoot({ config }: { config: FirebaseOptions }) {
@@ -65,9 +70,9 @@ export function CloudRoot({ config }: { config: FirebaseOptions }) {
   }, [config]);
   const [lang, setLang] = useState<Lang>(readLang);
   const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [verified, setVerified] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null | undefined>(undefined);
   const [ready, setReady] = useState<Ready | null>(null);
-  const [localOffer, setLocalOffer] = useState<{ store: CloudKvStore; local: LocalData } | null>(null);
   const [error, setError] = useState<string>('');
   const [attempt, setAttempt] = useState(0);
   const t = cloudText(lang);
@@ -78,8 +83,9 @@ export function CloudRoot({ config }: { config: FirebaseOptions }) {
   };
 
   useEffect(() => {
+    clearBrowserData();
     try { document.documentElement.classList.toggle('dark', localStorage.getItem('milkrun-darkmode-v1') === 'true'); } catch { /* ignore */ }
-    return onAuthStateChanged(auth, setUser);
+    return onAuthStateChanged(auth, (next) => { setUser(next); setVerified(Boolean(next?.emailVerified)); });
   }, [auth]);
 
   // Watch the signed-in person's profile so approval opens the app without a reload.
@@ -89,7 +95,6 @@ export function CloudRoot({ config }: { config: FirebaseOptions }) {
     let cancelled = false;
     let unsubscribe = () => {};
     Promise.resolve(signUpTask).catch(() => {})
-      .then(() => ensureProfile(db, user.uid, user.email ?? '', user.displayName ?? ''))
       .then(() => {
         if (cancelled) return;
         unsubscribe = watchProfile(db, user.uid, setProfile, (e) => setError(describeError(e, readLang())));
@@ -102,33 +107,16 @@ export function CloudRoot({ config }: { config: FirebaseOptions }) {
 
   // Load the person's data once they are approved.
   useEffect(() => {
-    if (!user || !approved || ready || localOffer) return;
+    if (!user || !approved || ready) return;
     let cancelled = false;
     (async () => {
       const store = await createCloudKvStore(db, user.uid);
       if (cancelled) return;
-      if (store.keys().length === 0) {
-        const local = await readLocalData();
-        if (cancelled) return;
-        if (local) { setLocalOffer({ store, local }); return; }
-      }
       setKvStore(store);
       setReady({ store, initial: await openOrders() });
     })().catch((e) => !cancelled && setError(describeError(e, readLang())));
     return () => { cancelled = true; };
-  }, [db, user, approved, ready, localOffer, attempt]);
-
-  const finishImport = async (upload: boolean) => {
-    if (!localOffer) return;
-    const { store, local } = localOffer;
-    if (upload) {
-      local.values.forEach((value, key) => store.set(key, value));
-      if (local.orders.length) store.set(DATASET_KEYS.orders, JSON.stringify({ revision: 1, rows: local.orders }));
-    }
-    setKvStore(store);
-    setLocalOffer(null);
-    setReady({ store, initial: await openOrders() });
-  };
+  }, [db, user, approved, ready, attempt]);
 
   // Warn before closing the tab while changes are still on their way to the cloud.
   useEffect(() => {
@@ -167,27 +155,22 @@ export function CloudRoot({ config }: { config: FirebaseOptions }) {
 
   if (!user) return <AuthScreen lang={lang} onLang={changeLang} auth={auth} db={db} />;
 
-  if (!profile || profile.status === 'pending' || profile.status === 'rejected') {
-    const rejected = profile?.status === 'rejected';
+  if (!profile && !verified) {
+    return <VerifyEmail lang={lang} onLang={changeLang} user={user} onVerified={() => setVerified(true)} onSignOut={handleSignOut} />;
+  }
+
+  if (!profile) {
+    return <ChooseUsername lang={lang} onLang={changeLang} db={db} user={user} onSignOut={handleSignOut} />;
+  }
+
+  if (profile.status === 'pending' || profile.status === 'rejected') {
+    const rejected = profile.status === 'rejected';
     return (
       <Shell lang={lang} onLang={changeLang}>
         <h1 className="text-lg font-bold">{rejected ? t('rejectedTitle') : t('pendingTitle')}</h1>
         <p className="text-sm text-slate-600 dark:text-slate-300">{rejected ? t('rejectedBody') : t('pendingBody')}</p>
         <p className="text-xs text-slate-500">{user.email}</p>
         <button className="btn-flat self-start" onClick={handleSignOut}>{t('signOut')}</button>
-      </Shell>
-    );
-  }
-
-  if (localOffer) {
-    return (
-      <Shell lang={lang} onLang={changeLang}>
-        <h1 className="text-lg font-bold">{t('importTitle')}</h1>
-        <p className="text-sm text-slate-600 dark:text-slate-300">{t('importBody')}</p>
-        <div className="flex flex-wrap gap-2">
-          <button className="btn-primary" onClick={() => void finishImport(true)}>{t('importYes')}</button>
-          <button className="btn-flat" onClick={() => void finishImport(false)}>{t('importNo')}</button>
-        </div>
       </Shell>
     );
   }
@@ -202,7 +185,7 @@ export function CloudRoot({ config }: { config: FirebaseOptions }) {
       initial={ready.initial}
       account={{
         email: user.email ?? '',
-        displayName: profile.displayName,
+        displayName: profile.username,
         isAdmin: profile.role === 'admin',
         onSignOut: () => void handleSignOut(),
         statusSlot: <SyncBadge store={ready.store} />,
@@ -256,16 +239,145 @@ function Shell({ lang, onLang, children }: { lang: Lang; onLang: (lang: Lang) =>
 
 type Mode = 'signIn' | 'signUp' | 'forgot';
 
+/** Check a new username; returns an error text or ''. */
+async function checkNewUsername(db: ReturnType<typeof getFirestore>, username: string, t: ReturnType<typeof cloudText>) {
+  if (!USERNAME_PATTERN.test(normalizeUsername(username))) return t('usernameInvalid');
+  if (await isUsernameTaken(db, username)) return t('usernameTaken');
+  return '';
+}
+
+const FIELD = 'input-compact w-full !py-2 !text-sm';
+
+function UsernameField({ value, onChange, t, isNew }: {
+  value: string; onChange: (v: string) => void; t: ReturnType<typeof cloudText>; isNew: boolean;
+}) {
+  return (
+    <label className="flex flex-col gap-1 text-xs font-medium">{t('username')}
+      <input className={FIELD} required value={value} onChange={(e) => onChange(e.target.value)}
+        autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={30} />
+      {isNew && <span className="font-normal text-slate-500 dark:text-slate-400">{t('usernameHint')}</span>}
+    </label>
+  );
+}
+
+function verifyLink() {
+  return { url: window.location.origin + window.location.pathname };
+}
+
+function VerifyEmail({ lang, onLang, user, onVerified, onSignOut }: {
+  lang: Lang; onLang: (lang: Lang) => void; user: User; onVerified: () => void; onSignOut: () => void;
+}) {
+  const t = cloudText(lang);
+  const [message, setMessage] = useState<{ text: string; ok?: boolean } | null>(null);
+  const [cooldown, setCooldown] = useState(0);
+
+  const check = useCallback(async (manual: boolean) => {
+    try {
+      await reload(user);
+      if (user.emailVerified) {
+        await user.getIdToken(true); // the security rules read "email verified" from a fresh token
+        onVerified();
+      } else if (manual) {
+        setMessage({ text: t('notVerifiedYet') });
+      }
+    } catch (error) {
+      if (manual) setMessage({ text: describeError(error, lang) });
+    }
+  }, [user, onVerified, t, lang]);
+
+  // Notice the click on the email link by itself, also when it was opened on another device.
+  useEffect(() => {
+    const timer = setInterval(() => void check(false), 4000);
+    return () => clearInterval(timer);
+  }, [check]);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((n) => n - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  const resend = async () => {
+    try {
+      await sendEmailVerification(user, verifyLink());
+      setCooldown(60);
+      setMessage({ text: t('verifySent'), ok: true });
+    } catch (error) {
+      setMessage({ text: describeError(error, lang) });
+    }
+  };
+
+  return (
+    <Shell lang={lang} onLang={onLang}>
+      <h1 className="text-lg font-bold">{t('verifyTitle')}</h1>
+      <p className="text-sm text-slate-600 dark:text-slate-300">
+        {t('verifyBody1')} <strong className="break-all">{user.email}</strong> {t('verifyBody2')}
+      </p>
+      <ol className="list-decimal space-y-1 pl-5 text-xs text-slate-500 dark:text-slate-400">
+        <li>{t('verifyStep1')}</li>
+        <li>{t('verifyStep2')}</li>
+      </ol>
+      {message && (
+        <p role={message.ok ? 'status' : 'alert'} className={`text-xs ${message.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+          {message.text}
+        </p>
+      )}
+      <button className="btn-primary !py-2 !text-sm" onClick={() => void check(true)}>{t('verifiedContinue')}</button>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+        <button type="button" className="text-teal-700 hover:underline disabled:opacity-50 dark:text-teal-300" disabled={cooldown > 0} onClick={() => void resend()}>
+          {cooldown > 0 ? `${t('resendVerify')} (${cooldown})` : t('resendVerify')}
+        </button>
+        <button type="button" className="text-slate-500 hover:underline" onClick={onSignOut}>{t('signOut')}</button>
+      </div>
+    </Shell>
+  );
+}
+
+function ChooseUsername({ lang, onLang, db, user, onSignOut }: {
+  lang: Lang; onLang: (lang: Lang) => void; db: ReturnType<typeof getFirestore>; user: User; onSignOut: () => void;
+}) {
+  const t = cloudText(lang);
+  const [username, setUsername] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setMessage('');
+    try {
+      const problem = await checkNewUsername(db, username, t);
+      if (problem) { setMessage(problem); return; }
+      await createProfile(db, user.uid, user.email ?? '', username);
+    } catch (error) {
+      setMessage(describeError(error, lang));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Shell lang={lang} onLang={onLang}>
+      <h1 className="text-lg font-bold">{t('chooseUsernameTitle')}</h1>
+      <p className="text-xs text-slate-500">{t('chooseUsernameBody')} {user.email}</p>
+      <form className="flex flex-col gap-3" onSubmit={submit}>
+        <UsernameField value={username} onChange={(v) => { setUsername(v); setMessage(''); }} t={t} isNew />
+        {message && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{message}</p>}
+        <button className="btn-primary !py-2 !text-sm" type="submit" disabled={busy}>{t('createAccount')}</button>
+      </form>
+      <button type="button" className="self-start text-xs text-slate-500 hover:underline" onClick={onSignOut}>{t('signOut')}</button>
+    </Shell>
+  );
+}
+
 function AuthScreen({ lang, onLang, auth, db }: {
   lang: Lang; onLang: (lang: Lang) => void;
   auth: ReturnType<typeof getAuth>; db: ReturnType<typeof getFirestore>;
 }) {
   const t = cloudText(lang);
   const [mode, setMode] = useState<Mode>('signIn');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [password2, setPassword2] = useState('');
-  const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok?: boolean } | null>(null);
 
@@ -281,12 +393,18 @@ function AuthScreen({ lang, onLang, auth, db }: {
     setBusy(true);
     try {
       if (mode === 'signIn') {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
+        // People who have not finished creating their account yet have no username: they use their email.
+        const found = username.includes('@') ? username.trim() : await emailForUsername(db, username);
+        if (!found) { setMessage({ text: t('wrongLogin') }); return; }
+        try {
+          await signInWithEmailAndPassword(auth, found, password);
+        } catch {
+          setMessage({ text: t('wrongLogin') });
+        }
       } else if (mode === 'signUp') {
         signUpTask = (async () => {
           const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-          if (name.trim()) await updateProfile(cred.user, { displayName: name.trim() });
-          await ensureProfile(db, cred.user.uid, cred.user.email ?? email.trim(), name);
+          await sendEmailVerification(cred.user, verifyLink());
         })();
         try { await signUpTask; } finally { signUpTask = null; }
       } else {
@@ -300,31 +418,36 @@ function AuthScreen({ lang, onLang, auth, db }: {
     }
   };
 
-  const field = 'input-compact w-full !py-2 !text-sm';
   return (
     <Shell lang={lang} onLang={onLang}>
       <h1 className="text-lg font-bold">{t(mode)}</h1>
       <form className="flex flex-col gap-3" onSubmit={submit}>
-        {mode === 'signUp' && (
-          <label className="flex flex-col gap-1 text-xs font-medium">{t('name')}
-            <input className={field} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={80} />
+        {mode === 'signIn' && (
+          <label className="flex flex-col gap-1 text-xs font-medium">{t('username')}
+            <input className={FIELD} required value={username} onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username" autoCapitalize="none" spellCheck={false} />
+            <span className="font-normal text-slate-500 dark:text-slate-400">{t('signInHint')}</span>
           </label>
         )}
-        <label className="flex flex-col gap-1 text-xs font-medium">{t('email')}
-          <input className={field} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
-        </label>
+        {mode !== 'signIn' && (
+          <label className="flex flex-col gap-1 text-xs font-medium">{t('email')}
+            <input className={FIELD} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+            {mode === 'signUp' && <span className="font-normal text-slate-500 dark:text-slate-400">{t('emailHint')}</span>}
+          </label>
+        )}
         {mode !== 'forgot' && (
           <label className="flex flex-col gap-1 text-xs font-medium">{t('password')}
-            <input className={field} type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
+            <input className={FIELD} type="password" required value={password} onChange={(e) => setPassword(e.target.value)}
               autoComplete={mode === 'signUp' ? 'new-password' : 'current-password'} minLength={mode === 'signUp' ? 8 : undefined} />
           </label>
         )}
         {mode === 'signUp' && (
           <label className="flex flex-col gap-1 text-xs font-medium">{t('passwordAgain')}
-            <input className={field} type="password" required value={password2} onChange={(e) => setPassword2(e.target.value)} autoComplete="new-password" />
+            <input className={FIELD} type="password" required value={password2} onChange={(e) => setPassword2(e.target.value)} autoComplete="new-password" />
           </label>
         )}
         {mode === 'signUp' && <p className="text-xs text-slate-500 dark:text-slate-400">{t('signUpNote')}</p>}
+        {mode === 'forgot' && <p className="text-xs text-slate-500 dark:text-slate-400">{t('forgotHint')}</p>}
         {message && (
           <p role={message.ok ? 'status' : 'alert'} className={`text-xs ${message.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
             {message.text}

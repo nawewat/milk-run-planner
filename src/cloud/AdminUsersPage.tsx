@@ -61,12 +61,12 @@ export function AdminUsersPage({ db, myUid, lang }: { db: Firestore; myUid: stri
               <li key={u.uid} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                    <span className="break-all">{u.displayName || u.email}</span>
+                    <span className="break-all">{u.username || u.email}</span>
                     <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${STATUS_STYLE[u.status]}`}>{statusLabel(u.status)}</span>
                     {u.role === 'admin' && <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[11px] font-medium text-teal-800 dark:bg-teal-900/40 dark:text-teal-200">{t('admin')}</span>}
                     {me && <span className="text-[11px] font-normal text-slate-500">({t('you')})</span>}
                   </div>
-                  {u.displayName && <div className="break-all text-xs text-slate-500">{u.email}</div>}
+                  {u.username && <div className="break-all text-xs text-slate-500">{u.email}</div>}
                   <div className="text-[11px] text-slate-400">{t('signedUp')} {dateText(u.createdAt)}</div>
                 </div>
                 {!me && (
