@@ -12,7 +12,8 @@ export interface HeaderProps {
   onChangeLang: (lang: Lang) => void;
   onToggleDarkMode: () => void;
   onToggleMobileMenu: () => void;
-  onExportExcel: () => void;
+  /** Shown only on pages about the plan (overview, orders). */
+  onExportExcel?: () => void;
   account?: AppAccount;
 }
 
@@ -61,10 +62,12 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Right: Quick Export Excel + Dark/Light + TH | EN */}
       <div className="no-print flex shrink-0 items-center gap-1 sm:gap-2">
-        <button type="button" onClick={onExportExcel} aria-label={t('exportPlan')} className="btn-flat max-sm:size-9 max-sm:p-0">
-          <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span className="hidden sm:inline">{t('exportPlan')}</span>
-        </button>
+        {onExportExcel && (
+          <button type="button" onClick={onExportExcel} aria-label={t('exportPlan')} className="btn-flat max-sm:size-9 max-sm:p-0">
+            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span className="hidden sm:inline">{t('exportPlan')}</span>
+          </button>
+        )}
 
         <button
           type="button"

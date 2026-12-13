@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Download,
   FileSpreadsheet,
+  Minus,
   Pencil,
   Plus,
   Search,
@@ -14,6 +15,8 @@ import {
   X,
 } from 'lucide-react';
 import { TablePager, usePagedRows } from './TablePager';
+import { RoundAdvicePanel } from './RoundAdvicePanel';
+import { buildRoundAdvice, hasAdvice, type RoundMove } from '../../utils/roundAdvice';
 import { createT, type Lang } from '../../i18n/translations';
 import type { BoxMasterRecord } from '../../types/boxMaster';
 import { resolveOrderRows, type FgMasterRecord } from '../../types/fgMaster';
@@ -46,6 +49,9 @@ export interface OrdersViewProps {
   onQuickQtyChange: (id: string, qtyBox: number) => void;
   onImportOrders: (orders: OrderRow[], mode: 'replace' | 'append') => Promise<boolean>;
   onExport: (format: 'xlsx' | 'csv') => void;
+  /** Move boxes between rounds as the loading advice suggests. */
+  onApplyMoves: (moves: RoundMove[]) => Promise<boolean>;
+  readOnly?: boolean;
 }
 
 interface OrderFormState {
@@ -94,6 +100,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
   onQuickQtyChange,
   onImportOrders,
   onExport,
+  onApplyMoves,
+  readOnly = false,
 }) => {
   const t = createT(lang);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -173,6 +181,22 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       (a.deliveryPoint ?? '').localeCompare(b.deliveryPoint ?? '')
     );
   }, [orders, roundFilter, supplierFilter, search, resolvedById, dateFilter, pointFilter]);
+
+  const is4w = settings.vehicleType === '4w';
+  const advice = useMemo(
+    () => buildRoundAdvice(plan).filter((round) =>
+      hasAdvice(round, is4w) && (dateFilter === 'ALL' || (round.date ?? '') === dateFilter)),
+    [plan, is4w, dateFilter]
+  );
+  const tableTopRef = useRef<HTMLElement>(null);
+
+  const applyMoves = (moves: RoundMove[]) => {
+    const lines = moves.map((m) =>
+      `• ${m.fgCode} (${m.boxNo}) ×${m.qtyBox}: ${m.fromBinTime} → ${m.toBinTime}`);
+    const head = lang === 'th' ? 'ย้ายกล่องระหว่างรอบตามนี้?' : 'Move these boxes between rounds?';
+    const more = lines.length > 15 ? `\n… +${lines.length - 15}` : '';
+    if (window.confirm(`${head}\n\n${lines.slice(0, 15).join('\n')}${more}`)) void onApplyMoves(moves);
+  };
 
   const paged = usePagedRows(filteredOrders, `${search}|${roundFilter}|${supplierFilter}|${dateFilter}|${pointFilter}`);
 
@@ -282,8 +306,24 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         </div>
       )}
 
+      <RoundAdvicePanel
+        advice={advice}
+        is4w={is4w}
+        lang={lang}
+        readOnly={readOnly}
+        onApply={applyMoves}
+        onPick={(round, fgCode) => {
+          setDateFilter(round.date ?? '');
+          setRoundFilter('ALL');
+          setPointFilter('ALL');
+          setSupplierFilter('ALL');
+          setSearch(fgCode);
+          tableTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }}
+      />
+
       {/* Main Orders NexERP Card */}
-      <section className="panel-card overflow-hidden">
+      <section ref={tableTopRef} className="panel-card overflow-hidden">
         {/* Card Toolbar Header */}
         <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
           <div className="order-filters flex flex-wrap items-center gap-2">
@@ -456,23 +496,21 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
 
         {/* Order Table */}
         <div className="overflow-x-auto" ref={paged.tableRef}>
-          <table className="data-table record-table min-w-[1000px]">
+          <table className="data-table record-table tight-table min-w-[960px]">
             <thead>
               <tr>
-                <th>{t('colFgCode')}</th>
-                <th>{t('colPartName')}</th>
-                <th>{t('supplier')}</th>
-                <th className="w-[92px] text-center">{t('colQtyBox')}</th>
-                <th>{dateLabel}</th>
-                <th className="w-[84px] text-center">{t('colBinTime')}</th>
-                <th className="w-[74px] text-center">{t('colDeliveryPoint')}</th>
-                <th className="col-override">{t('colBoxNo')}</th>
-                <th className="col-override">{t('colBoxType')}</th>
-                <th className="col-override text-right">{t('colWidth')}</th>
-                <th className="col-override text-right">{t('colLength')}</th>
-                <th className="col-override text-right">{t('colHeight')}</th>
-                <th className="text-center">{t('colStatus')}</th>
-                <th className="no-print w-[92px] text-right">
+                <th className="whitespace-nowrap">{t('colFgCode')}</th>
+                <th className="min-w-[200px] w-full">{t('colPartName')}</th>
+                <th className="whitespace-nowrap">{t('supplier')}</th>
+                <th className="w-[118px] whitespace-nowrap text-center">{t('colQtyBox')}</th>
+                <th className="whitespace-nowrap">{dateLabel}</th>
+                <th className="whitespace-nowrap text-center">{t('colBinTime')}</th>
+                <th className="whitespace-nowrap text-center">{t('colDeliveryPoint')}</th>
+                <th className="col-override whitespace-nowrap">{t('colBoxNo')}</th>
+                <th className="col-override whitespace-nowrap">{t('colBoxType')}</th>
+                <th className="col-override whitespace-nowrap text-right">{t('colSize')}</th>
+                <th className="whitespace-nowrap text-center">{t('colStatus')}</th>
+                <th className="no-print w-[80px] text-right">
                   {t('colAction')}
                 </th>
               </tr>
@@ -481,39 +519,37 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               {filteredOrders.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={14}
+                    colSpan={12}
                     className="py-10 text-center text-xs text-slate-400"
                   >
                     —
                   </td>
                 </tr>
               ) : (
-                paged.pageRows.map((o, index) => {
-                  const previous = paged.pageRows[index - 1];
-                  const startsRound = !previous || previous.date !== o.date || previous.binTime !== o.binTime;
+                paged.pageRows.map((o) => {
                   const res = resolvedById.get(o.id);
                   const isOk = res?.lookupStatus === 'ok';
                   return (
                     <React.Fragment key={o.id}>
-                      {startsRound && <tr data-group="">
-                        <td colSpan={14} className="bg-slate-100 text-left font-semibold dark:bg-slate-800">
-                          {o.date || (lang === 'th' ? 'ยังไม่ระบุวันที่' : 'Undated')} · {o.binTime}
-                        </td>
-                      </tr>}
                     <tr>
                       <td data-label={t('colFgCode')} className="whitespace-nowrap font-mono font-bold text-slate-900 dark:text-slate-100">
                         {o.fgCode}
                       </td>
-                      <td data-label={t('colPartName')} className="text-slate-700 dark:text-slate-300">
+                      <td data-label={t('colPartName')} className="font-medium text-slate-800 dark:text-slate-200">
                         {res?.partName ?? o.partName}
                       </td>
-                      <td data-label={t('supplier')}>
+                      <td data-label={t('supplier')} className="whitespace-nowrap">
                         <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                           {res?.supplier ?? '—'}
                         </span>
                       </td>
                       <td data-label={t('colQtyBox')} className="text-center">
-                        <div className="mx-auto w-16">
+                        <div className="mx-auto flex w-[104px] items-center gap-1">
+                          <button type="button" className="btn-flat size-7 shrink-0 justify-center !p-0 text-base"
+                            disabled={o.qtyBox <= 1} aria-label={`${lang === 'th' ? 'ลดจำนวน' : 'Decrease'} ${o.fgCode}`}
+                            onClick={() => { setQtyError(undefined); setQtyDraft(undefined); onQuickQtyChange(o.id, o.qtyBox - 1); }}>
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
                           <input
                             type="number"
                             min={1}
@@ -534,15 +570,24 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                             }}
                             aria-invalid={qtyError === o.id}
                             aria-label={`Qty ${o.fgCode}`}
-                            className="input-compact py-1 text-center font-mono font-bold"
+                            className="input-compact min-w-0 flex-1 !px-1 py-1 text-center font-mono font-bold"
                           />
-                          {qtyError === o.id && <p role="alert" className="text-xs text-rose-600">
-                            {o.fgCode} · {lang === 'th' ? 'จำนวนต้องเป็นจำนวนเต็มบวก' : 'Enter a positive whole number'}
-                          </p>}
+                          <button type="button" className="btn-flat size-7 shrink-0 justify-center !p-0 text-base"
+                            aria-label={`${lang === 'th' ? 'เพิ่มจำนวน' : 'Increase'} ${o.fgCode}`}
+                            onClick={() => { setQtyError(undefined); setQtyDraft(undefined); onQuickQtyChange(o.id, o.qtyBox + 1); }}>
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
                         </div>
+                        {qtyError === o.id && <p role="alert" className="text-xs text-rose-600">
+                          {o.fgCode} · {lang === 'th' ? 'จำนวนต้องเป็นจำนวนเต็มบวก' : 'Enter a positive whole number'}
+                        </p>}
                       </td>
-                      <td data-label={dateLabel} className="whitespace-nowrap font-mono">{o.date ?? '—'}</td>
-                      <td data-label={t('colBinTime')} className="text-center font-mono font-semibold text-slate-700 dark:text-slate-300">
+                      <td data-label={dateLabel} className="whitespace-nowrap">
+                        {o.date
+                          ? <span className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-[12px] font-bold text-sky-900 ring-1 ring-sky-200 dark:bg-sky-950/50 dark:text-sky-100 dark:ring-sky-800">{o.date}</span>
+                          : <span className="text-slate-400">—</span>}
+                      </td>
+                      <td data-label={t('colBinTime')} className="text-center font-mono font-bold text-slate-900 dark:text-slate-100">
                         {o.binTime}
                       </td>
                       <td data-label={t('colDeliveryPoint')} className="text-center">
@@ -558,7 +603,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         {res?.boxNo ?? '—'}
                       </td>
                       <td data-label={t('colBoxType')}
-                        className={`col-override font-mono ${
+                        className={`col-override whitespace-nowrap font-mono ${
                           o.boxTypeOverride ? 'font-bold' : ''
                         }`}
                       >
@@ -572,28 +617,16 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           <span>{res?.boxType ?? '—'}</span>
                         </span>
                       </td>
-                      <td data-label={t('colWidth')}
-                        className={`col-override text-right font-mono ${
-                          o.widthOverride !== undefined ? 'font-bold' : ''
-                        }`}
-                      >
-                        {res && res.width > 0 ? res.width.toFixed(2) : '—'}
+                      <td data-label={t('colSize')} className="col-override whitespace-nowrap text-right font-mono">
+                        {res && res.width > 0 && res.length > 0 && res.height > 0 ? (
+                          <>
+                            <span className={o.widthOverride !== undefined ? 'font-bold' : ''}>{res.width.toFixed(2)}</span>×
+                            <span className={o.lengthOverride !== undefined ? 'font-bold' : ''}>{res.length.toFixed(2)}</span>×
+                            <span className={o.heightOverride !== undefined ? 'font-bold' : ''}>{res.height.toFixed(2)}</span>
+                          </>
+                        ) : '—'}
                       </td>
-                      <td data-label={t('colLength')}
-                        className={`col-override text-right font-mono ${
-                          o.lengthOverride !== undefined ? 'font-bold' : ''
-                        }`}
-                      >
-                        {res && res.length > 0 ? res.length.toFixed(2) : '—'}
-                      </td>
-                      <td data-label={t('colHeight')}
-                        className={`col-override text-right font-mono ${
-                          o.heightOverride !== undefined ? 'font-bold' : ''
-                        }`}
-                      >
-                        {res && res.height > 0 ? res.height.toFixed(2) : '—'}
-                      </td>
-                      <td data-label={t('colStatus')} className="text-center">
+                      <td data-label={t('colStatus')} className="whitespace-nowrap text-center">
                         {isOk ? (
                           <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-800">
                             {t('statusOk')}

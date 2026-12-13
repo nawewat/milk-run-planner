@@ -35,7 +35,18 @@ export function usePagedRows<T>(rows: T[], resetKey: unknown) {
     };
     fit();
     window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
+    // Refit when something above the table opens or closes and moves it up or down.
+    let lastTop = tableRef.current?.getBoundingClientRect().top;
+    const observer = new ResizeObserver(() => {
+      const top = tableRef.current?.getBoundingClientRect().top;
+      if (top !== undefined && lastTop !== undefined && Math.abs(top - lastTop) > 4) fit();
+      lastTop = top;
+    });
+    observer.observe(document.body);
+    return () => {
+      window.removeEventListener('resize', fit);
+      observer.disconnect();
+    };
   }, [hasRows]);
 
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));

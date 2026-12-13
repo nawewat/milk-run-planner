@@ -1,4 +1,5 @@
 import { writeOrders } from './data/orderDatabase';
+import { applyRoundMoves, type RoundMove } from './utils/roundAdvice';
 import { getSupplierBoxCodes, palletPatternKey } from './types/palletPattern';
 import { findPalletStackBlock } from './engine/palletStacking';
 import { planningSettingsForVehicle, selectedVehicleForSettings, vehiclesForSettings } from './types/vehicleMaster';
@@ -209,6 +210,17 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
       );
     },
     [updateOrders]
+  );
+
+  const handleApplyMoves = useCallback(
+    (moves: RoundMove[]) => {
+      const boxNoByFg = new Map(fgMasters.map((fg) => [fg.fgCode.trim().toUpperCase(), fg.boxNo.trim()]));
+      const boxNoOf = (order: OrderRow) =>
+        order.boxNoOverride?.trim() || boxNoByFg.get(order.fgCode.trim().toUpperCase()) || '';
+      const newId = () => `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      return updateOrders((prev) => applyRoundMoves(prev, moves, boxNoOf, newId));
+    },
+    [fgMasters, updateOrders]
   );
 
   const handleImportOrders = useCallback(
@@ -528,7 +540,7 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
           onChangeLang={handleChangeLang}
           onToggleDarkMode={handleToggleDarkMode}
           onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
-          onExportExcel={handleExportExcel}
+          onExportExcel={activePage === 'dashboard' || activePage === 'orders' ? handleExportExcel : undefined}
           account={account}
         />
 
@@ -606,6 +618,8 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
               onQuickQtyChange={handleQuickQtyChange}
               onImportOrders={handleImportOrders}
               onExport={setExportFormat}
+              onApplyMoves={handleApplyMoves}
+              readOnly={sharedKeys.has(DATASET_KEYS.orders)}
             />
           )}
 

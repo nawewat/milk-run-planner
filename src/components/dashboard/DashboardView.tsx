@@ -274,6 +274,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {t('clickPalletHint')}
           </span>
         </div>
+        {visibleRounds.some((r) => r.spilledToNext.length > 0 || r.pulledFromNext.length > 0 || r.trucksUsed > 1) && (
+          <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+            <span>
+              {lang === 'th'
+                ? 'บางรอบรถเต็มหรือยังว่าง ระบบแนะนำให้ย้ายกล่องระหว่างรอบ ปรับออเดอร์ตามคำแนะนำได้ที่หน้าออเดอร์'
+                : 'Some rounds are full or have room. Apply the suggested moves on the orders page.'}
+            </span>
+            <button type="button" className="btn-flat" onClick={onOpenOrders}>
+              {lang === 'th' ? 'ไปปรับที่หน้าออเดอร์' : 'Adjust on orders page'}
+            </button>
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="data-table record-table min-w-[740px]">
