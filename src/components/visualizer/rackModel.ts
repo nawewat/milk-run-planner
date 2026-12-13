@@ -22,9 +22,8 @@ export function rackColors(rimColor?: string, baseColor?: string) {
 }
 
 /**
- * Steel transport rack as used on site (centered at the origin, y up): forklift base,
- * four corner posts, a double top rail on the long sides with a row of hanging hooks,
- * a middle post on each long side, and a skid with two fork pockets on four
+ * Steel transport rack as used on site (centered at the origin, y up):
+ * four corner posts, a plain top frame, and a skid with two fork pockets on four
  * corner caster wheels (racks roll and stand straight on the truck floor, not on a pallet).
  */
 export function rackFrame(width: number, length: number, height: number) {
@@ -35,7 +34,6 @@ export function rackFrame(width: number, length: number, height: number) {
   const top = height / 2 - tube / 2;
   const longOnX = width >= length;
   const rails: RackPart[] = [];
-  const hooks: RackPart[] = [];
 
   // Base: four caster wheels at the corners carry a steel skid with two fork pockets.
   const wheelRadius = Math.min(0.055, height * 0.035);
@@ -62,39 +60,9 @@ export function rackFrame(width: number, length: number, height: number) {
   ring(floor + deckHeight + tube / 2);
   ring(top);
 
-  // Long sides: a lower top rail with a comb of hooks hanging between the two top rails,
-  // and middle posts that split the side into panels.
   const longSpan = longOnX ? width : length;
-  const hookRail = top - Math.min(0.11, height * 0.07);
-  const hookSize = Math.max(0.008, tube * 0.28);
-  const hookCount = Math.max(4, Math.floor((longSpan - 2 * tube) / 0.09));
-  const posts = Math.max(1, Math.round(longSpan / 0.95)) - 1;
-  for (const side of [-1, 1]) {
-    const along = (offset: number, part: Omit<RackPart, 'x' | 'z'> & { across: number }) => {
-      const { across, ...rest } = part;
-      return longOnX
-        ? { ...rest, x: offset, z: side * across }
-        : { ...rest, x: side * across, z: offset };
-    };
-    const across = longOnX ? z : x;
-    rails.push(along(0, {
-      width: longOnX ? longSpan : tube * 0.8, length: longOnX ? tube * 0.8 : longSpan,
-      height: tube * 0.8, y: hookRail, across,
-    }));
-    for (let i = 0; i < hookCount; i++) {
-      const offset = -longSpan / 2 + tube + ((i + 0.5) / hookCount) * (longSpan - 2 * tube);
-      hooks.push(along(offset, {
-        width: hookSize, length: hookSize, height: top - hookRail, y: (top + hookRail) / 2, across,
-      }));
-    }
-    for (let i = 1; i <= posts; i++) {
-      const offset = -longSpan / 2 + (i / (posts + 1)) * longSpan;
-      rails.push(along(offset, {
-        width: tube * 0.8, length: tube * 0.8, height: hookRail - floor - deckHeight,
-        y: (hookRail + floor + deckHeight) / 2, across,
-      }));
-    }
-  }
+  // The film runs from the deck up to the underside of the top frame.
+  const filmTop = top - tube / 2;
 
   const base: RackPart[] = [];
   const skidBottom = floor + casterHeight;
@@ -141,5 +109,5 @@ export function rackFrame(width: number, length: number, height: number) {
     ];
   });
 
-  return { tube, rails, hooks, base, core, wheels, casterForks, deckHeight, hookRail };
+  return { tube, rails, base, core, wheels, casterForks, deckHeight, filmTop };
 }

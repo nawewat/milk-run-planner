@@ -201,8 +201,8 @@ export function drawIsometricBoxOnCanvas(
       ctx.lineTo(...b);
       ctx.stroke();
     };
-    const { base, core, wheels, casterForks, deckHeight, hookRail, tube } = rackFrame(bw, bl, bh);
-    const railHeights = [deckHeight + tube / 2, bh / 2 + hookRail, bh - tube / 2];
+    const { base, core, wheels, casterForks, deckHeight, filmTop: filmTopY, tube } = rackFrame(bw, bl, bh);
+    const railHeights = [deckHeight + tube / 2, bh - tube / 2];
     const drawPart = (part: { width: number; height: number; length: number; x: number; y: number; z: number }, color: string) => {
       const x0 = bw / 2 + part.x - part.width / 2;
       const x1 = x0 + part.width;
@@ -223,16 +223,13 @@ export function drawIsometricBoxOnCanvas(
     for (const part of base) drawPart(part, footColor);
     for (const part of casterForks.filter((part) => !behind(part))) drawPart(part, frame);
     for (const part of wheelParts.filter((part) => !behind(part))) drawPart(part, '#16181b');
-    const filmTop = bh / 2 + hookRail;
+    const filmTop = bh / 2 + filmTopY;
     drawPoly([p(0, bl, filmTop), p(bw, bl, filmTop), p(bw, bl, deckHeight), p(0, bl, deckHeight)], '#5f6a73', '#3f4a52');
     drawPoly([p(bw, 0, filmTop), p(bw, bl, filmTop), p(bw, bl, deckHeight), p(bw, 0, deckHeight)], '#4b565f', '#3f4a52');
     for (const z of railHeights) {
       rail(p(0, bl, z), p(bw, bl, z), frame);
       rail(p(bw, bl, z), p(bw, 0, z), frame);
     }
-    // Middle post on the long side
-    if (bw >= bl) rail(p(bw / 2, bl, deckHeight), p(bw / 2, bl, filmTop), frame);
-    else rail(p(bw, bl / 2, deckHeight), p(bw, bl / 2, filmTop), frame);
     for (const [x, y] of [[0, bl], [bw, bl], [bw, 0]]) {
       rail(p(x, y, deckHeight), p(x, y, bh), frame);
     }

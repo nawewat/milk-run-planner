@@ -793,7 +793,7 @@ export class BoxTextureFactory {
     }
 
     const rack = new THREE.Group();
-    const { tube, rails, hooks, base, core, wheels, casterForks, deckHeight, hookRail } = rackFrame(width, length, height);
+    const { tube, rails, base, core, wheels, casterForks, deckHeight, filmTop } = rackFrame(width, length, height);
     const addParts = (parts: typeof rails, material: THREE.Material) => {
       const geometries = parts.map(part =>
         new THREE.BoxGeometry(part.width, part.height, part.length).translate(part.x, part.y, part.z),
@@ -813,7 +813,6 @@ export class BoxTextureFactory {
     const { frame: frameColor, base: baseTone } = rackColors(rimColor, baseColor);
     const frameMat = steel(frameColor);
     addParts(rails, frameMat);
-    addParts(hooks, frameMat);
     addParts(base, steel(baseTone));
 
     // Dark fork pocket linings, and the caster wheels at the corners.
@@ -836,7 +835,7 @@ export class BoxTextureFactory {
     // Clear stretch film: mostly see-through with bright wrinkles and dark creases.
     const loadSize = {
       width: width - 1.2 * tube, length: length - 1.2 * tube,
-      height: hookRail - (-height / 2 + deckHeight),
+      height: filmTop - (-height / 2 + deckHeight),
     };
     const wrap = this.getProceduralTexture('rack-film-v5', 256, 256, (ctx, w, h) => {
       ctx.clearRect(0, 0, w, h);
