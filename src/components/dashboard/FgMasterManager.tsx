@@ -6,7 +6,6 @@ import {
   FileSpreadsheet,
   Pencil,
   Plus,
-  RotateCcw,
   Search,
   Trash2,
   Upload,
@@ -30,7 +29,6 @@ export interface FgMasterManagerProps {
   onDeleteFg: (id: string) => void;
   onDeleteAllFg: () => void;
   onImportFg: (records: FgMasterRecord[], mode: 'replace' | 'append') => void;
-  onResetFg: () => void;
 }
 
 interface FgFormState {
@@ -50,7 +48,6 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
   onDeleteFg,
   onDeleteAllFg,
   onImportFg,
-  onResetFg,
 }) => {
   const t = createT(lang);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -249,11 +246,6 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
             >
               <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>{t('exportExcel')}</span>
-            </button>
-
-            <button type="button" onClick={onResetFg} className="btn-flat">
-              <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
-              <span>{t('resetDefault')}</span>
             </button>
 
             <button

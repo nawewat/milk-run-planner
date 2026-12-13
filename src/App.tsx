@@ -29,13 +29,11 @@ import { calculateMilkRunPlan } from './engine';
 import type { Lang } from './i18n/translations';
 import {
   loadBoxMasters,
-  resetBoxMasters,
   saveBoxMasters,
   type BoxMasterRecord,
 } from './types/boxMaster';
 import {
   loadFgMasters,
-  resetFgMasters,
   saveFgMasters,
   type FgMasterRecord,
 } from './types/fgMaster';
@@ -46,6 +44,7 @@ import {
   type PalletPatternTemplate,
 } from './types/palletPattern';
 import { exportOrdersToCsv, exportPlanToExcel } from './utils/excelIO';
+import type { AppAccount } from './types/account';
 
 const LANG_STORAGE_KEY = 'milkrun-lang-v1';
 const DARK_MODE_STORAGE_KEY = 'milkrun-darkmode-v1';
@@ -69,7 +68,7 @@ function loadInitialDarkMode(): boolean {
   }
 }
 
-export function App({ initial }: { initial: { revision: number; rows: OrderRow[] } }) {
+export function App({ initial, account }: { initial: { revision: number; rows: OrderRow[] }; account?: AppAccount }) {
   const [activePage, setActivePage] = useState<AppPageId>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [lang, setLang] = useState<Lang>(() => loadInitialLang());
@@ -244,10 +243,6 @@ export function App({ initial }: { initial: { revision: number; rows: OrderRow[]
     [updateFgMasters]
   );
 
-  const handleResetFg = useCallback(() => {
-    setFgMasters(resetFgMasters());
-  }, []);
-
   // Box Master CRUD + Persistence
   const updateBoxMasters = useCallback(
     (updater: (prev: BoxMasterRecord[]) => BoxMasterRecord[]) => {
@@ -296,10 +291,6 @@ export function App({ initial }: { initial: { revision: number; rows: OrderRow[]
     },
     [updateBoxMasters]
   );
-
-  const handleResetBox = useCallback(() => {
-    setBoxMasters(resetBoxMasters());
-  }, []);
 
   const handleSavePattern = useCallback((pattern: PalletPatternTemplate): boolean => {
     const key = palletPatternKey(pattern.supplier, pattern.deliveryPoint);
@@ -497,6 +488,7 @@ export function App({ initial }: { initial: { revision: number; rows: OrderRow[]
         onChangeLang={handleChangeLang}
         onToggleDarkMode={handleToggleDarkMode}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        account={account}
       />
 
       {/* Right Workspace Column */}
@@ -582,7 +574,6 @@ export function App({ initial }: { initial: { revision: number; rows: OrderRow[]
               onDeleteFg={handleDeleteFg}
               onDeleteAllFg={handleDeleteAllFg}
               onImportFg={handleImportFg}
-              onResetFg={handleResetFg}
             />
           )}
 
@@ -596,7 +587,6 @@ export function App({ initial }: { initial: { revision: number; rows: OrderRow[]
               onDeleteBox={handleDeleteBox}
               onDeleteAllBoxes={handleDeleteAllBoxes}
               onImportBox={handleImportBox}
-              onResetBox={handleResetBox}
             />
           )}
 
@@ -634,6 +624,7 @@ export function App({ initial }: { initial: { revision: number; rows: OrderRow[]
           )}
 
           {activePage === 'manual' && <UserManualPage lang={lang} />}
+          {activePage === 'users' && account?.renderUsersPage?.(lang)}
         </main>
       </div>
     </div>

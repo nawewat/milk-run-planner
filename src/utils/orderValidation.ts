@@ -44,3 +44,20 @@ export function validateOrder(
   }
   return issues;
 }
+
+/** Check rows read from storage, a backup file or the API. Throws on the first bad row. */
+export function parseOrderRows(rows: unknown): OrderRow[] {
+  if (!Array.isArray(rows)) throw Error('รูปแบบข้อมูลออเดอร์ไม่ถูกต้อง');
+  const ids = new Set<string>();
+  return rows.map((row, index) => {
+    if (!row || typeof row.id !== 'string' || typeof row.fgCode !== 'string' || ids.has(row.id))
+      throw Error('ตรวจออเดอร์แถว ' + (index + 1));
+    for (const key of ['partName', 'date', 'binTime', 'deliveryPoint', 'boxNoOverride', 'boxTypeOverride']) {
+      if (row[key] !== undefined && typeof row[key] !== 'string') throw Error('ตรวจ ' + key + ' แถว ' + (index + 1));
+    }
+    const normalized = { ...row, partName: typeof row.partName === 'string' ? row.partName : '' };
+    if (validateOrder(normalized).length) throw Error('ตรวจออเดอร์แถว ' + (index + 1));
+    ids.add(row.id);
+    return normalized;
+  });
+}

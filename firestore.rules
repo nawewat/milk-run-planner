@@ -1,0 +1,53 @@
+rules_version = '2';
+
+// Who can read and write what in Milk Run Planner.
+//   users/{uid}            a person's profile: status pending | approved | rejected, role user | admin
+//   users/{uid}/data/{id}  that person's own data (orders, FG master, box master, settings, pallet patterns)
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function myProfilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function isApproved() {
+      return signedIn() && exists(myProfilePath()) && get(myProfilePath()).data.status == 'approved';
+    }
+
+    function isAdmin() {
+      return isApproved() && get(myProfilePath()).data.role == 'admin';
+    }
+
+    match /users/{uid} {
+      // Everyone sees their own profile; administrators see every profile.
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+
+      // A new account may only create its own profile, waiting for approval, as a normal user.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['email', 'displayName', 'status', 'role', 'createdAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.role == 'user'
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.createdAt == request.time;
+
+      // Only an administrator approves, rejects or changes roles, and never their own profile.
+      allow update: if isAdmin() && request.auth.uid != uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'role', 'approvedAt', 'approvedBy'])
+        && request.resource.data.status in ['pending', 'approved', 'rejected']
+        && request.resource.data.role in ['user', 'admin'];
+
+      allow delete: if false;
+
+      // A person's data: only that person, and only while approved.
+      match /data/{docId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid && isApproved();
+      }
+    }
+  }
+}

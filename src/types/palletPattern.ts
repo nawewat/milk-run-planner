@@ -1,3 +1,4 @@
+import { kv } from '../data/kvStore';
 import type { FgMasterRecord } from './fgMaster';
 import type { LabelEdge } from './milkrun';
 
@@ -54,9 +55,8 @@ export function getSupplierBoxCodes(fgMasters: readonly FgMasterRecord[], suppli
 export const PALLET_PATTERN_STORAGE_KEY = 'milkrun-pallet-patterns-v1';
 
 export function loadPalletPatterns(): PalletPatternTemplate[] {
-  if (typeof window === 'undefined' || !window.localStorage) return [];
   try {
-    const raw = window.localStorage.getItem(PALLET_PATTERN_STORAGE_KEY);
+    const raw = kv().get(PALLET_PATTERN_STORAGE_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -74,12 +74,8 @@ export function loadPalletPatterns(): PalletPatternTemplate[] {
 }
 
 export function savePalletPatterns(patterns: PalletPatternTemplate[]): boolean {
-  if (typeof window === 'undefined') return false;
   try {
-    window.localStorage.setItem(
-      PALLET_PATTERN_STORAGE_KEY,
-      JSON.stringify(patterns)
-    );
+    kv().set(PALLET_PATTERN_STORAGE_KEY, JSON.stringify(patterns));
     return true;
   } catch {
     return false;

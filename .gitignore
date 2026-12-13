@@ -33,3 +33,8 @@ Thumbs.db
 __pycache__/
 *.pyc
 
+
+# Firebase
+.firebase/
+.firebaserc
+backend/lib/

@@ -1,3 +1,4 @@
+import { kv } from './kvStore';
 import { readVehicleProfiles } from '../types/vehicleMaster';
 import {
   DEFAULT_4W_SETTINGS,
@@ -51,10 +52,6 @@ export const DEFAULT_SAMPLE_ORDERS: OrderRow[] = [
   { id: 'ord-13-07', fgCode: 'FG-1010', partName: 'Precision Pin & Fastener Kit', qtyBox: 120, binTime: '13:00', deliveryPoint: '7D' },
 ];
 
-function cloneOrders(orders: readonly OrderRow[]): OrderRow[] {
-  return orders.map((o) => ({ ...o }));
-}
-
 function cloneDefaultSettings(): PalletSettings {
   return {
     ...DEFAULT_TRUCK_SETTINGS,
@@ -63,57 +60,9 @@ function cloneDefaultSettings(): PalletSettings {
   };
 }
 
-export function loadOrders(): OrderRow[] {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return cloneOrders(DEFAULT_SAMPLE_ORDERS);
-  }
-  try {
-    const raw = window.localStorage.getItem(ORDER_STORAGE_KEY);
-    if (!raw) return cloneOrders(DEFAULT_SAMPLE_ORDERS);
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return cloneOrders(DEFAULT_SAMPLE_ORDERS);
-    const valid = parsed.filter((entry): entry is OrderRow => {
-      if (!entry || typeof entry !== 'object') return false;
-      const r = entry as Partial<OrderRow>;
-      return (
-        typeof r.id === 'string' &&
-        typeof r.fgCode === 'string' &&
-        typeof r.qtyBox === 'number' &&
-        typeof r.binTime === 'string'
-      );
-    });
-    return valid.length > 0 || parsed.length === 0 ? cloneOrders(valid) : cloneOrders(DEFAULT_SAMPLE_ORDERS);
-  } catch {
-    return cloneOrders(DEFAULT_SAMPLE_ORDERS);
-  }
-}
-
-export function saveOrders(orders: OrderRow[]): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
-  try {
-    window.localStorage.setItem(ORDER_STORAGE_KEY, JSON.stringify(orders));
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-export function resetOrders(): OrderRow[] {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      window.localStorage.removeItem(ORDER_STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-  }
-  return cloneOrders(DEFAULT_SAMPLE_ORDERS);
-}
-
 export function loadSettings(): PalletSettings {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return cloneDefaultSettings();
-  }
   try {
-    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    const raw = kv().get(SETTINGS_STORAGE_KEY);
     if (!raw) return cloneDefaultSettings();
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return cloneDefaultSettings();
@@ -220,9 +169,8 @@ export function loadSettings(): PalletSettings {
 }
 
 export function saveSettings(settings: PalletSettings): void {
-  if (typeof window === 'undefined' || !window.localStorage) return;
   try {
-    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+    kv().set(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
   } catch {
     // Ignore storage errors
   }

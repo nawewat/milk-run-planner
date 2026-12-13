@@ -5,8 +5,15 @@ import App from './App.tsx';
 
 import { downloadOrders, openOrders } from './data/orderDatabase';
 import { ORDER_STORAGE_KEY } from './data/sampleData';
+import { readFirebaseConfig } from './cloud/config';
 const root = createRoot(document.getElementById('root')!);
-openOrders().then(initial => root.render(<StrictMode><App initial={initial} /></StrictMode>))
+const firebaseConfig = readFirebaseConfig();
+if (firebaseConfig) {
+  // Cloud mode: each person signs in and gets their own data. Firebase is loaded only here.
+  import('./cloud/CloudRoot')
+    .then(({ CloudRoot }) => root.render(<StrictMode><CloudRoot config={firebaseConfig} /></StrictMode>))
+    .catch(error => root.render(<main role="alert">โหลดระบบเข้าสู่ระบบไม่สำเร็จ กรุณาเปิดหน้าใหม่ <p>{String(error)}</p></main>));
+} else openOrders().then(initial => root.render(<StrictMode><App initial={initial} /></StrictMode>))
   .catch(error => root.render(<main role="alert">เปิดฐานข้อมูลไม่ได้ ข้อมูลเดิมยังอยู่ โปรดตรวจพื้นที่จัดเก็บและสิทธิ์ของเบราว์เซอร์ <p>{String(error)}</p><button className="btn-flat" onClick={() => {
     try {
       const raw = localStorage.getItem(ORDER_STORAGE_KEY);

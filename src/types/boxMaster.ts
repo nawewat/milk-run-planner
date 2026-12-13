@@ -1,3 +1,4 @@
+import { kv } from '../data/kvStore';
 /**
  * Box Master (unlimited user-defined Box No. & Box Type records with 3-color customization)
  */
@@ -174,19 +175,11 @@ function cloneRecords(records: readonly BoxMasterRecord[]): BoxMasterRecord[] {
 }
 
 export function loadBoxMasters(): BoxMasterRecord[] {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return cloneRecords(DEFAULT_BOX_MASTERS);
-  }
-
   try {
-    const raw = window.localStorage.getItem(BOX_MASTER_STORAGE_KEY);
-    if (!raw) {
-      return cloneRecords(DEFAULT_BOX_MASTERS);
-    }
+    const raw = kv().get(BOX_MASTER_STORAGE_KEY);
+    if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return cloneRecords(DEFAULT_BOX_MASTERS);
-    }
+    if (!Array.isArray(parsed)) return [];
     const defaultByBoxNo = new Map(
       DEFAULT_BOX_MASTERS.map((d) => [d.boxNo.toUpperCase(), d]),
     );
@@ -215,30 +208,16 @@ export function loadBoxMasters(): BoxMasterRecord[] {
           baseColor: r.baseColor ?? def?.baseColor,
         };
       });
-    return valid.length > 0 || parsed.length === 0 ? cloneRecords(valid) : cloneRecords(DEFAULT_BOX_MASTERS);
+    return cloneRecords(valid);
   } catch {
-    return cloneRecords(DEFAULT_BOX_MASTERS);
+    return [];
   }
 }
 
 export function saveBoxMasters(records: BoxMasterRecord[]): void {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return;
-  }
   try {
-    window.localStorage.setItem(BOX_MASTER_STORAGE_KEY, JSON.stringify(records));
+    kv().set(BOX_MASTER_STORAGE_KEY, JSON.stringify(records));
   } catch {
     // Ignore storage quota/access errors
   }
-}
-
-export function resetBoxMasters(): BoxMasterRecord[] {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      window.localStorage.removeItem(BOX_MASTER_STORAGE_KEY);
-    } catch {
-      // Ignore storage access errors
-    }
-  }
-  return cloneRecords(DEFAULT_BOX_MASTERS);
 }

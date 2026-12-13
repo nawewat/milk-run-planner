@@ -1,3 +1,4 @@
+import { kv } from '../data/kvStore';
 import type { BoxMasterRecord } from './boxMaster';
 import type { LookupStatus, OrderRow, ResolvedOrderItem } from './milkrun';
 
@@ -33,19 +34,11 @@ function cloneRecords(records: readonly FgMasterRecord[]): FgMasterRecord[] {
 }
 
 export function loadFgMasters(): FgMasterRecord[] {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return cloneRecords(DEFAULT_FG_MASTERS);
-  }
-
   try {
-    const raw = window.localStorage.getItem(FG_MASTER_STORAGE_KEY);
-    if (!raw) {
-      return cloneRecords(DEFAULT_FG_MASTERS);
-    }
+    const raw = kv().get(FG_MASTER_STORAGE_KEY);
+    if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return cloneRecords(DEFAULT_FG_MASTERS);
-    }
+    if (!Array.isArray(parsed)) return [];
     const valid = parsed
       .filter((entry): entry is Partial<FgMasterRecord> & { id: string; fgCode: string; partName: string; boxNo: string } => {
         if (!entry || typeof entry !== 'object') return false;
@@ -65,32 +58,18 @@ export function loadFgMasters(): FgMasterRecord[] {
         supplier: typeof r.supplier === 'string' && r.supplier.trim() ? r.supplier.trim() : 'General',
         boxNo: r.boxNo,
       }));
-    return valid.length > 0 || parsed.length === 0 ? cloneRecords(valid) : cloneRecords(DEFAULT_FG_MASTERS);
+    return cloneRecords(valid);
   } catch {
-    return cloneRecords(DEFAULT_FG_MASTERS);
+    return [];
   }
 }
 
 export function saveFgMasters(records: FgMasterRecord[]): void {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return;
-  }
   try {
-    window.localStorage.setItem(FG_MASTER_STORAGE_KEY, JSON.stringify(records));
+    kv().set(FG_MASTER_STORAGE_KEY, JSON.stringify(records));
   } catch {
     // Ignore storage quota/access errors
   }
-}
-
-export function resetFgMasters(): FgMasterRecord[] {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    try {
-      window.localStorage.removeItem(FG_MASTER_STORAGE_KEY);
-    } catch {
-      // Ignore storage access errors
-    }
-  }
-  return cloneRecords(DEFAULT_FG_MASTERS);
 }
 
 function isPositiveFinite(val?: number): val is number {

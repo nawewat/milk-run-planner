@@ -7,7 +7,6 @@ import {
   FileSpreadsheet,
   Pencil,
   Plus,
-  RotateCcw,
   Search,
   Trash2,
   Upload,
@@ -32,7 +31,6 @@ export interface BoxMasterManagerProps {
   onDeleteBox: (id: string) => void;
   onDeleteAllBoxes: () => void;
   onImportBox: (records: BoxMasterRecord[], mode: 'replace' | 'append') => void;
-  onResetBox: () => void;
 }
 
 const COLOR_SWATCHES = [
@@ -91,7 +89,6 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
   onDeleteBox,
   onDeleteAllBoxes,
   onImportBox,
-  onResetBox,
 }) => {
   const t = createT(lang);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -321,11 +318,6 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
             >
               <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>{t('exportExcel')}</span>
-            </button>
-
-            <button type="button" onClick={onResetBox} className="btn-flat">
-              <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
-              <span>{t('resetDefault')}</span>
             </button>
 
             <button

@@ -1,6 +1,9 @@
 import type { OrderRow } from '../types/milkrun';
 import { DEFAULT_SAMPLE_ORDERS, ORDER_STORAGE_KEY } from './sampleData';
-import { validateOrder } from '../utils/orderValidation';
+import { parseOrderRows } from '../utils/orderValidation';
+
+export { parseOrderRows };
+import { CLOUD_ORDERS_KEY, CLOUD_ORDERS_PREVIOUS_KEY, kv } from './kvStore';
 
 interface Snapshot { revision: number; rows: OrderRow[] }
 let db: IDBDatabase;
@@ -16,23 +19,15 @@ function readLegacy(): OrderRow[] {
   )));
 }
 
-export function parseOrderRows(rows: unknown): OrderRow[] {
-  if (!Array.isArray(rows)) throw Error('รูปแบบข้อมูลออเดอร์ไม่ถูกต้อง');
-  const ids = new Set<string>();
-  return rows.map((row, index) => {
-    if (!row || typeof row.id !== 'string' || typeof row.fgCode !== 'string' || ids.has(row.id))
-      throw Error('ตรวจออเดอร์แถว ' + (index + 1));
-    for (const key of ['partName', 'date', 'binTime', 'deliveryPoint', 'boxNoOverride', 'boxTypeOverride']) {
-      if (row[key] !== undefined && typeof row[key] !== 'string') throw Error('ตรวจ ' + key + ' แถว ' + (index + 1));
-    }
-    const normalized = { ...row, partName: typeof row.partName === 'string' ? row.partName : '' };
-    if (validateOrder(normalized).length) throw Error('ตรวจออเดอร์แถว ' + (index + 1));
-    ids.add(row.id);
-    return normalized;
-  });
+function readCloud(key: string): Snapshot | null {
+  const raw = kv().get(key);
+  if (!raw) return null;
+  const parsed = JSON.parse(raw);
+  return { revision: Number(parsed?.revision) || 0, rows: parseOrderRows(parsed?.rows) };
 }
 
 export async function openOrders(): Promise<Snapshot> {
+  if (kv().kind === 'cloud') return readCloud(CLOUD_ORDERS_KEY) ?? { revision: 0, rows: [] };
   db = await new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open('milk-run-planner', 1);
     open.onupgradeneeded = () => open.result.createObjectStore('orders');
@@ -57,6 +52,16 @@ export async function openOrders(): Promise<Snapshot> {
 }
 
 export function writeOrders(previous: Snapshot, rows: OrderRow[]): Promise<Snapshot> {
+  if (kv().kind === 'cloud') {
+    return new Promise((resolve) => {
+      const current = readCloud(CLOUD_ORDERS_KEY);
+      if ((current?.revision ?? 0) !== previous.revision) throw Error('ข้อมูลเปลี่ยนจากอีกแท็บ กรุณาเปิดหน้าใหม่ก่อนบันทึก');
+      const next = { revision: previous.revision + 1, rows: parseOrderRows(rows) };
+      kv().set(CLOUD_ORDERS_PREVIOUS_KEY, JSON.stringify(previous));
+      kv().set(CLOUD_ORDERS_KEY, JSON.stringify(next));
+      resolve(next);
+    });
+  }
   return new Promise((resolve, reject) => {
     const tx = db.transaction('orders', 'readwrite');
     const store = tx.objectStore('orders');
@@ -77,6 +82,13 @@ export function writeOrders(previous: Snapshot, rows: OrderRow[]): Promise<Snaps
 }
 
 export function previousOrders(): Promise<OrderRow[]> {
+  if (kv().kind === 'cloud') {
+    return new Promise((resolve) => {
+      const prev = readCloud(CLOUD_ORDERS_PREVIOUS_KEY);
+      if (!prev) throw Error('ไม่มีสำเนาก่อนหน้าที่กู้คืนได้');
+      resolve(prev.rows);
+    });
+  }
   return new Promise((resolve, reject) => {
     const read = db.transaction('orders').objectStore('orders').get('previous');
     read.onerror = () => reject(read.error);
