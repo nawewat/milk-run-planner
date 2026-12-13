@@ -26,7 +26,7 @@ import {
 
   saveSettings,
 } from './data/sampleData';
-import { calculateMilkRunPlan } from './engine';
+import { usePlan } from './hooks/usePlan';
 import type { Lang } from './i18n/translations';
 import {
   loadBoxMasters,
@@ -356,30 +356,15 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
     return true;
   }, [savedPatterns, blockShared]);
 
-  // Defer heavy load-plan recalculation so input typing & button clicks respond immediately (< 16ms)
-  const deferredOrders = useDeferredValue(orders);
-  const deferredFgMasters = useDeferredValue(fgMasters);
-  const deferredBoxMasters = useDeferredValue(boxMasters);
-  const deferredSettings = useDeferredValue(settings);
-  const deferredSavedPatterns = useDeferredValue(savedPatterns);
-
-  const plan = useMemo(
-    () =>
-      calculateMilkRunPlan(
-        deferredOrders,
-        deferredFgMasters,
-        deferredBoxMasters,
-        deferredSettings,
-        deferredSavedPatterns
-      ),
-    [
-      deferredOrders,
-      deferredFgMasters,
-      deferredBoxMasters,
-      deferredSettings,
-      deferredSavedPatterns,
-    ]
-  );
+  // The load plan is worked out in a background worker so clicks and typing stay instant.
+  const { plan, pending: planPending } = usePlan(orders, fgMasters, boxMasters, settings, savedPatterns);
+  // Only mention the calculation when it takes long enough to notice.
+  const [showPlanPending, setShowPlanPending] = useState(false);
+  useEffect(() => {
+    if (!planPending) { setShowPlanPending(false); return; }
+    const timer = window.setTimeout(() => setShowPlanPending(true), 500);
+    return () => window.clearTimeout(timer);
+  }, [planPending]);
   const deferredPlan = useDeferredValue(plan);
 
   useEffect(() => {
@@ -396,7 +381,7 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
   const handleExportExcel = () => setExportFormat('xlsx');
   const exportReview = useMemo(() => {
     if (!exportFormat) return null;
-    const currentPlan = calculateMilkRunPlan(orders, fgMasters, boxMasters, settings, savedPatterns);
+    const currentPlan = plan;
     const issues = orders.flatMap((order, index) =>
       validateOrder(order, true, lang).map((issue) => `${lang === 'th' ? 'แถว' : 'Row'} ${index + 1} · ${order.fgCode} · ${issue}`)
     );
@@ -464,10 +449,10 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
       })
     );
     return { plan: currentPlan, issues, warnings, duplicateWarnings };
-  }, [exportFormat, orders, fgMasters, boxMasters, settings, savedPatterns, lang]);
+  }, [exportFormat, orders, plan, settings, lang]);
 
   const confirmExport = () => {
-    if (!exportReview || exportReview.issues.length) return;
+    if (!exportReview || exportReview.issues.length || planPending) return;
     if (exportFormat === 'csv') {
       const suppliers = new Map(resolveOrderRows(orders, fgMasters, boxMasters).map(
         (order) => [order.id, order.supplier]
@@ -493,6 +478,9 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
             <h2 id="export-review-title" className="text-lg font-semibold">
               {lang === 'th' ? 'ตรวจสอบก่อนส่งออก' : 'Review before export'}
             </h2>
+            {planPending && <p role="status" className="text-sm text-teal-700 dark:text-teal-300">
+              {lang === 'th' ? 'กำลังคำนวณแผนล่าสุด…' : 'Working out the latest plan…'}
+            </p>}
             <p>{orders.length} {lang === 'th' ? 'ออเดอร์' : 'orders'} · {exportReview.plan.totalBoxes} {lang === 'th' ? 'กล่องในแผน' : 'planned boxes'} · {exportReview.plan.totalTrucks} {lang === 'th' ? 'เที่ยวรถ' : 'trips'}</p>
             <p className="text-sm">{[...new Set(orders.map((order) => order.date).filter(Boolean))].sort().join(', ')}</p>
             <div className="max-h-[45dvh] space-y-3 overflow-y-auto">
@@ -516,7 +504,7 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
                 setActivePage('orders');
               }}>{lang === 'th' ? 'กลับไปแก้ออเดอร์' : 'Edit orders'}</button>}
               <button type="button" className="btn-primary disabled:opacity-50"
-                disabled={exportReview.issues.length > 0} onClick={confirmExport}>
+                disabled={exportReview.issues.length > 0 || planPending} onClick={confirmExport}>
                 {lang === 'th' ? 'ยืนยันส่งออก' : 'Confirm export'} {exportFormat?.toUpperCase()}
               </button>
             </div>
@@ -585,7 +573,6 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
               onSelectVehicle={handleSelectVehicle}
               onOpenTruck3D={handleOpenTruck3D}
               onOpenOrders={() => setActivePage('orders')}
-              onExportExcel={handleExportExcel}
             />
           )}
 
@@ -660,6 +647,12 @@ export function App({ initial, account }: { initial: { revision: number; rows: O
 
           {activePage === 'manual' && <UserManualPage lang={lang} />}
         </main>
+        {showPlanPending && (
+          <div role="status" className="no-print fixed right-4 bottom-4 z-[55] flex items-center gap-2 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-lg">
+            <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+            {lang === 'th' ? 'กำลังคำนวณแผนจัดรถ…' : 'Working out the load plan…'}
+          </div>
+        )}
       </div>
     </div>
   );

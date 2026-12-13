@@ -5,7 +5,6 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Download,
-  FileSpreadsheet,
   Minus,
   Pencil,
   Plus,
@@ -427,14 +426,6 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
               <span>{t('downloadTemplate')}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => onExport('xlsx')}
-              className="btn-flat"
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>{t('exportPlan')}</span>
-            </button>
 
             <button type="button" onClick={() => downloadOrderCsvTemplate(fgMasters, boxMasters, templateDock)} className="btn-flat">
               {lang === 'th' ? 'เทมเพลต CSV' : 'CSV template'}

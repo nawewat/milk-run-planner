@@ -10,7 +10,6 @@ import {
   Box,
   CheckCircle2,
   ClipboardList,
-  FileSpreadsheet,
   Gauge,
   LayoutGrid,
   Truck,
@@ -33,7 +32,6 @@ export interface DashboardViewProps {
   onSelectVehicle: (id: string) => void;
   onOpenTruck3D: (binTime?: string) => void;
   onOpenOrders: () => void;
-  onExportExcel: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -46,7 +44,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSelectVehicle,
   onOpenTruck3D,
   onOpenOrders,
-  onExportExcel,
 }) => {
   const t = createT(lang);
   const modalInspectorRef = useRef<HTMLDivElement>(null);
@@ -128,11 +125,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="dashboard-actions no-print flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <VehicleSelect settings={settings} lang={lang} onChange={onSelectVehicle} />
-
-          <button type="button" onClick={onExportExcel} className="btn-flat">
-            <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span>{t('exportPlan')}</span>
-          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

@@ -297,6 +297,36 @@ interface Rect2D {
  * Allows boxes to sit tightly touching each other with zero center air gap while
  * still guaranteeing zero interior/trapped boxes on pallets!
  */
+const LABEL_EDGES: readonly LabelEdge[] = ['left', 'right', 'front', 'back'];
+
+/** True when `other` stands between `box` and the outside on edge `e`. */
+function blocksEdge(box: Rect2D, other: Rect2D, e: LabelEdge): boolean {
+  if (other === box) return false;
+  const samePos =
+    Math.abs(other.x - box.x) < EPS &&
+    Math.abs(other.y - box.y) < EPS &&
+    Math.abs(other.width - box.width) < EPS &&
+    Math.abs(other.length - box.length) < EPS;
+  if (samePos) return false;
+
+  if (e === 'left' || e === 'right') {
+    const yOverlap =
+      other.y < box.y + box.length - EPS &&
+      box.y < other.y + other.length - EPS;
+    if (!yOverlap) return false;
+    return e === 'left'
+      ? other.x + other.width <= box.x + EPS
+      : other.x >= box.x + box.width - EPS;
+  }
+  const xOverlap =
+    other.x < box.x + box.width - EPS &&
+    box.x < other.x + other.width - EPS;
+  if (!xOverlap) return false;
+  return e === 'front'
+    ? other.y + other.length <= box.y + EPS
+    : other.y >= box.y + box.length - EPS;
+}
+
 export function isBoxOutwardFacing(
   box: Rect2D,
   allBoxes: readonly Rect2D[],
@@ -304,34 +334,7 @@ export function isBoxOutwardFacing(
 ): boolean {
   const checkEdge = (e: LabelEdge): boolean => {
     for (let i = 0; i < allBoxes.length; i++) {
-      const other = allBoxes[i];
-      if (other === box) continue;
-      const samePos =
-        Math.abs(other.x - box.x) < EPS &&
-        Math.abs(other.y - box.y) < EPS &&
-        Math.abs(other.width - box.width) < EPS &&
-        Math.abs(other.length - box.length) < EPS;
-      if (samePos) continue;
-
-      const yOverlap =
-        other.y < box.y + box.length - EPS &&
-        box.y < other.y + other.length - EPS;
-      const xOverlap =
-        other.x < box.x + box.width - EPS &&
-        box.x < other.x + other.width - EPS;
-
-      if (e === 'left' && yOverlap && other.x + other.width <= box.x + EPS) {
-        return false;
-      }
-      if (e === 'right' && yOverlap && other.x >= box.x + box.width - EPS) {
-        return false;
-      }
-      if (e === 'front' && xOverlap && other.y + other.length <= box.y + EPS) {
-        return false;
-      }
-      if (e === 'back' && xOverlap && other.y >= box.y + box.length - EPS) {
-        return false;
-      }
+      if (blocksEdge(box, allBoxes[i], e)) return false;
     }
     return true;
   };
@@ -744,6 +747,11 @@ function findBestTightPlacement(
     score: number;
   } | null = null;
 
+  // Edges of each placed box that still see the outside (worked out once, on first need).
+  let openCache: LabelEdge[][] | undefined;
+  const openEdges = () => openCache ??= placed.map((box) =>
+    LABEL_EDGES.filter((e) => !placed.some((other) => blocksEdge(box, other, e))));
+
   for (const orient of orientations) {
     const { w, l, rotated } = orient;
 
@@ -799,10 +807,12 @@ function findBestTightPlacement(
           );
           if (!myEdge) continue;
 
-          // Ensure adding this box does NOT trap any existing box in the interior
+          // Ensure adding this box does NOT trap any existing box in the interior:
+          // a box is trapped once the new box blocks every edge that was still open.
           let trapsExisting = false;
           for (let i = 0; i < placed.length; i++) {
-            if (!isBoxOutwardFacing(placed[i], allRects)) {
+            const open = openEdges()[i];
+            if (open.length === 0 || open.every((e) => blocksEdge(placed[i], candRect, e))) {
               trapsExisting = true;
               break;
             }
@@ -847,12 +857,39 @@ function findBestTightPlacement(
     : null;
 }
 
+type LayerShape = Omit<LayerBoxPlacement, 'order'>[];
+const layerShapeCache = new Map<string, LayerShape>();
+const LAYER_CACHE_LIMIT = 20000;
+
+/**
+ * The best single-SKU layer depends only on the box size, label side, the deck and the
+ * quantity cap, so the balancer's many trial packs reuse it instead of rebuilding it.
+ */
 export function computeBestHomogeneousLayer(
   order: ResolvedOrderItem,
   settings: PalletSettings = DEFAULT_TRUCK_SETTINGS,
   maxQty: number = 200
 ): LayerBoxPlacement[] {
   const eff = getEffectivePackingSettings(settings);
+  const key = [
+    order.width, order.length, order.height, order.tagSide ?? '', maxQty,
+    eff.vehicleType, eff.palletWidth, eff.palletLength,
+  ].join('|');
+  let shape = layerShapeCache.get(key);
+  if (!shape) {
+    shape = buildBestHomogeneousLayer(order, eff, maxQty).map(({ order: _order, ...box }) => box);
+    if (layerShapeCache.size >= LAYER_CACHE_LIMIT) layerShapeCache.clear();
+    layerShapeCache.set(key, shape);
+  }
+  return shape.map((box) => ({ ...box, order }));
+}
+
+function buildBestHomogeneousLayer(
+  order: ResolvedOrderItem,
+  eff: PalletSettings,
+  maxQty: number
+): LayerBoxPlacement[] {
+  const settings = eff;
   const is4W = settings.vehicleType === '4w';
   const orientations = getValidOrientations(
     order,
@@ -945,7 +982,30 @@ function finalizeLayer(
   };
 }
 
+const mixedLayerCache = new Map<string, { boxes: LayerBoxPlacement[]; consumed: Map<number, number> }>();
+const MIXED_CACHE_LIMIT = 4000;
+
+/** Cached: trial packs of a round try the same remainder combinations again and again. */
 function packMixedTightLayer(
+  pools: OrderPool[],
+  seedPool: OrderPool,
+  effSettings: PalletSettings,
+  requireOutward: boolean
+): { boxes: LayerBoxPlacement[]; consumed: Map<number, number> } {
+  const key = JSON.stringify([
+    seedPool.poolId, requireOutward, effSettings,
+    pools.map((pool) => [pool.poolId, pool.remaining, pool.order]),
+  ]);
+  let result = mixedLayerCache.get(key);
+  if (!result) {
+    result = packMixedTightLayerUncached(pools, seedPool, effSettings, requireOutward);
+    if (mixedLayerCache.size >= MIXED_CACHE_LIMIT) mixedLayerCache.clear();
+    mixedLayerCache.set(key, result);
+  }
+  return { boxes: result.boxes.map((box) => ({ ...box })), consumed: new Map(result.consumed) };
+}
+
+function packMixedTightLayerUncached(
   pools: OrderPool[],
   seedPool: OrderPool,
   effSettings: PalletSettings,
@@ -1038,6 +1098,14 @@ function packMixedTightLayer(
   return { boxes: placed, consumed };
 }
 
+const bucketCache = new Map<string, BuiltLayer[]>();
+const BUCKET_CACHE_LIMIT = 4000;
+
+/**
+ * The layers of one Box No. bucket depend only on its orders and the settings. The balancer
+ * repacks a round many times changing one order at a time, so the other buckets come from
+ * this cache. Callers get fresh copies of the layers and boxes, so later edits stay local.
+ */
 function buildLayersForBucket(
   orders: ResolvedOrderItem[],
   boxType: string,
@@ -1045,6 +1113,22 @@ function buildLayersForBucket(
   settings: PalletSettings
 ): BuiltLayer[] {
   if (orders.length === 0) return [];
+  const key = JSON.stringify([boxType, boxStackable, settings, orders]);
+  let layers = bucketCache.get(key);
+  if (!layers) {
+    layers = buildLayersForBucketUncached(orders, boxType, boxStackable, settings);
+    if (bucketCache.size >= BUCKET_CACHE_LIMIT) bucketCache.clear();
+    bucketCache.set(key, layers);
+  }
+  return layers.map((layer) => ({ ...layer, boxes: layer.boxes.map((box) => ({ ...box })) }));
+}
+
+function buildLayersForBucketUncached(
+  orders: ResolvedOrderItem[],
+  boxType: string,
+  boxStackable: boolean,
+  settings: PalletSettings
+): BuiltLayer[] {
   const eff = getEffectivePackingSettings(settings);
   const is4W = settings.vehicleType === '4w';
   const deckArea = eff.palletWidth * eff.palletLength;

@@ -125,6 +125,33 @@ function getChunkCandidates(
 }
 
 /**
+ * Trial packs per balancing step. Every trial repacks the whole round, so the most promising
+ * candidates go first and the rest are skipped once this many have been tried.
+ */
+const MAX_TRIALS_PER_STEP = 12;
+
+/**
+ * Order the indexes of `list` for spilling: boxes on the extra truck(s) first, those on mixed
+ * remainder pallets (the leftovers) before full pallets, then everything else.
+ */
+function spillCandidateOrder(list: ResolvedOrderItem[], plan: BinTimeRoundPlan): number[] {
+  const rank = new Map<string, number>();
+  for (const pallet of plan.pallets) {
+    if (pallet.truckNumber <= 1) continue;
+    const r = pallet.isMixedRemainder ? 0 : 1;
+    for (const layer of pallet.layers) {
+      for (const box of layer.boxes) {
+        rank.set(box.orderId, Math.min(rank.get(box.orderId) ?? 2, r));
+      }
+    }
+  }
+  return list
+    .map((order, idx) => ({ idx, r: rank.get(order.id) ?? 2 }))
+    .sort((a, b) => a.r - b.r || a.idx - b.idx)
+    .map((c) => c.idx);
+}
+
+/**
  * Sequentially balance all Bin Time rounds (sorted chronologically) for both 6W and 4W trucks:
  * - Target: 1 truck per Bin Time round.
  * - For each round i = 0 .. N-2:
@@ -214,6 +241,27 @@ export function balanceBinTimeRounds(
       savedPatterns
     );
 
+    // Phase A0: when the round needs more than one truck, move every box loaded on the
+    // extra truck(s) on to the next round in one go, instead of one trial-packed chunk per step.
+    if (planI.trucksUsed > 1) {
+      const extraQty = new Map<string, number>();
+      for (const pallet of planI.pallets) {
+        if (pallet.truckNumber <= 1) continue;
+        for (const layer of pallet.layers) {
+          for (const box of layer.boxes) {
+            extraQty.set(box.orderId, (extraQty.get(box.orderId) ?? 0) + 1);
+          }
+        }
+      }
+      if (extraQty.size > 0) {
+        for (let idx = roundOrders[i].length - 1; idx >= 0; idx--) {
+          const qty = extraQty.get(roundOrders[i][idx].id);
+          if (qty) commitTransfer(i, i + 1, idx, qty, spilledByRound[i]);
+        }
+        planI = packBinTimeRound(roundOrders[i], currBt, settings, [], [], savedPatterns);
+      }
+    }
+
     // Phase A: Spill excess orders forward (i -> i+1) if round i overflows 1 truck
     for (let step = 0; step < 80 && planI.trucksUsed > 1; step++) {
       if (roundOrders[i].length === 0) break;
@@ -234,7 +282,9 @@ export function balanceBinTimeRounds(
         score: number;
       } | null = null;
 
-      for (let idx = 0; idx < roundOrders[i].length; idx++) {
+      let trials = 0;
+      for (const idx of spillCandidateOrder(roundOrders[i], planI)) {
+        if (trials >= MAX_TRIALS_PER_STEP && (bestSpill || trials >= 2 * MAX_TRIALS_PER_STEP)) break;
         const ord = roundOrders[i][idx];
         const palletCap = Math.max(
           1,
@@ -243,6 +293,7 @@ export function balanceBinTimeRounds(
         const chunks = getChunkCandidates(ord, settings);
 
         for (const qty of chunks) {
+          trials++;
           const simOrders = buildSimulatedWithoutChunk(
             roundOrders[i],
             idx,
@@ -306,7 +357,17 @@ export function balanceBinTimeRounds(
         score: number;
       } | null = null;
 
-      for (let idx = 0; idx < roundOrders[i + 1].length; idx++) {
+      // Orders that fill the gap the round needs most (stackable bases or top-only loads) go first.
+      const wantsTop = !is4W && !needStackable && hasOpenTopSlots;
+      const pullOrder = roundOrders[i + 1]
+        .map((ord, idx) => ({ idx, match: is4W ? !ord.noPalletStack : ord.noPalletStack === wantsTop }))
+        // Never pull back what this round has just passed on.
+        .filter((c) => roundOrders[i + 1][c.idx].movedFromBinTime !== currBt)
+        .sort((a, b) => Number(b.match) - Number(a.match) || a.idx - b.idx)
+        .map((c) => c.idx);
+      let trials = 0;
+      for (const idx of pullOrder) {
+        if (trials >= MAX_TRIALS_PER_STEP && (bestPull || trials >= 2 * MAX_TRIALS_PER_STEP)) break;
         const ord = roundOrders[i + 1][idx];
         const palletCap = Math.max(
           1,
@@ -323,6 +384,7 @@ export function balanceBinTimeRounds(
             currBt,
             `sim-pull-${idx}-${qty}`
           );
+          trials++;
           const sim = packBinTimeRound(simOrders, currBt, settings);
 
           // Strict guard: NEVER overflow round i past 1 truck!
