@@ -12,6 +12,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { TablePager, usePagedRows } from './TablePager';
 import { createT, type Lang } from '../../i18n/translations';
 import type { BoxMasterRecord } from '../../types/boxMaster';
 import type { LabelEdge } from '../../types/milkrun';
@@ -124,11 +125,6 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
     return Array.from(set);
   }, [boxMasters]);
 
-  // Long lists (thousands of rows) are shown a page at a time so the screen stays quick.
-  const PAGE_ROWS = 200;
-  const [rowLimit, setRowLimit] = useState(PAGE_ROWS);
-  useEffect(() => setRowLimit(PAGE_ROWS), [search]);
-
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return boxMasters;
@@ -136,6 +132,8 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
       `${b.boxNo} ${b.boxName ?? ''} ${b.boxType}`.toLowerCase().includes(q)
     );
   }, [boxMasters, search]);
+
+  const paged = usePagedRows(filtered, search);
 
   const selectedBox = useMemo(
     () =>
@@ -373,7 +371,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
       {/* 2-Column Layout: Table Left + Live 3D Box Preview Right */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <div className="panel-card overflow-hidden xl:col-span-8">
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" ref={paged.tableRef}>
             <table className="data-table record-table min-w-[700px]">
               <thead>
                 <tr>
@@ -398,7 +396,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  filtered.slice(0, rowLimit).map((b) => {
+                  paged.pageRows.map((b) => {
                     const isSelected = selectedBox?.id === b.id;
                     return (
                       <tr
@@ -495,14 +493,9 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                 )}
               </tbody>
             </table>
-            {filtered.length > rowLimit && (
-              <div className="flex flex-wrap items-center justify-center gap-3 border-t border-slate-100 p-3 text-xs text-slate-500 dark:border-slate-800">
-                <span>{lang === 'th' ? `แสดง ${rowLimit.toLocaleString()} จาก ${filtered.length.toLocaleString()} รายการ` : `Showing ${rowLimit.toLocaleString()} of ${filtered.length.toLocaleString()}`}</span>
-                <button type="button" className="btn-flat" onClick={() => setRowLimit((n) => n + PAGE_ROWS * 5)}>{lang === 'th' ? 'แสดงเพิ่ม' : 'Show more'}</button>
-                <button type="button" className="btn-flat" onClick={() => setRowLimit(filtered.length)}>{lang === 'th' ? 'แสดงทั้งหมด' : 'Show all'}</button>
-              </div>
-            )}
           </div>
+          <TablePager lang={lang} page={paged.page} pageCount={paged.pageCount} start={paged.start}
+            shown={paged.pageRows.length} total={paged.total} onPage={paged.setPage} />
         </div>
 
         {/* Live 3D Box Preview */}

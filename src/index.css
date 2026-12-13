@@ -15,6 +15,13 @@
   --color-override-border: #f59e0b;
 }
 
+/* Light mode: darken the muted greys one step so secondary text stays readable. */
+html:not(.dark) {
+  --color-slate-400: #64748b;
+  --color-slate-500: #475569;
+  --color-slate-600: #334155;
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
@@ -23,7 +30,7 @@
 
   body {
     background-color: #f8fafc;
-    color: #1e293b;
+    color: #0f172a;
     margin: 0;
     font-size: 13px;
     line-height: 1.5;
@@ -164,7 +171,7 @@
   .data-table th {
     background-color: rgba(248, 250, 252, 0.85);
     border-bottom: 1px solid #e2e8f0;
-    color: #64748b;
+    color: #475569;
     font-size: 11px;
     font-weight: 600;
     text-transform: uppercase;
@@ -193,7 +200,7 @@
   .data-table td {
     border-bottom: 1px solid #f1f5f9;
     padding: 0.625rem 0.75rem;
-    color: #1e293b;
+    color: #0f172a;
     vertical-align: middle;
   }
 

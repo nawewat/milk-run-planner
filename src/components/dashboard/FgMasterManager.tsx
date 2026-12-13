@@ -1,5 +1,5 @@
 import { ChoiceField } from '../shared/ChoiceField';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Download,
@@ -11,6 +11,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { TablePager, usePagedRows } from './TablePager';
 import { createT, type Lang } from '../../i18n/translations';
 import type { BoxMasterRecord } from '../../types/boxMaster';
 import type { FgMasterRecord } from '../../types/fgMaster';
@@ -81,11 +82,6 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
     return Array.from(set).sort();
   }, [fgMasters]);
 
-  // Long lists (thousands of rows) are shown a page at a time so the screen stays quick.
-  const PAGE_ROWS = 200;
-  const [rowLimit, setRowLimit] = useState(PAGE_ROWS);
-  useEffect(() => setRowLimit(PAGE_ROWS), [search]);
-
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return fgMasters;
@@ -96,6 +92,8 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
       return hay.includes(q);
     });
   }, [fgMasters, search, boxByCode]);
+
+  const paged = usePagedRows(filtered, search);
 
   const openAdd = () => {
     setForm({
@@ -300,7 +298,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
 
       {/* Dense FG Table */}
       <div className="panel-card overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" ref={paged.tableRef}>
           <table className="data-table record-table min-w-[820px]">
             <thead>
               <tr>
@@ -327,7 +325,7 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
                   </td>
                 </tr>
               ) : (
-                filtered.slice(0, rowLimit).map((rec) => {
+                paged.pageRows.map((rec) => {
                   const box = boxByCode.get(rec.boxNo.trim().toUpperCase());
                   return (
                     <tr key={rec.id}>
@@ -405,14 +403,9 @@ export const FgMasterManager: React.FC<FgMasterManagerProps> = ({
               )}
             </tbody>
           </table>
-          {filtered.length > rowLimit && (
-            <div className="flex flex-wrap items-center justify-center gap-3 border-t border-slate-100 p-3 text-xs text-slate-500 dark:border-slate-800">
-              <span>{lang === 'th' ? `แสดง ${rowLimit.toLocaleString()} จาก ${filtered.length.toLocaleString()} รายการ` : `Showing ${rowLimit.toLocaleString()} of ${filtered.length.toLocaleString()}`}</span>
-              <button type="button" className="btn-flat" onClick={() => setRowLimit((n) => n + PAGE_ROWS * 5)}>{lang === 'th' ? 'แสดงเพิ่ม' : 'Show more'}</button>
-              <button type="button" className="btn-flat" onClick={() => setRowLimit(filtered.length)}>{lang === 'th' ? 'แสดงทั้งหมด' : 'Show all'}</button>
-            </div>
-          )}
         </div>
+        <TablePager lang={lang} page={paged.page} pageCount={paged.pageCount} start={paged.start}
+          shown={paged.pageRows.length} total={paged.total} onPage={paged.setPage} />
       </div>
 
       {/* Add / Edit FG Modal */}

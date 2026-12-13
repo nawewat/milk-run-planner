@@ -13,6 +13,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { TablePager, usePagedRows } from './TablePager';
 import { createT, type Lang } from '../../i18n/translations';
 import type { BoxMasterRecord } from '../../types/boxMaster';
 import { resolveOrderRows, type FgMasterRecord } from '../../types/fgMaster';
@@ -172,6 +173,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
       (a.deliveryPoint ?? '').localeCompare(b.deliveryPoint ?? '')
     );
   }, [orders, roundFilter, supplierFilter, search, resolvedById, dateFilter, pointFilter]);
+
+  const paged = usePagedRows(filteredOrders, `${search}|${roundFilter}|${supplierFilter}|${dateFilter}|${pointFilter}`);
 
   const handleFileUpload = async (file: File | undefined) => {
     if (!file) return;
@@ -452,7 +455,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
         )}
 
         {/* Order Table */}
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" ref={paged.tableRef}>
           <table className="data-table record-table min-w-[1000px]">
             <thead>
               <tr>
@@ -485,20 +488,20 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredOrders.map((o, index) => {
-                  const previous = filteredOrders[index - 1];
+                paged.pageRows.map((o, index) => {
+                  const previous = paged.pageRows[index - 1];
                   const startsRound = !previous || previous.date !== o.date || previous.binTime !== o.binTime;
                   const res = resolvedById.get(o.id);
                   const isOk = res?.lookupStatus === 'ok';
                   return (
                     <React.Fragment key={o.id}>
-                      {startsRound && <tr>
+                      {startsRound && <tr data-group="">
                         <td colSpan={14} className="bg-slate-100 text-left font-semibold dark:bg-slate-800">
                           {o.date || (lang === 'th' ? 'ยังไม่ระบุวันที่' : 'Undated')} · {o.binTime}
                         </td>
                       </tr>}
                     <tr>
-                      <td data-label={t('colFgCode')} className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                      <td data-label={t('colFgCode')} className="whitespace-nowrap font-mono font-bold text-slate-900 dark:text-slate-100">
                         {o.fgCode}
                       </td>
                       <td data-label={t('colPartName')} className="text-slate-700 dark:text-slate-300">
@@ -548,7 +551,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                         </span>
                       </td>
                       <td data-label={t('colBoxNo')}
-                        className={`col-override font-mono ${
+                        className={`col-override whitespace-nowrap font-mono ${
                           o.boxNoOverride ? 'font-bold' : ''
                         }`}
                       >
@@ -641,6 +644,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
             </tbody>
           </table>
         </div>
+        <TablePager lang={lang} page={paged.page} pageCount={paged.pageCount} start={paged.start}
+          shown={paged.pageRows.length} total={paged.total} onPage={paged.setPage} />
       </section>
 
       {/* Upload Excel/CSV Modal with 6W/4W Vehicle Selector */}
