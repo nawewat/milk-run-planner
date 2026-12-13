@@ -12,6 +12,15 @@ export const RACK_FRAME_COLOR = '#e8dcae';
 /** Slightly darker, worn paint on the forklift base. */
 export const RACK_BASE_COLOR = '#d6c896';
 
+/** Rim/base colours a new Box Master row starts with; on a rack they mean "not set". */
+const DEFAULT_BOX_TRIM_COLORS = new Set(['#2b2e33', '#1a1b1f']);
+
+/** Frame and base colours of a rack: the site cream unless the Box Master sets its own. */
+export function rackColors(rimColor?: string, baseColor?: string) {
+  const custom = (color?: string) => color && !DEFAULT_BOX_TRIM_COLORS.has(color.toLowerCase()) ? color : undefined;
+  return { frame: custom(rimColor) ?? RACK_FRAME_COLOR, base: custom(baseColor) ?? RACK_BASE_COLOR };
+}
+
 /**
  * Steel transport rack as used on site (centered at the origin, y up): forklift base,
  * four corner posts, a double top rail on the long sides with a row of hanging hooks,

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { RACK_BASE_COLOR, RACK_FRAME_COLOR, rackFrame } from './rackModel';
+import { rackColors, rackFrame } from './rackModel';
 import { isRackType } from '../../types/rack';
 import { getVehicleFloorSettings, PLASTIC_PALLET_COLOR } from '../../types/milkrun';
 import type {
@@ -612,9 +612,6 @@ export interface BoxMaterialOptions {
   highlighted?: boolean;
 }
 
-/** Rim/base colours a new Box Master row starts with; on a rack they mean "not set". */
-const DEFAULT_BOX_TRIM_COLORS = new Set(['#2b2e33', '#1a1b1f']);
-
 /** Width of the middle leg on each side of a plastic pallet, which carries the side label. */
 const PLASTIC_CENTER_LEG_WIDTH = 0.26;
 
@@ -813,9 +810,7 @@ export class BoxTextureFactory {
       this.materialPool.push(material);
       return material;
     };
-    // A rim/base colour left at the box defaults means "not set": use the site rack cream.
-    const frameColor = rimColor && !DEFAULT_BOX_TRIM_COLORS.has(rimColor.toLowerCase()) ? rimColor : RACK_FRAME_COLOR;
-    const baseTone = baseColor && !DEFAULT_BOX_TRIM_COLORS.has(baseColor.toLowerCase()) ? baseColor : RACK_BASE_COLOR;
+    const { frame: frameColor, base: baseTone } = rackColors(rimColor, baseColor);
     const frameMat = steel(frameColor);
     addParts(rails, frameMat);
     addParts(hooks, frameMat);

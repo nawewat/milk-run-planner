@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Box, Lock, Pause, Play, RotateCcw } from 'lucide-react';
 import { isRackType } from '../../types/rack';
-import { rackFrame } from './rackModel';
+import { rackColors, rackFrame } from './rackModel';
 import type { LabelEdge } from '../../types/milkrun';
 import {
   BoxTextureFactory,
@@ -192,7 +192,7 @@ export function drawIsometricBoxOnCanvas(
   };
 
   if (isRackType(opts.boxType)) {
-    const frame = opts.rimColor || '#ad9462';
+    const { frame, base: footColor } = rackColors(opts.rimColor, opts.baseColor);
     const rail = (a: [number, number], b: [number, number], color: string) => {
       ctx.strokeStyle = color;
       ctx.lineWidth = Math.max(1.3, Math.min(bw, bl, bh) * 0.07 * scale);
@@ -201,8 +201,8 @@ export function drawIsometricBoxOnCanvas(
       ctx.lineTo(...b);
       ctx.stroke();
     };
-    const { base, deckHeight } = rackFrame(bw, bl, bh);
-    const footColor = opts.baseColor || frame;
+    const { base, deckHeight, hookRail, tube } = rackFrame(bw, bl, bh);
+    const railHeights = [deckHeight + tube / 2, deckHeight + (bh - deckHeight) * 0.36, bh / 2 + hookRail, bh - tube / 2];
     for (const part of base) {
       const x0 = bw / 2 + part.x - part.width / 2;
       const x1 = x0 + part.width;
@@ -212,12 +212,16 @@ export function drawIsometricBoxOnCanvas(
       drawPoly([p(x0, bl, top), p(x1, bl, top), p(x1, bl, bottom), p(x0, bl, bottom)], footColor, rimStroke);
       drawPoly([p(x1, 0, top), p(x1, bl, top), p(x1, bl, bottom), p(x1, 0, bottom)], shade(footColor, 0.75), rimStroke);
     }
-    drawPoly([p(0, bl, bh * .83), p(bw, bl, bh * .83), p(bw, bl, deckHeight), p(0, bl, deckHeight)], '#68767e', '#465159');
-    drawPoly([p(bw, 0, bh * .83), p(bw, bl, bh * .83), p(bw, bl, deckHeight), p(bw, 0, deckHeight)], '#4b5961', '#465159');
-    for (const z of [bh * .23, bh * .73, bh * .87]) {
+    const filmTop = bh / 2 + hookRail;
+    drawPoly([p(0, bl, filmTop), p(bw, bl, filmTop), p(bw, bl, deckHeight), p(0, bl, deckHeight)], '#8d9aa3', '#5d6a72');
+    drawPoly([p(bw, 0, filmTop), p(bw, bl, filmTop), p(bw, bl, deckHeight), p(bw, 0, deckHeight)], '#6f7c85', '#5d6a72');
+    for (const z of railHeights) {
       rail(p(0, bl, z), p(bw, bl, z), frame);
       rail(p(bw, bl, z), p(bw, 0, z), frame);
     }
+    // Middle post on the long side
+    if (bw >= bl) rail(p(bw / 2, bl, deckHeight), p(bw / 2, bl, filmTop), frame);
+    else rail(p(bw, bl / 2, deckHeight), p(bw, bl / 2, filmTop), frame);
     for (const [x, y] of [[0, bl], [bw, bl], [bw, 0]]) {
       rail(p(x, y, deckHeight), p(x, y, bh), frame);
     }
