@@ -887,6 +887,91 @@ export function computeBestHomogeneousLayer(
   return shape.map((box) => ({ ...box, order }));
 }
 
+/**
+ * Two-block layer of one box: a grid in one orientation, then the strip left over along
+ * the other axis filled with the box turned 90°. E.g. 0.50 x 0.67 on a 1.10 x 1.20 deck:
+ * two boxes side by side (1.00 x 0.67) plus one turned box behind them (0.67 x 0.50) =
+ * 3 per layer, where a single orientation fits only 2. Every layer uses the same pattern,
+ * so stacked layers stay flush. Each strip is centered across the deck.
+ */
+function buildMixedOrientationLayer(
+  order: ResolvedOrderItem,
+  maxQty: number,
+  orientations: readonly OrientationOption[],
+  settings: PalletSettings
+): LayerBoxPlacement[] {
+  if (orientations.length < 2 || maxQty <= 0) return [];
+  const deckW = settings.palletWidth;
+  const deckL = settings.palletLength;
+  const height = roundCoord(order.height);
+  let best: LayerBoxPlacement[] = [];
+
+  for (const splitAlong of ['y', 'x'] as const) {
+    for (const [first, second] of [
+      [orientations[0], orientations[1]],
+      [orientations[1], orientations[0]],
+    ]) {
+      // "across" is the deck side the strips span; "along" is the side the strips stack on.
+      const across = splitAlong === 'y' ? deckW : deckL;
+      const along = splitAlong === 'y' ? deckL : deckW;
+      const size = (o: OrientationOption) =>
+        splitAlong === 'y' ? { a: o.w, b: o.l } : { a: o.l, b: o.w };
+      const s1 = size(first);
+      const s2 = size(second);
+      const per1 = Math.floor((across + EPS) / s1.a);
+      const per2 = Math.floor((across + EPS) / s2.a);
+      if (per1 === 0 || per2 === 0) continue;
+      const maxRows1 = Math.floor((along + EPS) / s1.b);
+      for (let rows1 = 1; rows1 <= maxRows1; rows1++) {
+        const rows2 = Math.floor((along - rows1 * s1.b + EPS) / s2.b);
+        if (rows2 < 1) continue;
+        if (per1 * rows1 + per2 * rows2 <= best.length) continue;
+        const placed: LayerBoxPlacement[] = [];
+        const strips = [
+          { o: first, s: s1, per: per1, rows: rows1, start: 0 },
+          { o: second, s: s2, per: per2, rows: rows2, start: rows1 * s1.b },
+        ];
+        for (const strip of strips) {
+          const offset = (across - strip.per * strip.s.a) / 2;
+          for (let r = 0; r < strip.rows; r++) {
+            for (let c = 0; c < strip.per; c++) {
+              if (placed.length >= maxQty) break;
+              const a = roundCoord(offset + c * strip.s.a);
+              const b = roundCoord(strip.start + r * strip.s.b);
+              placed.push({
+                order,
+                x: splitAlong === 'y' ? a : b,
+                y: splitAlong === 'y' ? b : a,
+                width: strip.o.w,
+                length: strip.o.l,
+                height,
+                rotated: strip.o.rotated,
+                labelEdge: 'front',
+              });
+            }
+          }
+        }
+        if (
+          placed.length > best.length &&
+          placed.every((box) => isBoxWithinPalletBounds(box.x, box.y, box.width, box.length, settings))
+        ) {
+          best = placed;
+        }
+      }
+    }
+  }
+
+  if (!best.length) return [];
+  const centered = centerLayerOnDeck(best, deckW, deckL);
+  const labelled = centered.map((box) => ({
+    ...box,
+    labelEdge: chooseOutwardLabelEdge(box, centered, box.order.tagSide ?? 'front'),
+  }));
+  // Every box needs a tag that faces out; otherwise keep the single-orientation layer.
+  if (labelled.some((box) => !box.labelEdge)) return [];
+  return labelled.map((box) => ({ ...box, labelEdge: box.labelEdge! }));
+}
+
 function buildBestHomogeneousLayer(
   order: ResolvedOrderItem,
   eff: PalletSettings,
@@ -922,6 +1007,12 @@ function buildBestHomogeneousLayer(
         best = layout;
       }
     }
+  }
+
+  // Mixed orientations only when they fit strictly more boxes than one orientation.
+  if (!is4W) {
+    const mixed = buildMixedOrientationLayer(order, maxQty, orientations, eff);
+    if (mixed.length > best.length) best = mixed;
   }
 
   return best;

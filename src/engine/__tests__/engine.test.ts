@@ -453,6 +453,25 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
     }
   });
 
+  it('fits 3 boxes of 0.50 x 0.67 per layer by turning one box (2 + 1 turned)', () => {
+    const boxes: BoxMasterRecord[] = [
+      { ...DEFAULT_BOX_MASTERS[0], id: 't513', boxNo: 'T-513', width: 0.5, length: 0.67, height: 0.29, boxStackable: true, noPalletStack: false },
+    ];
+    const fg: FgMasterRecord[] = [{ id: 'gp74', fgCode: 'GP74', partName: 'GP74', boxNo: 'T-513', supplier: 'MITH' }];
+    const orders: OrderRow[] = [{ id: 'o', fgCode: 'GP74', partName: 'GP74', qtyBox: 24, binTime: '08:00', deliveryPoint: '7D' }];
+    const plan = calculateMilkRunPlan(orders, fg, boxes, DEFAULT_TRUCK_SETTINGS);
+    assertAllPlanInvariants(plan, orders);
+    expect(plan.totalPallets).toBe(3);
+    const pallets = plan.rounds.flatMap((round) => round.pallets);
+    const full = pallets.filter((pallet) => pallet.layers.length === 3);
+    expect(full).toHaveLength(2);
+    for (const pallet of full) {
+      expect(pallet.layers.map((layer) => layer.boxes.length)).toEqual([3, 3, 3]);
+      expect(pallet.layers[0].boxes.filter((box) => box.rotated !== pallet.layers[0].boxes[0].rotated)).toHaveLength(1);
+      expect(findPalletStackBlock(pallet.layers)).toBeUndefined();
+    }
+  });
+
   it('classifies the same 30 cm uneven surface during pattern use and truck allocation, preserving order counts and docks', () => {
     const boxes: BoxMasterRecord[] = [
       { ...DEFAULT_BOX_MASTERS[0], id: 'low', boxNo: 'LOW', width: 0.30, length: 0.30, height: 0.25, boxStackable: true, noPalletStack: false },
