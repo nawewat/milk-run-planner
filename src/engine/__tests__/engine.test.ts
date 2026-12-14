@@ -423,6 +423,36 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
     expect(calculateMilkRunPlan(separated, fg, masters).totalPallets).toBe(2);
   });
 
+  it('keeps a full 3-per-layer pallet flat and puts lower leftovers on their own pallet on top', () => {
+    const boxes: BoxMasterRecord[] = [
+      { ...DEFAULT_BOX_MASTERS[0], id: 'blk', boxNo: 'BLK-3', width: 0.4, length: 0.8, height: 0.30, boxStackable: true, noPalletStack: false },
+      { ...DEFAULT_BOX_MASTERS[0], id: 'sml', boxNo: 'SML', width: 0.3, length: 0.3, height: 0.20, boxStackable: true, noPalletStack: false },
+    ];
+    const fg: FgMasterRecord[] = boxes.map((box) => ({
+      id: box.id, fgCode: box.boxNo, partName: box.boxNo, boxNo: box.boxNo, supplier: 'SUP-A',
+    }));
+    for (const leftovers of [1, 2, 5]) {
+      const orders: OrderRow[] = [
+        { id: 'blk', fgCode: 'BLK-3', partName: 'BLK-3', qtyBox: 9, binTime: '08:00', deliveryPoint: '7D' },
+        { id: 'sml', fgCode: 'SML', partName: 'SML', qtyBox: leftovers, binTime: '08:00', deliveryPoint: '7D' },
+      ];
+      const plan = calculateMilkRunPlan(orders, fg, boxes, DEFAULT_TRUCK_SETTINGS);
+      assertAllPlanInvariants(plan, orders);
+      const pallets = plan.rounds.flatMap((round) => round.pallets);
+      const full = pallets.find((pallet) => pallet.layers.some((layer) => layer.boxes.some((box) => box.boxNo === 'BLK-3')))!;
+      // 3 layers of 3 equal-height boxes: a flat pallet, not a remainder.
+      expect(full.layers.map((layer) => layer.boxes.length)).toEqual([3, 3, 3]);
+      expect(full.layers.every((layer) => layer.boxes.every((box) => box.boxNo === 'BLK-3'))).toBe(true);
+      expect(findPalletStackBlock(full.layers)).toBeUndefined();
+      expect(full.noPalletStack).toBe(false);
+      const leftover = pallets.find((pallet) => pallet !== full)!;
+      expect(leftover.layers.flatMap((layer) => layer.boxes)).toHaveLength(leftovers);
+      // The leftover pallet rides on the flat pallet in the same bay.
+      expect(leftover.bayNumber).toBe(full.bayNumber);
+      expect(leftover.tier).toBeGreaterThan(full.tier);
+    }
+  });
+
   it('classifies the same 30 cm uneven surface during pattern use and truck allocation, preserving order counts and docks', () => {
     const boxes: BoxMasterRecord[] = [
       { ...DEFAULT_BOX_MASTERS[0], id: 'low', boxNo: 'LOW', width: 0.30, length: 0.30, height: 0.25, boxStackable: true, noPalletStack: false },
