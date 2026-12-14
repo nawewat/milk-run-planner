@@ -1532,6 +1532,32 @@ function makeDraftFromLayers(
  * `upper` as it can rest on `lower`: as built, or with its boxes moved onto the matching slots below.
  * Undefined when neither is supported. Keep the returned layer so later support checks see its real place.
  */
+/**
+ * A finished pallet of one Box No.: every layer holds the same number of boxes and the top
+ * is flat (e.g. 3 + 3 + 3 of a box that fits 3 per layer). It is not a remainder, so other
+ * leftovers must not be piled on it; they form their own pallet, which can ride on top.
+ */
+function isFinishedFlatPallet(layers: readonly BuiltLayer[], netH: number): boolean {
+  const boxes = layers.flatMap((layer) => layer.boxes);
+  if (!layers.length || !boxes.length) return false;
+  const { boxNo, height } = boxes[0].order;
+  const usedHeight = layers.reduce((sum, layer) => sum + layer.height, 0);
+  return boxes.every((box) => box.order.boxNo === boxNo) &&
+    layers.every((layer) => layer.boxes.length === layers[0].boxes.length) &&
+    // Full height: another layer of the same box would not fit.
+    usedHeight + height > netH + EPS &&
+    !findPalletStackBlock(layers);
+}
+
+/** True when adding layers would turn a finished flat pallet's top uneven. */
+function spoilsFinishedPallet(
+  before: readonly BuiltLayer[],
+  after: readonly BuiltLayer[],
+  netH: number,
+): boolean {
+  return isFinishedFlatPallet(before, netH) && Boolean(findPalletStackBlock(after));
+}
+
 function stackOn(upper: BuiltLayer, lower: BuiltLayer, isFloorZone?: boolean): BuiltLayer | undefined {
   if (isFloorZone || isLayerSupportedBy(upper, lower)) return upper;
   const aligned = alignUpperLayerToLower(upper, lower);
@@ -1636,6 +1662,10 @@ function packLayersIntoDrafts(
         continue;
       }
       const placed = stackOn(part, topL, isFloorZone);
+      // Leftovers do not go on top of a finished flat pallet of one Box No.
+      if (placed && !isFloorZone && spoilsFinishedPallet(d.layers, [...d.layers, placed], netH)) {
+        continue;
+      }
       if (placed) {
         drafts[i] = makeDraftFromLayers(
           [...d.layers, placed],
@@ -2027,7 +2057,12 @@ function mergeCompatibleDrafts(
             mergeStack(second.draft, first.draft, uneven) ??
             (uneven ? undefined : repackMultipleLayers(first.draft, second.draft))
           : undefined;
-        if (!merged) {
+        // A finished flat pallet of one Box No. keeps its flat top: the remainder stays a
+        // pallet of its own and can ride on top instead.
+        const losesFlatTop = merged !== undefined && (
+          spoilsFinishedPallet(first.draft.layers, merged.layers, netHeight) ||
+          spoilsFinishedPallet(second.draft.layers, merged.layers, netHeight));
+        if (!merged || losesFlatTop) {
           j++;
           continue;
         }
@@ -2171,6 +2206,9 @@ function build6WDraftsForDeliveryPoint(
         if (!topL || topL.isPartial || !topL.boxStackable || topL.noPalletStack) {
           continue;
         }
+        // A remainder that would leave a finished flat pallet uneven (e.g. one box in the
+        // middle of a 3 + 3 + 3 pallet) becomes its own pallet instead of riding on top.
+        if (spoilsFinishedPallet(fd.layers, [...fd.layers, remL], netH)) continue;
         if (isLayerSupportedBy(remL, topL)) {
           fullDrafts[i] = makeDraftFromLayers(
             [...fd.layers, remL],
