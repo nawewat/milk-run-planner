@@ -48,6 +48,7 @@ export const TRANSLATIONS = {
     clear: 'ล้าง',
     close: 'ปิด',
     hideDetail: 'ซ่อนรายละเอียด',
+    backToTruck: 'กลับไปดูรถ',
     replaceMode: 'แทนที่ทั้งหมด',
     appendMode: 'เพิ่มต่อท้าย',
 
@@ -254,6 +255,7 @@ export const TRANSLATIONS = {
     clear: 'Clear',
     close: 'Close',
     hideDetail: 'Hide Detail',
+    backToTruck: 'Back to truck',
     replaceMode: 'Replace All',
     appendMode: 'Append',
 

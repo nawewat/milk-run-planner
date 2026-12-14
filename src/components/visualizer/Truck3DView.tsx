@@ -33,6 +33,8 @@ export interface Truck3DViewProps {
   settings: PalletSettings;
   selectedPalletNumber: number | null;
   onSelectPallet: (palletNumber: number) => void;
+  /** Opens the pallet detail page; without it the button only selects the pallet. */
+  onOpenInspector?: (palletNumber: number) => void;
   lang: Lang;
   highlightedSupplier?: string | null;
   highlightedDeliveryPoint?: string | null;
@@ -997,6 +999,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
   settings,
   selectedPalletNumber,
   onSelectPallet,
+  onOpenInspector,
   lang,
   highlightedSupplier = null,
   highlightedDeliveryPoint = null,
@@ -1744,7 +1747,7 @@ export const Truck3DView: React.FC<Truck3DViewProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => onSelectPallet(selectedPalletObj.palletNumber)}
+              onClick={() => (onOpenInspector ?? onSelectPallet)(selectedPalletObj.palletNumber)}
               className="btn-primary py-1 px-2.5 text-[11px]"
             >
               <Eye className="h-3 w-3" />
