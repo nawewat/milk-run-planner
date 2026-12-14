@@ -1,7 +1,7 @@
 import { VehicleSelect } from '../shared/VehicleSelect';
 import { DatePicker, formatOrderDate } from '../shared/DatePicker';
 import { roundKey } from '../../types/milkrun';
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   Box,
   CheckCircle2,
+  ChevronLeft,
   Gauge,
   LayoutGrid,
   Truck,
@@ -45,12 +46,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenOrders,
 }) => {
   const t = createT(lang);
-  const modalInspectorRef = useRef<HTMLDivElement>(null);
 
   const [modalBinTime, setModalBinTime] = useState<string | null>(null);
   const [modalSelectedPalletNo, setModalSelectedPalletNo] = useState<
     number | null
   >(null);
+  // The round modal shows one page at a time: the truck, or the selected pallet's detail.
+  const [modalPage, setModalPage] = useState<'truck' | 'pallet'>('truck');
   const [modalSupplier, setModalSupplier] = useState<string | null>(null);
   const [modalDeliveryPoint, setModalDeliveryPoint] = useState<string | null>(
     null
@@ -103,6 +105,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     onSelectBinTime(binTime);
     setModalBinTime(binTime);
     setModalSelectedPalletNo(null);
+    setModalPage('truck');
     setModalSupplier(null);
     setModalDeliveryPoint(null);
   };
@@ -110,12 +113,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const close3DModal = () => {
     setModalBinTime(null);
     setModalSelectedPalletNo(null);
+    setModalPage('truck');
     setModalSupplier(null);
     setModalDeliveryPoint(null);
   };
 
   const handleModalPalletClick = (palletNumber: number) => {
     setModalSelectedPalletNo(palletNumber);
+  };
+
+  const openPalletPage = (palletNumber: number) => {
+    setModalSelectedPalletNo(palletNumber);
+    setModalPage('pallet');
   };
 
   return (
@@ -576,29 +585,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               </div>
 
-              <Truck3DView
-                pallets={modalRound.pallets}
-                trucksUsed={modalRound.trucksUsed}
-                settings={settings}
-                selectedPalletNumber={modalSelectedPalletNo}
-                onSelectPallet={handleModalPalletClick}
-                highlightedSupplier={modalSupplier}
-                highlightedDeliveryPoint={modalDeliveryPoint}
-                darkMode={darkMode}
-                lang={lang}
-              />
-
-              {/* Expand PalletInspector ONLY after user clicks a pallet */}
-              {modalSelectedPallet && (
-                <div ref={modalInspectorRef} className="space-y-2">
-                  <div className="flex items-center justify-end">
+              {modalPage === 'pallet' && modalSelectedPallet ? (
+                <div className="space-y-2">
+                  <div className="flex items-center">
                     <button
                       type="button"
-                      onClick={() => setModalSelectedPalletNo(null)}
+                      onClick={() => setModalPage('truck')}
                       className="btn-flat py-1 text-[11px]"
                     >
-                      <X className="h-3 w-3" />
-                      <span>{t('hideDetail')}</span>
+                      <ChevronLeft className="h-3 w-3" />
+                      <span>{t('backToTruck')}</span>
                     </button>
                   </div>
                   <PalletInspector
@@ -611,6 +607,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     lang={lang}
                   />
                 </div>
+              ) : (
+                <Truck3DView
+                  pallets={modalRound.pallets}
+                  trucksUsed={modalRound.trucksUsed}
+                  settings={settings}
+                  selectedPalletNumber={modalSelectedPalletNo}
+                  onSelectPallet={handleModalPalletClick}
+                  onOpenInspector={openPalletPage}
+                  highlightedSupplier={modalSupplier}
+                  highlightedDeliveryPoint={modalDeliveryPoint}
+                  darkMode={darkMode}
+                  lang={lang}
+                />
               )}
             </div>
           </div>
