@@ -194,13 +194,15 @@ function drawMiniQrBlock(
   }
 }
 
-type ProceduralStyleKind = 'carton' | 'returnable' | 'crate';
+type ProceduralStyleKind = 'carton' | 'returnable' | 'crate' | 'pp';
 
 function inferStyleKind(
   boxType: string,
   noPalletStack: boolean,
 ): ProceduralStyleKind {
   const upper = boxType.trim().toUpperCase();
+  // PP-Box: light-blue corrugated plastic box with taped edges.
+  if (upper.includes('PP')) return 'pp';
   if (upper.includes('CB') || upper.includes('CARTON')) {
     return 'carton';
   }
@@ -272,16 +274,19 @@ function drawCartonFace(
     return;
   }
 
-  const tabW = Math.max(20, Math.round(w * 0.16));
-  const tabH = Math.max(10, Math.round(h * 0.13));
-  ctx.fillStyle = 'rgba(232, 206, 162, 0.45)';
-  ctx.fillRect((w - tabW) * 0.5, 0, tabW, tabH);
+  // Sealing tape folded over the top edge, running the full width of each side.
+  const tapeH = Math.max(10, Math.round(h * 0.17));
+  ctx.fillStyle = 'rgba(240, 222, 190, 0.78)';
+  ctx.fillRect(0, 0, w, tapeH);
+  ctx.fillStyle = 'rgba(92, 54, 20, 0.22)';
+  ctx.fillRect(0, tapeH, w, 2);
 
   if (role === 'front') {
-    const mainW = w * 0.55;
-    const mainH = Math.max(44, h * 0.46);
-    const mainX = w * 0.07;
-    const mainY = h * 0.27;
+    // Large shipping label on the left, small square label on the right.
+    const mainW = w * 0.5;
+    const mainH = Math.max(40, h * 0.44);
+    const mainX = w * 0.08;
+    const mainY = Math.max(tapeH + 6, h * 0.4);
 
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(mainX, mainY, mainW, mainH);
@@ -308,9 +313,9 @@ function drawCartonFace(
       Math.max(10, mainH - fontPx * 2 - 15),
     );
 
-    const qrSize = Math.max(32, Math.min(w * 0.24, h * 0.36));
-    const qrX = w - qrSize - w * 0.07;
-    const qrY = h * 0.17;
+    const qrSize = Math.max(28, Math.min(w * 0.2, h * 0.32));
+    const qrX = w - qrSize - w * 0.12;
+    const qrY = mainY + (mainH - qrSize) * 0.5;
 
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(qrX, qrY, qrSize, qrSize);
@@ -336,6 +341,7 @@ function drawReturnablePlasticFace(
   fgCode: string,
   role: 'front' | 'side' | 'top',
   isMoved: boolean,
+  isShortEnd = false,
 ): void {
   const rim = rimColor || shiftColor(color, 16);
   const dark = baseColor || shiftColor(color, -24);
@@ -379,46 +385,69 @@ function drawReturnablePlasticFace(
     return;
   }
 
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, shiftColor(color, 10));
-  grad.addColorStop(1, shiftColor(color, -14));
-  ctx.fillStyle = grad;
+  // Open-top plastic tote: thick stacking lip, recessed wall panels between ribs,
+  // a foot band, and a hand hole on the short ends.
+  ctx.fillStyle = shiftColor(color, -6);
   ctx.fillRect(0, 0, w, h);
 
-  const rimH = Math.max(10, Math.round(h * 0.13));
+  const rimH = Math.max(10, Math.round(h * 0.14));
   ctx.fillStyle = rim;
   ctx.fillRect(0, 0, w, rimH);
-  ctx.fillStyle = 'rgba(0,0,0,0.36)';
-  ctx.fillRect(0, rimH, w, Math.max(3, Math.round(h * 0.025)));
+  ctx.fillStyle = 'rgba(255,255,255,0.10)';
+  ctx.fillRect(0, 0, w, Math.max(2, Math.round(rimH * 0.25)));
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(0, rimH, w, Math.max(3, Math.round(h * 0.03)));
 
-  const botH = Math.max(9, Math.round(h * 0.11));
+  const botH = Math.max(8, Math.round(h * 0.1));
   ctx.fillStyle = dark;
   ctx.fillRect(0, h - botH, w, botH);
 
-  const ribCols = Math.max(5, Math.min(10, Math.round(w / 46)));
-  const colStep = w / ribCols;
-  for (let i = 1; i < ribCols; i++) {
-    const rx = i * colStep;
-    ctx.fillStyle = 'rgba(255,255,255,0.09)';
-    ctx.fillRect(rx - 3, rimH + 4, 3, h - rimH - botH - 8);
-    ctx.fillStyle = 'rgba(0,0,0,0.32)';
-    ctx.fillRect(rx, rimH + 4, 4, h - rimH - botH - 8);
+  const ribCols = Math.max(4, Math.min(10, Math.round(w / 52)));
+  const rows = 2;
+  const rib = Math.max(4, Math.round(w * 0.012));
+  const panelTop = rimH + Math.max(4, Math.round(h * 0.04));
+  const panelBottom = h - botH - rib;
+  const panelW = (w - rib * (ribCols + 1)) / ribCols;
+  const panelH = (panelBottom - panelTop - rib * (rows - 1)) / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < ribCols; c++) {
+      const px = rib + c * (panelW + rib);
+      const py = panelTop + r * (panelH + rib);
+      ctx.fillStyle = shiftColor(color, -20);
+      ctx.fillRect(px, py, panelW, panelH);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(px, py, panelW, 3);
+      ctx.fillRect(px, py, 3, panelH);
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      ctx.fillRect(px, py + panelH - 2, panelW, 2);
+      ctx.fillRect(px + panelW - 2, py, 2, panelH);
+    }
   }
-  const midY = Math.round(h * 0.52);
   ctx.fillStyle = light;
-  ctx.fillRect(6, midY - 3, w - 12, 4);
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(6, midY + 1, w - 12, 4);
+  ctx.globalAlpha = 0.35;
+  for (let c = 0; c <= ribCols; c++) {
+    ctx.fillRect(c * (panelW + rib), panelTop, Math.max(1, rib / 3), panelBottom - panelTop);
+  }
+  ctx.globalAlpha = 1;
 
-  const slotW = w * 0.28;
-  const slotH = Math.max(9, h * 0.11);
-  const sx = (w - slotW) * 0.5;
-  const sy = rimH + Math.max(5, h * 0.05);
-  ctx.fillStyle = '#0c0f14';
-  ctx.fillRect(sx, sy, slotW, slotH);
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(sx, sy, slotW, slotH);
+  if (isShortEnd) {
+    const slotW = w * 0.34;
+    const slotH = Math.max(9, h * 0.12);
+    const sx = (w - slotW) * 0.5;
+    const sy = rimH + Math.max(4, h * 0.05);
+    const radius = slotH / 2;
+    ctx.fillStyle = '#07090c';
+    ctx.beginPath();
+    ctx.moveTo(sx + radius, sy);
+    ctx.lineTo(sx + slotW - radius, sy);
+    ctx.arc(sx + slotW - radius, sy + radius, radius, -Math.PI / 2, Math.PI / 2);
+    ctx.lineTo(sx + radius, sy + slotH);
+    ctx.arc(sx + radius, sy + radius, radius, Math.PI / 2, (3 * Math.PI) / 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
 
   ctx.strokeStyle = dark;
   ctx.lineWidth = 4;
@@ -454,6 +483,89 @@ function drawReturnablePlasticFace(
       lw - 16,
       Math.max(10, lh - fontPx - 14),
     );
+  }
+
+  if (isMoved) drawMovedAccentFrame(ctx, w, h);
+}
+
+/** Body of a PP-Box: light-blue corrugated polypropylene, whatever the master color. */
+const PP_BODY = '#8fbbe8';
+/** Edge binding tape of a PP-Box when the Box Master sets no rim color. */
+const PP_TAPE = '#2f5fae';
+
+function drawPPBoxFace(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  rimColor: string | undefined,
+  boxNo: string,
+  fgCode: string,
+  role: 'front' | 'side' | 'top',
+  isMoved: boolean,
+): void {
+  const tape = rimColor || PP_TAPE;
+  ctx.fillStyle = role === 'top' ? shiftColor(PP_BODY, 10) : PP_BODY;
+  ctx.fillRect(0, 0, w, h);
+
+  // Twin-wall flutes: faint lines along the sheet.
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  if (role === 'top') {
+    for (let x = 0; x < w; x += 7) ctx.fillRect(x, 0, 2, h);
+  } else {
+    for (let y = 0; y < h; y += 7) ctx.fillRect(0, y, w, 2);
+  }
+  ctx.fillStyle = 'rgba(30, 64, 120, 0.06)';
+  for (let i = 0; i < 90; i++) ctx.fillRect((i * 73) % w, (i * 131) % h, 3, 3);
+
+  // Binding tape around every edge.
+  const band = Math.max(6, Math.round(Math.min(w, h) * 0.07));
+  ctx.fillStyle = tape;
+  ctx.fillRect(0, 0, w, band);
+  ctx.fillRect(0, h - band, w, band);
+  ctx.fillRect(0, 0, band, h);
+  ctx.fillRect(w - band, 0, band, h);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fillRect(band, band, w - band * 2, 2);
+
+  if (role === 'top') {
+    // Lid flaps meet in the middle.
+    ctx.strokeStyle = 'rgba(30, 64, 120, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(band, h * 0.5);
+    ctx.lineTo(w - band, h * 0.5);
+    ctx.stroke();
+    if (isMoved) drawMovedAccentFrame(ctx, w, h);
+    return;
+  }
+
+  if (role === 'front') {
+    const lw = Math.min(w * 0.6, Math.max(100, w * 0.5));
+    const lh = Math.max(40, h * 0.42);
+    const lx = w * 0.1;
+    const ly = (h - lh) * 0.5;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(lx, ly, lw, lh);
+    ctx.strokeStyle = isMoved ? '#d97706' : '#1e3a8a';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(lx, ly, lw, lh);
+
+    const fontPx = Math.max(10, Math.min(16, Math.round(lh * 0.22)));
+    ctx.fillStyle = '#0f172a';
+    ctx.font = `bold ${fontPx}px "JetBrains Mono", monospace`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(boxNo.slice(0, 12), lx + 6, ly + 4);
+    ctx.fillStyle = '#1e40af';
+    ctx.fillText(fgCode.slice(0, 14), lx + 6, ly + fontPx + 6);
+    drawBarcodeStripes(ctx, lx + 6, ly + fontPx * 2 + 10, lw - 12, Math.max(8, lh - fontPx * 2 - 15));
+
+    const tag = Math.max(24, Math.min(w * 0.16, h * 0.3));
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(w - tag - w * 0.12, (h - tag) * 0.5, tag, tag);
+    ctx.strokeStyle = '#1e3a8a';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(w - tag - w * 0.12, (h - tag) * 0.5, tag, tag);
   }
 
   if (isMoved) drawMovedAccentFrame(ctx, w, h);
@@ -677,7 +789,7 @@ export class BoxTextureFactory {
             ? 5
             : 4;
 
-    const roughness = styleKind === 'carton' ? 0.88 : 0.56;
+    const roughness = styleKind === 'carton' ? 0.88 : styleKind === 'pp' ? 0.5 : 0.56;
     const commonProps = {
       roughness,
       metalness: styleKind === 'carton' ? 0.02 : 0.05,
@@ -715,8 +827,9 @@ export class BoxTextureFactory {
           : 'side';
       const isLabelAxis =
         faceIdx === labelFaceIndex || faceIdx === oppositeFaceIndex;
+      const isShortEnd = faceIdx !== 2 && fw <= Math.min(width, length) + 1e-6;
 
-      const cacheKey = `${styleSig}|${role}|${isFront ? fgCode : ''}|${isLabelAxis ? 'la' : 'sa'}`;
+      const cacheKey = `${styleSig}|${role}|${isFront ? fgCode : ''}|${isLabelAxis ? 'la' : 'sa'}|${isShortEnd ? 'se' : 'le'}`;
       return this.getProceduralTexture(cacheKey, pxW, pxH, (ctx, cw, ch) => {
         if (styleKind === 'carton') {
           drawCartonFace(
@@ -731,6 +844,8 @@ export class BoxTextureFactory {
             role,
             isMoved,
           );
+        } else if (styleKind === 'pp') {
+          drawPPBoxFace(ctx, cw, ch, rimColor, boxNo, fgCode, role, isMoved);
         } else if (styleKind === 'returnable') {
           drawReturnablePlasticFace(
             ctx,
@@ -743,6 +858,7 @@ export class BoxTextureFactory {
             fgCode,
             role,
             isMoved,
+            isShortEnd,
           );
         } else {
           drawColoredCrateFace(
@@ -764,7 +880,9 @@ export class BoxTextureFactory {
 
     const bottomMat = new THREE.MeshStandardMaterial({
       ...commonProps,
-      color: baseColor || (styleKind === 'crate' ? '#1a1b1f' : shiftColor(color, -28)),
+      color: styleKind === 'pp'
+        ? shiftColor(PP_BODY, -24)
+        : baseColor || (styleKind === 'crate' ? '#1a1b1f' : shiftColor(color, -28)),
     });
     this.materialPool.push(bottomMat);
 

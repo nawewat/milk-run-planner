@@ -118,7 +118,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
   }, [boxMasters, selectedId]);
 
   const boxTypeSuggestions = useMemo(() => {
-    const set = new Set<string>(['TP-Box', 'CB1', 'Color Box', 'Rack']);
+    const set = new Set<string>(['TP-Box', 'PP-Box', 'CB1', 'Color Box', 'Rack']);
     for (const b of boxMasters) {
       if (b.boxType.trim()) set.add(b.boxType.trim());
     }
@@ -596,7 +596,7 @@ export const BoxMasterManager: React.FC<BoxMasterManagerProps> = ({
                     onValueChange={(nextValue) =>
                       setForm((prev) => ({ ...prev, boxType: nextValue }))
                     }
-                    placeholder="TP-Box / CB1 / Rack"
+                    placeholder="TP-Box / PP-Box / CB1 / Rack"
                     className="input-compact">
                     {boxTypeSuggestions.map((bt) => (
                       <option key={bt} value={bt} />
