@@ -83,7 +83,8 @@ function inferDefaultColor(boxType: string): string {
   return '#6366f1';
 }
 
-function isTpBoxType(boxType: string): boolean {
+/** Black returnable tote. */
+export function isTpBoxType(boxType: string): boolean {
   const upper = boxType.trim().toUpperCase();
   return upper === 'TP-BOX' || upper === 'TPBOX' || upper === 'TP_BOX' || upper === 'BLACK';
 }

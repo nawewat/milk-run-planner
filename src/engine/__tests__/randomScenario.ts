@@ -16,7 +16,7 @@ export function randomScenario(seed: number) {
   const pick = <T,>(items: readonly T[]) => items[Math.floor(rnd() * items.length)];
   const step = (min: number, max: number) => Math.round((min + rnd() * (max - min)) * 20) / 20;
   const boxes: BoxMasterRecord[] = Array.from({ length: 3 + Math.floor(rnd() * 8) }, (_, i) => ({
-    id: `b${i}`, boxNo: `BX-${i}`, boxName: `Box ${i}`, boxType: pick(['TP', 'CB', 'FB']),
+    id: `b${i}`, boxNo: `BX-${i}`, boxName: `Box ${i}`, boxType: pick(['TP-Box', 'CB', 'FB']),
     width: step(0.25, 0.6), length: step(0.2, 0.6), height: step(0.12, 0.45),
     color: '#2563eb', noPalletStack: rnd() < 0.15, boxStackable: rnd() > 0.1,
   }));

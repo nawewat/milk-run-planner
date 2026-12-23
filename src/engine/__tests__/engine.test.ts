@@ -814,4 +814,48 @@ describe('Phase 6 Milk Run Engine (Tight Packing, 2-Tier-First, 4W Floor Load, S
       expect(Math.max(...loads.map((load) => load.boxCount))).toBe(10);
     }
   });
+
+  describe('black boxes at the bottom', () => {
+    const masters: BoxMasterRecord[] = [['T-513', 'TP-Box'], ['T-514', 'CB1']].map(([boxNo, boxType]) => ({
+      ...DEFAULT_BOX_MASTERS[0], id: boxNo, boxNo, boxType,
+      width: 0.5, length: 0.67, height: 0.29, boxStackable: true, noPalletStack: false,
+    }));
+    const fg: FgMasterRecord[] = masters.map(({ boxNo }) => ({ id: boxNo, fgCode: boxNo, partName: boxNo, supplier: 'S', boxNo }));
+    const planFor = (rows: [string, number, string][]) => {
+      const orders: OrderRow[] = rows.map(([fgCode, qtyBox, deliveryPoint], i) => ({
+        id: `k${i}`, fgCode, partName: fgCode, qtyBox, binTime: '08:00', deliveryPoint,
+      }));
+      const plan = calculateMilkRunPlan(orders, fg, masters, DEFAULT_TRUCK_SETTINGS);
+      assertAllPlanInvariants(plan, orders);
+      return plan.rounds.flatMap((round) => round.pallets).map((pallet) => ({
+        bay: pallet.bayNumber, tier: pallet.tier, dock: pallet.deliveryPoint,
+        layers: pallet.layers.map((layer) => [...new Set(layer.boxes.map((box) => box.boxNo))].join('+')),
+      }));
+    };
+
+    it('puts black layers under carton layers whatever the order sequence', () => {
+      for (const rows of [
+        [['T-513', 3, '7D'], ['T-514', 3, '7D']],
+        [['T-514', 3, '7D'], ['T-513', 3, '7D']],
+      ] as [string, number, string][][]) {
+        expect(planFor(rows)).toEqual([{ bay: 1, tier: 1, dock: '7D', layers: ['T-513', 'T-514'] }]);
+      }
+    });
+
+    it('puts the black pallet under the carton pallet', () => {
+      const pallets = planFor([['T-514', 9, '7D'], ['T-513', 9, '7D']]);
+      expect(pallets.map(({ bay, tier, layers }) => [bay, tier, layers[0]]))
+        .toEqual([[1, 1, 'T-513'], [1, 2, 'T-514']]);
+    });
+
+    it('uses another bay instead of putting a black pallet on carton', () => {
+      const pallets = planFor([['T-514', 9, '7D'], ['T-513', 4, '7D']]);
+      expect(pallets.map(({ tier }) => tier)).toEqual([1, 1]);
+    });
+
+    it('does not restrict pallets of another delivery point', () => {
+      const pallets = planFor([['T-514', 9, '7D'], ['T-513', 4, '7E']]);
+      expect(pallets.map(({ bay, tier, dock }) => [bay, tier, dock])).toEqual([[1, 1, '7D'], [1, 2, '7E']]);
+    });
+  });
 });

@@ -6,6 +6,7 @@ import {
   type OrderRow,
 } from '../../types/milkrun';
 import { findPalletStackBlock } from '../palletStacking';
+import { keepsBlackAtBottom, putsBlackOnOther } from '../blackBoxRule';
 import { boxesOverlap2D, getEffectivePackingSettings, isBoxOutwardFacing } from '../index';
 
 export const BOUND_EPS = 1e-6;
@@ -221,6 +222,21 @@ export function assertAllPlanInvariants(
     }
 
     expect(round.suppliers).toEqual(Array.from(expectedRoundSuppliers).sort());
+
+    // Black boxes stay at the bottom of a pallet and of a bay within one delivery point.
+    if (!is4W) {
+      const bays = new Map<string, typeof round.pallets>();
+      for (const pallet of round.pallets) {
+        const key = `${pallet.truckNumber}-${pallet.bayNumber}`;
+        bays.set(key, [...(bays.get(key) ?? []), pallet]);
+        if (pallet.isFloorZone || pallet.primaryBoxType === 'Pattern') continue;
+        pallet.layers.forEach((layer, i) => pallet.layers.slice(0, i).forEach((lower) =>
+          expect(putsBlackOnOther(layer.boxes, lower.boxes)).toBe(false)));
+      }
+      for (const bay of bays.values()) {
+        expect(keepsBlackAtBottom([...bay].sort((a, b) => a.tier - b.tier))).toBe(true);
+      }
+    }
 
     // Per-bay vertical stacking invariants:
     // 1) No floating tiers (tier t > 1 requires tier t - 1 present)

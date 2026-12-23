@@ -1,5 +1,6 @@
 import { isRackType } from '../types/rack';
 import { hasEnoughBoxSupport, findPalletStackBlock, STACK_PLANE_TOLERANCE } from './palletStacking';
+import { blackBoxRank, putsBlackOnOther } from './blackBoxRule';
 import { compute6WDeckGrid } from '../types/milkrun';
 import {
   DEFAULT_4W_SETTINGS,
@@ -1452,6 +1453,7 @@ export function selectBestLayerSubset(
 export function isLayerSupportedBy(upper: BuiltLayer, lower: BuiltLayer, allowUneven = false): boolean {
   if (!allowUneven && (lower.isPartial || lower.boxes.some((box) => lower.height - box.height > STACK_PLANE_TOLERANCE))) return false;
   if (lower.boxes.length === 0) return false;
+  if (putsBlackOnOther(upper.boxes, lower.boxes)) return false;
   for (const ub of upper.boxes) {
     const ubArea = ub.width * ub.length;
     if (ubArea <= EPS) continue;
@@ -1550,6 +1552,8 @@ function makeDraftFromLayers(
     const aPart = a.isPartial ? 1 : 0;
     const bPart = b.isPartial ? 1 : 0;
     if (aPart !== bPart) return aPart - bPart;
+    const rankDiff = blackBoxRank(a.boxes) - blackBoxRank(b.boxes);
+    if (rankDiff !== 0) return rankDiff;
     if (Math.abs(b.areaUtilizationPct - a.areaUtilizationPct) > EPS) {
       return b.areaUtilizationPct - a.areaUtilizationPct;
     }
@@ -1678,6 +1682,8 @@ function packLayersIntoDrafts(
       );
       if (chosen.length > 0) {
         const sortedCand = [...chosen].sort((a, b) => {
+          const rankDiff = blackBoxRank(a.boxes) - blackBoxRank(b.boxes);
+          if (rankDiff !== 0) return rankDiff;
           if (Math.abs(b.areaUtilizationPct - a.areaUtilizationPct) > EPS) {
             return b.areaUtilizationPct - a.areaUtilizationPct;
           }
@@ -1719,6 +1725,8 @@ function packLayersIntoDrafts(
     } else {
       // Sort candidate layers bottom-to-top and enforce physical support at every step
       const sortedCand = [...chosen].sort((a, b) => {
+        const rankDiff = blackBoxRank(a.boxes) - blackBoxRank(b.boxes);
+        if (rankDiff !== 0) return rankDiff;
         if (Math.abs(b.areaUtilizationPct - a.areaUtilizationPct) > EPS) {
           return b.areaUtilizationPct - a.areaUtilizationPct;
         }
@@ -1921,6 +1929,9 @@ function fillPartialLayersWithSmallRemainders(
         if (rb.qty <= 0) continue;
         // Boxes that take nothing on top cannot go under another layer.
         if (hasLayerAbove && !rb.order.boxStackable) continue;
+        // Black boxes stay at the bottom: keep other boxes from ending up beneath them.
+        if (below && putsBlackOnOther([rb], below.boxes)) continue;
+        if (hasLayerAbove && putsBlackOnOther(draft.layers[li + 1].boxes, [rb])) continue;
         // Must fit within this layer's height; if there is an upper layer above this one,
         // require exact matching height so the supporting surface stays 100% flat.
         if (rb.order.height > layer.height + 0.015) continue;
@@ -2010,6 +2021,14 @@ function fillPartialLayersWithSmallRemainders(
   ];
 
   return { drafts: finalDrafts, remainingLayers: rebuiltLayers };
+}
+
+/** Black boxes and other boxes as separate, non-empty groups. */
+function splitBlackOrders(orders: ResolvedOrderItem[]): ResolvedOrderItem[][] {
+  return [
+    orders.filter((order) => blackBoxRank([order]) === 0),
+    orders.filter((order) => blackBoxRank([order]) !== 0),
+  ].filter((group) => group.length > 0);
 }
 
 /** A pallet takes no pallet on top when a box forbids it or its top surface is not safe. */
@@ -2117,7 +2136,13 @@ function mergeCompatibleDrafts(
       group.push(order);
       byHeightAndStackability.set(key, group);
     }
-    const layers = [...byHeightAndStackability.values()].flatMap((group) =>
+    const groups = [...byHeightAndStackability.values()];
+    return repackGroups(groups, orders) ??
+      (blackBoxRank(orders) === 1 ? repackGroups(groups.flatMap(splitBlackOrders), orders) : undefined);
+  };
+
+  const repackGroups = (groups: ResolvedOrderItem[][], orders: ResolvedOrderItem[]) => {
+    const layers = groups.flatMap((group) =>
       buildLayersForBucket(group, 'Mixed', group[0].boxStackable, settings));
     if (layers.reduce((sum, layer) => sum + layer.height, 0) > netHeight + EPS) return;
     const expectedBoxes = orders.reduce((sum, order) => sum + order.qtyBox, 0);
@@ -2335,20 +2360,17 @@ function build6WDraftsForDeliveryPoint(
     const remStackableOrders = unpacked.filter((o) => o.boxStackable);
     const remCapOrders = unpacked.filter((o) => !o.boxStackable);
 
-    const repackedStackable = buildLayersForBucket(
-      remStackableOrders,
-      remStackableOrders[0]?.boxType ?? 'Mixed',
-      true,
-      settings
-    );
-    const repackedCaps = buildLayersForBucket(
-      remCapOrders,
-      remCapOrders[0]?.boxType ?? 'Mixed',
-      false,
-      settings
-    );
-
-    const consolidated = packLayersIntoDrafts(repackedStackable, repackedCaps, netH);
+    const repack = (stackableGroups: ResolvedOrderItem[][], capGroups: ResolvedOrderItem[][]) => {
+      const build = (groups: ResolvedOrderItem[][], boxStackable: boolean) => groups.flatMap((group) =>
+        buildLayersForBucket(group, group[0]?.boxType ?? 'Mixed', boxStackable, settings));
+      return packLayersIntoDrafts(build(stackableGroups, true), build(capGroups, false), netH);
+    };
+    let consolidated = repack([remStackableOrders], [remCapOrders]);
+    if (blackBoxRank(unpacked) === 1) {
+      // Layers mixing black and other boxes cannot be stacked on each other, separate ones can.
+      const separate = repack(splitBlackOrders(remStackableOrders), splitBlackOrders(remCapOrders));
+      if (separate.length < consolidated.length) consolidated = separate;
+    }
     if (consolidated.length < unmergedRemainders.length) {
       unmergedRemainders.length = 0;
       unmergedRemainders.push(...consolidated);

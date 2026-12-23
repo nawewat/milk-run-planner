@@ -1,4 +1,5 @@
 import { isRackType } from '../types/rack';
+import { keepsBlackAtBottom, loadRank } from './blackBoxRule';
 import { findPalletStackBlock } from './palletStacking';
 import {
   DEFAULT_TRUCK_SETTINGS,
@@ -42,6 +43,7 @@ interface PositionedDraft {
  *   3) Place any < T leftover stackables on Tier 1..m of the next bay (pairing 1 topOnly above if available).
  *   4) Place any remaining topOnly pallets alone on empty Tier 1 bays (upper tiers strictly blocked;
  *      increments availableLowerSlots when T >= 2).
+ *   Black boxes (TP-Box) never ride above another box type of the same delivery point.
  *   ZERO noPalletStack pallet ever has another pallet stacked at tier > itsTier in the same bay.
  */
 export function allocatePalletsToTrucks(
@@ -96,6 +98,16 @@ export function allocatePalletsToTrucks(
     }));
     const stackables = sortDrafts(checkedDrafts.filter((d) => !d.noPalletStack));
     const topOnlys = sortDrafts(checkedDrafts.filter((d) => d.noPalletStack));
+    const ranks = new Map(checkedDrafts.map((draft) => [draft, loadRank(draft)]));
+    const rankOf = (draft: PalletDraft) => ranks.get(draft)!;
+    // Black tops accept fewer bases, so when types are mixed they choose theirs first.
+    const mixedTypes = new Set(ranks.values()).size > 1;
+    /** Same pallets with black at the bottom, or undefined when no order allows it. */
+    const arrange = (indices: number[], top?: PalletDraft): number[] | undefined => {
+      const ordered = [...indices].sort((a, b) => rankOf(stackables[a]) - rankOf(stackables[b]) || a - b);
+      const stack = ordered.map((index) => stackables[index]);
+      return keepsBlackAtBottom(top ? [...stack, top] : stack) ? ordered : undefined;
+    };
 
     while (stackables.length > 0 || topOnlys.length > 0) {
       truckNumber++;
@@ -125,7 +137,8 @@ export function allocatePalletsToTrucks(
           const ranked = stackables.map((_, index) => index)
             .sort((a, b) => height(stackables[b]) - height(stackables[a]));
           if (top) {
-            const base = ranked.find((index) => height(stackables[index]) + height(top) <= heightLimit + 1e-6);
+            const base = ranked.find((index) =>
+              height(stackables[index]) + height(top) <= heightLimit + 1e-6 && arrange([index], top));
             return base === undefined ? undefined : [base];
           }
           const last = ranked.length - 1;
@@ -133,9 +146,11 @@ export function allocatePalletsToTrucks(
             if (height(stackables[ranked[first]]) + height(stackables[ranked[last]]) > heightLimit + 1e-6) {
               continue;
             }
-            let partner = first + 1;
-            while (height(stackables[ranked[first]]) + height(stackables[ranked[partner]]) > heightLimit + 1e-6) partner++;
-            return [ranked[first], ranked[partner]].sort((a, b) => a - b);
+            for (let partner = first + 1; partner <= last; partner++) {
+              if (height(stackables[ranked[first]]) + height(stackables[ranked[partner]]) > heightLimit + 1e-6) continue;
+              const pair = arrange([ranked[first], ranked[partner]]);
+              if (pair) return pair;
+            }
           }
           return undefined;
         };
@@ -147,13 +162,19 @@ export function allocatePalletsToTrucks(
           const fits = (indices: number[]) =>
             indices.reduce((sum, index) => sum + height(stackables[index]), top ? height(top) : 0)
               <= heightLimit + 1e-6;
-          if (fits(first)) return first;
-          const shortest = ranked.slice(0, count);
-          return fits(shortest) ? shortest.sort((a, b) => a - b) : undefined;
+          const inOrder = fits(first) ? arrange(first, top) : undefined;
+          if (inOrder) return inOrder;
+          // Shortest pallets that can share one bay.
+          let shortest: number[] = [];
+          for (const index of ranked) {
+            if (shortest.length === count) break;
+            shortest = arrange([...shortest, index], top) ?? shortest;
+          }
+          return shortest.length === count && fits(shortest) ? shortest : undefined;
         };
         const load = (indices: number[], top?: PalletDraft) => {
           bayColumns[bay].push(...indices.map((index) => stackables[index]));
-          for (const index of [...indices].reverse()) stackables.splice(index, 1);
+          for (const index of [...indices].sort((a, b) => b - a)) stackables.splice(index, 1);
           if (top) bayColumns[bay].push(top);
           bay++;
         };
@@ -161,6 +182,7 @@ export function allocatePalletsToTrucks(
         // Fill the tallest permitted number of tiers first, preferring a top-only cap.
         for (let tiers = palletTiers; tiers >= 2 && bay < floorBays; tiers--) {
           if (tiers === 2) topOnlys.sort((a, b) => height(b) - height(a));
+          if (mixedTypes) topOnlys.sort((a, b) => Number(rankOf(a) === 2) - Number(rankOf(b) === 2));
           for (let index = 0; index < topOnlys.length && bay < floorBays;) {
             const top = topOnlys[index];
             const base = tiers === 2 ? takePair(top) : takeStack(tiers - 1, top);
